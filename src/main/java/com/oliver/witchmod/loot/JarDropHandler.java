@@ -16,9 +16,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.items.WitchModItems;
 
 /**
- * mob-kill drops that keep the mod present: witches always trickle a little Cursed Essence (farmable), and
- * both witches and other undead have a rare SPECIAL drop — a prefilled jar, or (some of the time) a coin.
- * the special drop is gated on a recent player hit (vanilla's rare-drop rule) so mob-on-mob deaths can't farm it.
+ * mob drops that keep the mod about. witches always drop a bit of essence, and undead rarely drop jars, coins or a
+ * grenade
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class JarDropHandler {
@@ -30,7 +29,6 @@ public final class JarDropHandler {
         RandomSource rng = dead.getRandom();
         Level level = dead.level();
 
-        // witches sprinkle essence on any death — the everyday reminder the mod is installed.
         if (dead instanceof Witch) {
             int essence = 0;
             for (int i = 0; i < Config.WITCH_ESSENCE_ROLLS.get(); i++) {
@@ -43,8 +41,7 @@ public final class JarDropHandler {
             }
         }
 
-        // the rare special drop: a jar/coin/grenade. gated so it can't clog mob farms — by default it needs a
-        // player to land the killing blow; otherwise the old "recently hit by a player" rule.
+        // gated so mob farms cant clog with them, needs a player kill by default
         if (!Config.JAR_DROPS_ENABLED.get() || !Config.JAR_MOB_DROPS_ENABLED.get() || !killedByPlayer(event)) {
             return;
         }
@@ -58,7 +55,6 @@ public final class JarDropHandler {
         }
     }
 
-    /** whether this death qualifies for a special drop: a player killing blow (default) or, if that's off, a recent player hit. */
     private static boolean killedByPlayer(LivingDropsEvent event) {
         if (Config.SPECIAL_DROP_REQUIRE_PLAYER_KILL.get()) {
             return event.getSource().getEntity() instanceof net.minecraft.world.entity.player.Player;
@@ -66,7 +62,6 @@ public final class JarDropHandler {
         return event.isRecentlyHit();
     }
 
-    /** a special drop: rarely the Holy Hand Grenade, else a coin some of the time, otherwise a prefilled named jar. */
     private static ItemStack rollSpecial(RandomSource rng) {
         int grenadeOneIn = Config.GRENADE_SPECIAL_ONE_IN.get();
         if (grenadeOneIn > 0 && rng.nextInt(grenadeOneIn) == 0) {
@@ -87,12 +82,11 @@ public final class JarDropHandler {
         event.getDrops().add(new ItemEntity(level, dead.getX(), dead.getY(0.5), dead.getZ(), stack));
     }
 
-    /** witches use their own rate; anything undead uses the rarer one; everything else never yields a special. */
     private static int oneInFor(LivingEntity dead) {
         if (dead instanceof Witch) {
             return Config.JAR_WITCH_ONE_IN.get();
         }
-        if (dead.isInvertedHealAndHarm()) { // vanilla's "is undead" test — modded undead included
+        if (dead.isInvertedHealAndHarm()) {  // vanilla's undead test, modded undead included
             return Config.JAR_UNDEAD_ONE_IN.get();
         }
         return 0;

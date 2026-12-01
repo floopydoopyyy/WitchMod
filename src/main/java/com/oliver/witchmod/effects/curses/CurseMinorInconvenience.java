@@ -11,12 +11,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * nothing serious — your game window just keeps getting renamed to nonsense. Drives the auto-synced
- * {@link WitchModAttachments#MINOR_INCONVENIENCE_ACTIVE} flag; the client renames the OS window title to
- * silly strings on an interval while it's set (see {@code client/ClientCurseHandler}).
- *
- * <p>PROTOTYPE: the spec also blocks fullscreen and pulls titles from a writable {@code window_titles.json};
- * both are deferred (a hardcoded title pool is used, fullscreen-block not yet wired).
+ * nothing serious, your game window just keeps getting renamed to nonsense. and you cant go fullscreen. client side off
+ * a synced flag
  */
 public final class CurseMinorInconvenience extends Effect {
     public CurseMinorInconvenience() {

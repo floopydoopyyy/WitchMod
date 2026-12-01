@@ -4,8 +4,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,7 +18,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -43,18 +40,16 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the evoker puppet. */
+/**
+ * the evoker. a spell belt (fangs ring, fang line, vexes, vanish) on the wheel, right click casts, left click blows the
+ * raid horn and calls a war band. wololo included
+ */
 public final class EvokerBehaviour implements PuppetBehaviour {
     public static final EvokerBehaviour INSTANCE = new EvokerBehaviour();
 
     private EvokerBehaviour() {}
 
-    // --- evoker -------------------------------------------------------------------------------------
-
-    /**
-     * the evoker's right-click spells. pose is vanilla's spell id (1 vex, 2 fangs, 3 wololo) — it drives the dummy's
-     * raised arms and spark colour (client, from PUPPET_DASH_POWER). second = on the vex cooldown (ACTION2).
-     */
+    /** pose is vanilla's spell id (1 vex, 2 fangs, 3 wololo), drives the dummy's arms and sparks */
     public enum EvokerSpell {
         RING(2, false), LINE(2, false), VEXES(1, true), WOLOLO(3, false), CONVERT(3, false), VANISH(4, false);
 
@@ -71,25 +66,20 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the belt's spells, in scroll order — 0 ring, 1 line, 2 vexes, 3 vanish. */
     private static final EvokerSpell[] BELT = {EvokerSpell.RING, EvokerSpell.LINE, EvokerSpell.VEXES, EvokerSpell.VANISH};
 
-    /** a fully charged spell went off by itself: nothing more until right-click's let go. */
+    /** a full charge went off by itself, nothing more till right click's let go */
     private static final java.util.Set<UUID> SPENT = EffectState.sessionSet("puppeteer/evoker/spent");
 
-    /** each witch nearby → when it next throws you something (they keep their raid's evoker going). */
+    /** witches nearby keep their raid's evoker going */
     private static final Map<UUID, Long> WITCH_NEXT = EffectState.sessionConcurrent("puppeteer/evoker/witch_next");
 
-    /** the belt spell the selection points at (clamped). */
     public static EvokerSpell beltSpell(Player player) {
         int sel = Mth.clamp(player.getData(WitchModAttachments.PUPPET_SPELL_SELECT), 0, BELT.length - 1);
         return BELT[sel];
     }
 
-    /**
-     * what a right-click casts right now (client and server share it, so the HUD matches): at a sheep, wololo; at a
-     * villager, convert; otherwise the belt's selected spell. no hold-timing any more — you scroll the belt instead.
-     */
+    /** client and server share it so the hud matches */
     public static EvokerSpell evokerSpell(Player player) {
         LivingEntity target = beamHit(player, 16.0).entity();
         if (target instanceof net.minecraft.world.entity.animal.Sheep) {
@@ -101,13 +91,11 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         return beltSpell(player);
     }
 
-    /** after a cast the arms stay up for the rest of vanilla's casting time: the tick that ends. */
+    /** arms stay up for the rest of vanilla's casting time */
     private static final Map<UUID, Long> POSE_UNTIL = EffectState.sessionConcurrent("puppeteer/evoker/pose_until");
 
-    /** an evoker puppet mid-Vanish → when it comes back into sight. */
     private static final Map<UUID, Long> VANISHED = EffectState.sessionConcurrent("puppeteer/evoker/vanished");
 
-    /** each evoker puppet's vexes, and who they're hunting (whoever it last hit or horned). */
     public static final Map<UUID, List<net.minecraft.world.entity.monster.Vex>> VEXES = EffectState.sessionConcurrent("puppeteer/evoker/vexes");
 
     private static final Map<UUID, LivingEntity> VEX_PREY = EffectState.sessionConcurrent("puppeteer/evoker/vex_prey");
@@ -121,7 +109,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         return spell.second ? ready2(player) : ready(player);
     }
 
-    /** scroll the spell belt (dir -1 / +1), wrapping; a soft chime + action-bar name so the change reads. */
     public static void cycleSpell(ServerPlayer player, int dir) {
         if (possessed(player) != PuppetType.EVOKER) {
             return;
@@ -133,7 +120,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
                 Component.translatable(BELT[sel].labelKey())).withStyle(ChatFormatting.LIGHT_PURPLE), true);
     }
 
-    /** how long {@code spell} takes to charge — vanilla's warm-up: a second for fangs and vexes, two for a wololo. */
+    /** vanilla's warmup */
     public static int chargeTicks(EvokerSpell spell) {
         return Math.max(1, switch (spell) {
             case WOLOLO, CONVERT -> Config.PUPPETEER_EVOKER_WINDUP_TICKS.get();
@@ -143,22 +130,17 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         });
     }
 
-    /** still in the arms-up end of a cast: no new charge yet. */
     private static boolean posing(ServerPlayer player) {
         return POSE_UNTIL.getOrDefault(player.getUUID(), 0L) > player.level().getGameTime();
     }
 
-    /**
-     * let go of right-click: a full charge casts {@link #evokerSpell} — a sheep or villager in your sights gets the wololo
-     * / conversion, else the belt's spell. let go early and it fizzles, free. each spell keeps its own cooldown.
-     */
     private static void evokerCast(ServerPlayer player, int charge) {
         EvokerSpell spell = evokerSpell(player);
         if (posing(player) || !spellReady(player, spell)) {
             return;
         }
         if (charge < chargeTicks(spell)) {
-            player.setData(WitchModAttachments.PUPPET_DASH_POWER, 0); // arms down, nothing spent
+            player.setData(WitchModAttachments.PUPPET_DASH_POWER, 0);  // arms down, nothing spent
             return;
         }
         ServerLevel level = player.serverLevel();
@@ -168,13 +150,13 @@ public final class EvokerBehaviour implements PuppetBehaviour {
             case WOLOLO, CONVERT -> {
                 LivingEntity at = lookTarget(player, 16.0);
                 if (at instanceof net.minecraft.world.entity.animal.Sheep sheep) {
-                    // wololo: the evoker's old joke — blue goes red (and, here, red goes blue)
+                    // wololo: blue goes red (and here, red goes blue)
                     sheep.setColor(sheep.getColor() == DyeColor.RED ? DyeColor.BLUE : DyeColor.RED);
                 } else if (at instanceof net.minecraft.world.entity.npc.Villager villager) {
                     convertToWitch(level, villager);
                 } else {
                     player.setData(WitchModAttachments.PUPPET_DASH_POWER, 0);
-                    return; // lost the target while charging: nothing spent
+                    return;  // lost the target while charging, nothing spent
                 }
                 cooldown(player, pose);
             }
@@ -190,16 +172,12 @@ public final class EvokerBehaviour implements PuppetBehaviour {
             }
         }
         level.playSound(null, player.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 1.0F, 1.0F);
-        // the arms stay up (in the spell's colour) for the rest of vanilla's casting time
         player.setData(WitchModAttachments.PUPPET_DASH_POWER, spell.pose);
         POSE_UNTIL.put(player.getUUID(), now + pose);
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /**
-     * the raid horn, as a raid sounds it: each listener within range hears it from up to 13 blocks off in the
-     * horn's direction, at raid volume — so it carries like the real thing rather than a sound at your feet.
-     */
+    /** like a raid sounds it, heard from up to 13 blocks off */
     private static void blowHorn(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         double range = Config.PUPPETEER_EVOKER_HORN_HEAR_RANGE.get();
@@ -211,21 +189,18 @@ public final class EvokerBehaviour implements PuppetBehaviour {
             if (dist > range) {
                 continue;
             }
-            double scale = dist < 13.0 ? 1.0 : 13.0 / dist; // never further than 13 blocks out: a horn in the distance
+            double scale = dist < 13.0 ? 1.0 : 13.0 / dist;  // never further than 13 out, a horn in the distance
             listener.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(SoundEvents.RAID_HORN,
                     SoundSource.NEUTRAL, listener.getX() + dx * scale, listener.getY(), listener.getZ() + dz * scale, 64.0F, 1.0F, seed));
         }
     }
 
-    /**
-     * evoker left-click: the RALLYING HORN. no damage — every illager (and witch, and ravager: the raiders) in range turns
-     * on whatever you're pointing at, with a burst of speed. your vexes go after it too.
-     */
+    /** no damage, every illager nearby goes for whatever you're aiming at */
     private static void evokerHorn(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
         if (player.getData(WitchModAttachments.PUPPET_RAGE_END) > now) {
-            return; // PUPPET_RAGE_END doubles as the horn's cooldown
+            return;  // rage end doubles as the horn's cooldown
         }
         double range = Config.PUPPETEER_EVOKER_HORN_RANGE.get();
         LivingEntity target = lookTarget(player, range);
@@ -238,7 +213,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         VEX_PREY.put(player.getUUID(), target);
         int speedTicks = Config.PUPPETEER_EVOKER_HORN_SPEED_TICKS.get();
         int speedLevel = Config.PUPPETEER_EVOKER_HORN_SPEED_LEVEL.get() - 1;
-        // mark the quarry for everyone to see: it glows for the whole rally, so it's clear who's being hunted.
+        // the quarry glows for the whole rally so it's clear who's getting it
         target.addEffect(new MobEffectInstance(MobEffects.GLOWING, Math.max(speedTicks, 200), 0));
         player.swing(InteractionHand.MAIN_HAND, true);
         int count = 0;
@@ -248,17 +223,15 @@ public final class EvokerBehaviour implements PuppetBehaviour {
             if (speedTicks > 0) {
                 raider.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, speedTicks, speedLevel));
             }
-            // a clear thread of anger from each raider toward the quarry
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, raider.getX(), raider.getEyeY() + 0.6, raider.getZ(), 3, 0.25, 0.2, 0.25, 0.0);
             count++;
         }
-        // a thin raid: the horn calls more of it — pillagers (now and then a vindicator)
+        // a thin raid: the horn calls more of it
         if (count < Config.PUPPETEER_EVOKER_HORN_SUMMON_BELOW.get()) {
             int calls = 1 + level.random.nextInt(Math.max(1, Config.PUPPETEER_EVOKER_HORN_SUMMON_MAX.get()));
             for (int i = 0; i < calls; i++) {
                 EntityType<?> kind = level.random.nextInt(100) < Config.PUPPETEER_EVOKER_HORN_VINDICATOR_CHANCE.get()
                         ? EntityType.VINDICATOR : EntityType.PILLAGER;
-                // all around it, and further out — a war band closing in from every side
                 Mob raider = Puppets.summonNear(level, player.position(), kind, false,
                         Config.PUPPETEER_EVOKER_HORN_SUMMON_MIN_DISTANCE.get(), Config.PUPPETEER_EVOKER_HORN_SUMMON_MAX_DISTANCE.get());
                 if (raider != null) {
@@ -271,7 +244,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
                 }
             }
         }
-        // a bold burst over the quarry so it reads at a glance
         level.sendParticles(ParticleTypes.ANGRY_VILLAGER, target.getX(), target.getEyeY() + 0.7, target.getZ(), 16, 0.5, 0.4, 0.5, 0.0);
         level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getEyeY() + 0.5, target.getZ(), 12, 0.5, 0.4, 0.5, 0.3);
         player.displayClientMessage(Component.translatable("witchmod.puppeteer.horn", count,
@@ -279,17 +251,14 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /**
-     * Vanish (the illusioner's trick): gone from sight and quick on your feet for a few seconds — but the magic costs:
-     * every one of its cooldowns gets puppeteerEvokerVanishPenaltyTicks longer.
-     */
+    /** vanish: gone from sight and quick on your feet for a bit */
     private static void vanish(ServerPlayer player, long now) {
         ServerLevel level = player.serverLevel();
         int ticks = Config.PUPPETEER_EVOKER_VANISH_TICKS.get();
-        // you're already hidden — it's the puppet that has to go: the trader's stealth (no model, no name) for the length
+        // you're already hidden, it's the puppet that has to go
         player.setData(WitchModAttachments.PUPPET_STEALTH, true);
         VANISHED.put(player.getUUID(), now + ticks);
-        player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, ticks, 0, false, false, true)); // (mobs lose you too)
+        player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, ticks, 0, false, false, true));
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, Math.max(0, Config.PUPPETEER_EVOKER_VANISH_SPEED_LEVEL.get() - 1),
                 false, false, true));
         player.setData(WitchModAttachments.PUPPET_ACTION3_READY, now + Config.PUPPETEER_EVOKER_VANISH_COOLDOWN_TICKS.get());
@@ -304,10 +273,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         level.playSound(null, player.blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /**
-     * the witches of its raid keep their evoker going: each one near throws it a splash of something useful
-     * (regeneration, healing, swiftness, fire resistance) every so often — as witches buff their raiders.
-     */
     private static void tickWitches(ServerPlayer player) {
         if (player.tickCount % 20 != 0) {
             return;
@@ -348,11 +313,10 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         WITCH_NEXT.entrySet().removeIf(e -> now - e.getValue() > 6000);
     }
 
-    /** evoker upkeep: the spell charges while right-click is held (arms up in its colour); vexes keep after their prey. */
     private static void tickEvoker(ServerPlayer player, PuppetType type) {
         Long vanished = VANISHED.get(player.getUUID());
         if (vanished != null && player.level().getGameTime() >= vanished) {
-            VANISHED.remove(player.getUUID()); // back in sight
+            VANISHED.remove(player.getUUID());
             player.setData(WitchModAttachments.PUPPET_STEALTH, false);
             player.serverLevel().sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 1.0, player.getZ(), 12, 0.4, 0.7, 0.4, 0.02);
             player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.ILLUSIONER_MIRROR_MOVE, SoundSource.PLAYERS, 0.8F, 1.3F);
@@ -362,7 +326,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
             Holds.tickHold(player, type);
         }
         tickWitches(player);
-        // fully charged: it goes off by itself, at once
+        // fully charged, it goes off by itself
         int charged = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (!posing && charged > 0 && charged >= chargeTicks(evokerSpell(player)) && !SPENT.contains(player.getUUID())) {
             player.setData(WitchModAttachments.PUPPET_FUSE, 0);
@@ -375,7 +339,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         if (player.getData(WitchModAttachments.PUPPET_DASH_POWER) != pose) {
             player.setData(WitchModAttachments.PUPPET_DASH_POWER, pose);
         }
-        Puppets.chargeSlow(player, charging, Config.PUPPETEER_EVOKER_CHARGE_SLOW.get()); // vanilla stands still to cast
+        Puppets.chargeSlow(player, charging, Config.PUPPETEER_EVOKER_CHARGE_SLOW.get());  // vanilla stands still to cast
         List<net.minecraft.world.entity.monster.Vex> vexes = VEXES.get(player.getUUID());
         if (vexes != null) {
             vexes.removeIf(v -> !v.isAlive());
@@ -392,7 +356,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a villager turned witch — as lightning does it (the conversion events fire, so other mods can object). */
+    /** like lightning does it, so the conversion events fire */
     private static void convertToWitch(ServerLevel level, net.minecraft.world.entity.npc.Villager villager) {
         if (!net.neoforged.neoforge.event.EventHooks.canLivingConvert(villager, EntityType.WITCH, timer -> {})) {
             return;
@@ -408,7 +372,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         level.playSound(null, witch.blockPosition(), SoundEvents.WITCH_CELEBRATE, SoundSource.HOSTILE, 1.0F, 1.0F);
     }
 
-    /** vanilla's fangs: a tap rings you twice over (5 close, 8 further out); a longer hold sends a line of 16 down your aim. */
+    /** vanilla's fangs: a tap rings you twice, a hold sends a line */
     public static void fangs(ServerPlayer player, boolean line) {
         double minY = player.getY() - 4.0;
         double maxY = player.getY() + 3.0;
@@ -431,7 +395,7 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** one fang, set on the ground between minY and maxY (vanilla's createSpellEntity), credited to you. */
+    /** vanilla's createspellentity */
     public static void fang(ServerPlayer player, double x, double z, double minY, double maxY, float yRot, int delay) {
         ServerLevel level = player.serverLevel();
         BlockPos pos = BlockPos.containing(x, maxY, z);
@@ -456,7 +420,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** summon vexes (vanilla: three, short-lived) — they hunt whoever you last hit, and never you. */
     private static void summonVexes(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         List<net.minecraft.world.entity.monster.Vex> vexes = VEXES.computeIfAbsent(player.getUUID(), k -> new java.util.concurrent.CopyOnWriteArrayList<>());
@@ -476,7 +439,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** an evoker puppet's vex only ever targets its master's quarry (see onTarget). */
     public static boolean vexAllowed(Mob mob, LivingEntity target) {
         if (!(mob instanceof net.minecraft.world.entity.monster.Vex vex) || !vex.getTags().contains(VEX_TAG)) {
             return true;
@@ -494,13 +456,11 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         tickEvoker(player, type);
     }
 
-    /** a spell only charges while it's off cooldown (the one you'd cast right now) — and not again till you let go. */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return !SPENT.contains(player.getUUID()) && spellReady(player, evokerSpell(player));
     }
 
-    /** its chant, as vanilla's arms go up. */
     @Override
     public void chargeStarted(ServerPlayer player, PuppetType type) {
         var sound = switch (evokerSpell(player)) {
@@ -512,7 +472,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), sound, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** let go: an early release fizzles (a full charge has already gone off by itself). */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (SPENT.remove(player.getUUID())) {
@@ -521,19 +480,16 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         evokerCast(player, charge);
     }
 
-    /** left-click: the rallying horn. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         evokerHorn(player);
     }
 
-    /** no melee: its spells are its weapon. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return false;
     }
 
-    /** its vexes go after whoever it last hit. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getEntity() != player) {
@@ -553,7 +509,6 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         VEX_PREY.remove(player.getUUID());
     }
 
-    /** the wheel scrolls the spell belt. */
     @Override
     public boolean scrolls(PuppetType type) {
         return true;
@@ -564,19 +519,17 @@ public final class EvokerBehaviour implements PuppetBehaviour {
         cycleSpell(player, dir);
     }
 
-    /** left-click: the rallying horn. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;
     }
 
-    /** the spell belt: scroll picks ring / line / vexes, right-click casts what you're aiming at; left-click the horn. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         EvokerSpell belt = beltSpell(player);
         EvokerSpell cast = evokerSpell(player);
         out.add(List.of(tap(Key.SCROLL)), Component.translatable("witchmod.puppeteer.evoker_select", Component.translatable(belt.labelKey())), 0L);
-        // the cast line names a contextual wololo / convert, else "Cast <belt spell>"
+        // names a contextual wololo / convert, else the belt spell
         Component castLabel = cast == EvokerSpell.WOLOLO || cast == EvokerSpell.CONVERT
                 ? Component.translatable(cast.labelKey())
                 : Component.translatable("witchmod.puppeteer.action.evoker_cast", Component.translatable(belt.labelKey()));

@@ -9,7 +9,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import com.oliver.witchmod.WitchMod;
 
-/** registers the mod's datapack conditions (currently the config-backed recipe toggle). */
+/** registers our datapack conditions */
 public final class WitchModConditions {
     public static final DeferredRegister<MapCodec<? extends ICondition>> CONDITIONS =
             DeferredRegister.create(NeoForgeRegistries.Keys.CONDITION_CODECS, WitchMod.MODID);

@@ -7,12 +7,12 @@ import java.util.Map;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.mob.*;
 
-/** which behaviour runs each puppet. a new puppet: a {@link PuppetType} constant, then a line here. */
+/** which behaviour runs each puppet. new puppet: a puppettype constant, then a line here */
 public final class PuppetBehaviours {
     private PuppetBehaviours() {}
 
     private static final Map<PuppetType, PuppetBehaviour> BY_TYPE = new EnumMap<>(PuppetType.class);
-    /** every distinct behaviour, once each (for the hooks that run on all of them, like stepping out). */
+    /** every distinct behaviour once, for the hooks that run on all of them */
     private static final List<PuppetBehaviour> ALL;
 
     static {

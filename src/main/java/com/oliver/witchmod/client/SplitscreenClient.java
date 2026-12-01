@@ -5,7 +5,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
@@ -14,7 +13,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import com.oliver.witchmod.ClientConfig;
 import com.oliver.witchmod.WitchMod;
@@ -22,18 +20,14 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * client half of the Splitscreen curse: the shared-screen side panel (the partner's screen), the
- * "Entering/Exiting splitscreen…" fake-load transitions, and the shared-sign freeze + damage force-close.
- *
- * <p>The live partner POV is a real second render pass ({@link SplitscreenPov}); if that's disabled or fails
- * on the GPU it degrades to a static "PLAYER 2" panel showing the partner's live position/facing — the split
- * and all gameplay still work.
+ * client half of splitscreen. the side panel with your partner's screen, the fake loading in and out, and the shared
+ * sign freeze
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class SplitscreenClient {
     private static boolean lastEditing = false;
     private static long lastSignCloseNonce = 0L;
-    /** the graphics mode to hand back when the split ends — non-null only while we've forced them off Fabulous. */
+    /** graphics mode to give back after, only set while we've forced fabulous off */
     private static GraphicsStatus savedGraphics = null;
 
     private SplitscreenClient() {}
@@ -54,7 +48,6 @@ public final class SplitscreenClient {
         if (player == null) {
             return;
         }
-        // report whether we have a sign editor open (drives the shared freeze).
         boolean editing = mc.screen instanceof AbstractSignEditScreen;
         if (editing != lastEditing) {
             lastEditing = editing;
@@ -62,7 +55,6 @@ public final class SplitscreenClient {
                 mc.getConnection().send(new WitchModNetwork.SplitscreenSignPayload(editing));
             }
         }
-        // force-close our sign when the server says someone took damage.
         long close = player.getData(WitchModAttachments.SPLITSCREEN_SIGN_CLOSE);
         if (close != lastSignCloseNonce) {
             lastSignCloseNonce = close;
@@ -74,12 +66,7 @@ public final class SplitscreenClient {
         enforceSafeGraphics(mc, player);
     }
 
-    /**
-     * while the split's live POV is running, keep the player OFF Fabulous — its whole-screen transparency
-     * chain fights our second render pass into a dangerous strobe. We flip Fabulous→Fancy each tick it's
-     * engaged (so re-selecting Fabulous mid-curse is undone immediately) and hand Fabulous back once the
-     * split ends. Fabulous↔Fancy share chunk meshes, so no rebuild/hitch is needed.
-     */
+    /** keep them off fabulous while the live pov runs, its transparency pass breaks the second render */
     private static void enforceSafeGraphics(Minecraft mc, LocalPlayer player) {
         boolean engaged = active(player) && ClientConfig.SPLITSCREEN_LIVE_POV.get();
         var opt = mc.options.graphicsMode();
@@ -96,7 +83,6 @@ public final class SplitscreenClient {
         }
     }
 
-    /** freeze movement during a transition, and for the non-editing partner while a shared sign is open. */
     @SubscribeEvent
     static void onMovementInput(MovementInputUpdateEvent event) {
         LocalPlayer player = Minecraft.getInstance().player;
@@ -113,7 +99,7 @@ public final class SplitscreenClient {
         }
     }
 
-    /** render the partner POV into its framebuffer before the HUD draws (world is already rendered here). */
+    /** render the partner pov before the hud draws */
     @SubscribeEvent
     static void onRenderGuiPre(RenderGuiEvent.Pre event) {
         LocalPlayer player = Minecraft.getInstance().player;
@@ -127,7 +113,6 @@ public final class SplitscreenClient {
         SplitscreenPov.renderPartnerView(partnerId, event.getPartialTick());
     }
 
-    /** draw the split panel + any transition overlay on top of the HUD. */
     @SubscribeEvent
     static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -139,7 +124,6 @@ public final class SplitscreenClient {
         int w = g.guiWidth();
         int h = g.guiHeight();
 
-        // --- Enter/exit fake-loading screen ---
         if (loading(player)) {
             int phase = player.getData(WitchModAttachments.SPLITSCREEN_PHASE);
             g.fill(0, 0, w, h, 0xF0101014);
@@ -152,8 +136,6 @@ public final class SplitscreenClient {
             return;
         }
 
-        // --- True console half-and-half: your view is the left half (the full-screen render underneath,
-        // its right side covered here), the partner's screen fills the right half, grey divider between. ---
         int half = w / 2;
         int px = half;
         int py = 0;
@@ -163,7 +145,7 @@ public final class SplitscreenClient {
 
         boolean live = SplitscreenPov.blit(g, px, py, pw, ph);
         if (!live) {
-            // fallback = an honest error screen (so testers can file a clear bug report).
+            // fallback is an honest error screen so testers can report it
             g.fill(px, py, px + pw, py + ph, 0xFF14141C);
             int cx = px + pw / 2;
             int cy = ph / 2;
@@ -181,7 +163,6 @@ public final class SplitscreenClient {
                 g.drawCenteredString(mc.font, "§7(live POV disabled in config)", cx, cy + 14, 0xFF888888);
             }
         }
-        // grey console divider.
         g.fill(half - 2, 0, half + 2, h, 0xFF9A9A9A);
         g.drawString(mc.font, "P2", px + 4, 4, 0xFFFFFFFF, true);
         g.drawString(mc.font, "P1", 4, 4, 0xFFFFFFFF, true);

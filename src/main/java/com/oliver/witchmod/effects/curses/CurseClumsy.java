@@ -32,29 +32,14 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you keep getting it slightly wrong. Every so often a block you place comes out facing
- * the wrong way, lands one over from where you aimed, or turns out to be a different block off your hotbar
- * entirely.
- *
- * <p><b>The chance RAMPS.</b> It starts at {@code BASE} (1%) and climbs by {@code PER_BLOCK} (1.5%) with
- * every block you place cleanly, up to {@code MAX} (31%) — then resets the instant something goes wrong. So a
- * long uninterrupted run of building gets steadily more precarious rather than being a flat tax on every
- * block.
- *
- * <p><b>What kind of mistake depends on the block.</b> Something with an orientation — stairs, a door, a log,
- * a furnace — is most likely to come out FACING wrong (that's the mistake that reads as clumsy for those),
- * then misplaced, then swapped. A plain cube can only really go to the wrong spot or be the wrong block.
- *
- * <p>Runs off {@code BlockEvent.EntityPlaceEvent} in the hooks below: vanilla places the block and
- * handles all the item accounting, then this mutates the RESULT. That's deliberately simpler and safer than
- * intercepting the placement — the wrong-block case only has to move a single item across, and there is no
- * way for it to duplicate or void anything.
+ * you keep getting it slightly wrong. sometimes a block you place faces the wrong way, lands one over, or turns out to
+ * be a different block from your hotbar. the chance ramps up the longer you go without a slip
  */
 public final class CurseClumsy extends Effect {
-    /** victim -> blocks placed cleanly since the last slip, which drives the ramp. */
+    /** clean placements since the last slip, drives the ramp */
     private static final Map<UUID, Integer> CLEAN_RUN = EffectState.saved("clumsy/clean_run", Codec.INT);
 
-    /** properties whose presence means the block has an orientation worth getting wrong. */
+    /** properties that mean it has a facing worth messing up */
     private static final Property<?>[] ORIENTATION_PROPS = {
             BlockStateProperties.HORIZONTAL_FACING,
             BlockStateProperties.FACING,
@@ -68,7 +53,6 @@ public final class CurseClumsy extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.EGG);
     }
 
-    /** you find out the first time a block goes down wrong (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -79,10 +63,7 @@ public final class CurseClumsy extends Effect {
         CLEAN_RUN.remove(target.getUUID());
     }
 
-    /**
-     * hook for placing a block — see the hooks below. The block is already in the world at
-     * {@code pos} with {@code placedState}; if the ramping roll fires, this makes it go wrong.
-     */
+    /** the block's already in the world here */
     public static void onBlockPlaced(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState placedState) {
         UUID id = player.getUUID();
         RandomSource rng = player.getRandom();
@@ -91,10 +72,10 @@ public final class CurseClumsy extends Effect {
         double chance = Math.min(Config.CLUMSY_MAX_CHANCE.get(),
                 Config.CLUMSY_BASE_CHANCE.get() + Config.CLUMSY_PER_BLOCK_CHANCE.get() * clean);
         if (rng.nextDouble() * 100.0 >= chance) {
-            CLEAN_RUN.put(id, clean + 1); // placed cleanly — the odds tick up for next time
+            CLEAN_RUN.put(id, clean + 1);
             return;
         }
-        CLEAN_RUN.put(id, 0); // a slip resets the ramp
+        CLEAN_RUN.put(id, 0);
 
         boolean oriental = isOriented(placedState);
         Slip slip = chooseSlip(rng, oriental);
@@ -103,8 +84,7 @@ public final class CurseClumsy extends Effect {
             case LOCATION -> wrongLocation(level, pos, placedState, rng);
             case WRONG_BLOCK -> wrongBlock(player, level, pos, placedState, rng);
         };
-        // if the chosen slip couldn't apply (nothing else in the hotbar, nowhere to misplace it), fall back
-        // to something that always can, so a triggered slip is never silently wasted.
+        // if the chosen slip cant apply, fall back to wrong location
         if (!handled && slip != Slip.LOCATION) {
             handled = wrongLocation(level, pos, placedState, rng);
         }
@@ -127,11 +107,9 @@ public final class CurseClumsy extends Effect {
         return roll < Config.CLUMSY_PLAIN_LOCATION.get() ? Slip.LOCATION : Slip.WRONG_BLOCK;
     }
 
-    /** rotate the block to a different facing in place — the same block, just turned wrong. */
     private static boolean wrongOrientation(ServerLevel level, BlockPos pos, BlockState state, RandomSource rng) {
         Rotation[] turns = {Rotation.CLOCKWISE_90, Rotation.CLOCKWISE_180, Rotation.COUNTERCLOCKWISE_90};
-        // start at a random turn so it isn't always 90 clockwise, but accept any that actually changes it —
-        // some blocks are symmetric under some rotations (a north-south log is unchanged by 180).
+        // random start so it's not always 90 clockwise
         int start = rng.nextInt(turns.length);
         for (int i = 0; i < turns.length; i++) {
             BlockState rotated = state.rotate(turns[(start + i) % turns.length]);
@@ -143,7 +121,6 @@ public final class CurseClumsy extends Effect {
         return false;
     }
 
-    /** yank the block one over from where it was aimed, if there's a sensible empty neighbour. */
     private static boolean wrongLocation(ServerLevel level, BlockPos pos, BlockState state, RandomSource rng) {
         List<Direction> dirs = new ArrayList<>(List.of(Direction.values()));
         java.util.Collections.shuffle(dirs, new java.util.Random(rng.nextLong()));
@@ -151,7 +128,7 @@ public final class CurseClumsy extends Effect {
             BlockPos moved = pos.relative(dir);
             if (level.getBlockState(moved).canBeReplaced()
                     && state.canSurvive(level, moved)) {
-                level.removeBlock(pos, false);          // pick it back up, no drop
+                level.removeBlock(pos, false);           // pick it back up, no drop
                 level.setBlock(moved, state, Block.UPDATE_ALL);
                 return true;
             }
@@ -159,11 +136,6 @@ public final class CurseClumsy extends Effect {
         return false;
     }
 
-    /**
-     * put a DIFFERENT hotbar block down instead. The original block is picked back up and its item refunded;
-     * one of the wrong item is consumed — so your counts move exactly as if you'd fumbled the wrong slot, and
-     * nothing is ever created or destroyed.
-     */
     private static boolean wrongBlock(ServerPlayer player, ServerLevel level, BlockPos pos,
                                       BlockState placedState, RandomSource rng) {
         Inventory inventory = player.getInventory();
@@ -179,15 +151,15 @@ public final class CurseClumsy extends Effect {
             }
         }
         if (candidates.isEmpty()) {
-            return false; // nothing else to fumble; caller falls back to wrong-location
+            return false;  // nothing else to fumble, fall back
         }
         int slot = candidates.get(rng.nextInt(candidates.size()));
         BlockItem wrong = (BlockItem) inventory.getItem(slot).getItem();
 
         level.removeBlock(pos, false);
-        // refund the block we WOULD have placed (its item was already spent by vanilla)...
+        // refund the block you meant to place, vanilla already spent it
         inventory.add(new ItemStack(placedBlock));
-        //...and spend one of the block that actually goes down.
+        // and spend one of the block that went down
         inventory.getItem(slot).shrink(1);
         level.setBlock(pos, wrong.getBlock().defaultBlockState(), Block.UPDATE_ALL);
         return true;
@@ -202,7 +174,6 @@ public final class CurseClumsy extends Effect {
         return false;
     }
 
-    /** a block you just placed has a ramping chance of going down wrong. */
     @Override
     public void onBlockPlace(ServerPlayer self, BlockEvent.EntityPlaceEvent event) {
         if (event.getLevel() instanceof ServerLevel level) {

@@ -38,10 +38,8 @@ import com.oliver.witchmod.data.WitchModRegistries;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * scrying mirror — HOLD right-click to peer into the effects on YOU, or on the player you're looking at.
- * peering slows you heavily and throws off arcane motes (client-rendered, no server particle spam); the
- * panel appears instantly, refreshes while held so timers stay live, and lingers a moment after you lower it.
- * reveals also discover what they show. no special use-pose (would clip badly in third person).
+ * hold right click to peer at the effects on you or whoever you're looking at. slows you right down while peering, the
+ * panel stays live while held and lingers a bit after. also discovers what it shows
  */
 public final class ItemScryingMirror extends Item {
     private static final double LOOK_REACH = 5.0;
@@ -53,15 +51,13 @@ public final class ItemScryingMirror extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         player.startUsingItem(hand);
-        // instant first reveal, no hold delay.
         if (player instanceof ServerPlayer sp) {
             scry(sp, lookedAtPlayer(sp), true);
         }
         return InteractionResultHolder.consume(player.getItemInHand(hand));
     }
 
-    // pass so a right-click aimed at a player still starts the hold via use() — the subject is resolved by
-    // a look-raycast, so scrying self and others share one path.
+    // pass, so aiming at a player still starts the hold via use()
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity entity, InteractionHand hand) {
         return InteractionResult.PASS;
@@ -74,13 +70,13 @@ public final class ItemScryingMirror extends Item {
 
     @Override
     public int getUseDuration(ItemStack stack, LivingEntity entity) {
-        return 72000; // hold as long as you like
+        return 72000;  // hold as long as you like
     }
 
     @Override
     public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remaining) {
         if (level.isClientSide()) {
-            // arcane motes rendered locally (each client spawns its own), so nobody can flood the server.
+            // motes rendered locally so nobody can flood the server
             for (int i = 0; i < 2; i++) {
                 double a = entity.getRandom().nextDouble() * Math.PI * 2;
                 double r = 0.3 + entity.getRandom().nextDouble() * 0.5;
@@ -98,11 +94,10 @@ public final class ItemScryingMirror extends Item {
         if (!(entity instanceof ServerPlayer viewer)) {
             return;
         }
-        // significantly slowed while peering — refreshed each tick, and cleared instantly on release (below).
+        // heavy slow while peering, cleared on release
         viewer.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 10,
                 Config.SCRYING_SLOWNESS_AMPLIFIER.get(), true, false, false));
 
-        // keep the panel's timers live while held (a fresh reveal was already sent on the click).
         int elapsed = getUseDuration(stack, entity) - remaining;
         int refresh = Math.max(1, Config.SCRYING_REFRESH_TICKS.get());
         if (elapsed > 0 && elapsed % refresh == 0) {
@@ -110,18 +105,16 @@ public final class ItemScryingMirror extends Item {
         }
     }
 
-    // the moment you lower the mirror the slow lifts (the UI still lingers a beat client-side).
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!level.isClientSide()) {
             MobEffectInstance slow = entity.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
             if (slow != null && slow.getAmplifier() == Config.SCRYING_SLOWNESS_AMPLIFIER.get()) {
-                entity.removeEffect(MobEffects.MOVEMENT_SLOWDOWN); // only our own peering slow
+                entity.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);  // only our own slow
             }
         }
     }
 
-    /** the player the viewer is looking at within reach, else the viewer themselves. */
     private static ServerPlayer lookedAtPlayer(ServerPlayer viewer) {
         Vec3 eye = viewer.getEyePosition();
         Vec3 look = viewer.getViewVector(1.0F).scale(LOOK_REACH);
@@ -132,7 +125,6 @@ public final class ItemScryingMirror extends Item {
         return hit != null && hit.getEntity() instanceof ServerPlayer sp ? sp : viewer;
     }
 
-    /** gather {@code subject}'s active attachments and send the styled panel to {@code viewer}; discovers + chimes only on the first reveal. */
     private static void scry(ServerPlayer viewer, ServerPlayer subject, boolean first) {
         List<WitchModNetwork.ScryEntry> out = new ArrayList<>();
         ActiveEffects active = subject.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
@@ -145,7 +137,7 @@ public final class ItemScryingMirror extends Item {
                     out.add(new WitchModNetwork.ScryEntry(
                             DiscoveryManager.titleCase(id.getPath()), kind, (int) (inst.remainingTicks() / 20L), detail));
                     if (effect != null && first) {
-                        effect.markDiscoveredByVictim(subject); // the mirror forces instant discovery of what it shows
+                        effect.markDiscoveredByVictim(subject);  // the mirror forces discovery of what it shows
                     }
                 });
             }
@@ -153,7 +145,7 @@ public final class ItemScryingMirror extends Item {
         String title = subject == viewer ? "Yourself" : subject.getName().getString();
         PacketDistributor.sendToPlayer(viewer, new WitchModNetwork.ScryPayload(title, out));
 
-        // a soft chime only on the first reveal (even when nothing is present — the mirror still responds).
+        // a chime on the first reveal, even when there's nothing
         if (first) {
             float pitch = out.isEmpty() ? 1.1F : 1.5F;
             viewer.serverLevel().playSound(null, viewer.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,

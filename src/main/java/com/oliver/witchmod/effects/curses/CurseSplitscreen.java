@@ -7,7 +7,6 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.Entity;
@@ -28,26 +27,13 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * splitscreen (sacrificial item ANY SIGN): drags the nearest player into a shared, console-style split screen —
- * each of you sees the OTHER's point of view in a side panel (client render). Pulled out of Bedrock Moment
- * because the gag was strong enough to stand alone.
- *
- * <p><b>Pairing is sticky</b> (like Soul Bond): the cursed victim grabs the nearest eligible player within
- * {@code splitscreenRange} (22 blocks) and holds onto them until they leave that range — then the split ends
- * and you both play normally until someone comes back. Only ever TWO players.
- *
- * <p><b>Transitions</b> are a fake "Entering/Exiting splitscreen…" loading screen (0.4–2s), a wink at how
- * console split screen stalls. <b>Gameplay is otherwise untouched</b> except the shared-screen quirk: while
- * EITHER of you has a sign open, both are frozen (you can't act during a shared text box) — but if either of
- * you TAKES DAMAGE, the sign is force-closed for both so you're never helpless while something hits you.
- *
- * <p>Phases (synced via {@link WitchModAttachments#SPLITSCREEN_PHASE}): 0 off · 1 entering · 2 active · 3 exiting.
+ * splitscreen. drags the nearest player into a shared console style split screen with you, with fake loading in and
+ * out. open a sign and you both freeze, like on a real console
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseSplitscreen extends Effect {
-    /** victim UUID -> partner UUID (server-authoritative; the entity-id attachment is only for the client). */
+    /** server's the authority, the entity id attachment is just for the client */
     private static final Map<UUID, UUID> PAIR = EffectState.session("splitscreen/pair");
-    /** player UUID -> whether they currently have a sign editor open (reported by the client). */
     private static final Map<UUID, Boolean> SIGN_EDITING = EffectState.session("splitscreen/sign_editing");
 
     public CurseSplitscreen() {
@@ -56,7 +42,7 @@ public final class CurseSplitscreen extends Effect {
 
     @Override
     public Optional<TagKey<Item>> sacrificialTag() {
-        return Optional.of(ItemTags.SIGNS); // any sign selects it (tag exception, like Hype Man / Party Time)
+        return Optional.of(ItemTags.SIGNS);  // any sign works
     }
 
     @Override
@@ -95,8 +81,7 @@ public final class CurseSplitscreen extends Effect {
                 }
             }
             case 2 -> {
-                // liveness is checked against the partner ENTITY (works for a debug villager too), NOT the
-                // player-only PAIR map — resolving PAIR for a villager gave null and instantly exited the split.
+                // liveness checked against the partner entity, so a debug villager works too
                 int partnerId = victim.getData(WitchModAttachments.SPLITSCREEN_PARTNER);
                 Entity partnerEntity = partnerId >= 0 ? victim.serverLevel().getEntity(partnerId) : null;
                 boolean gone = partnerEntity == null || !partnerEntity.isAlive() || partnerEntity.isRemoved()
@@ -106,7 +91,7 @@ public final class CurseSplitscreen extends Effect {
                     return;
                 }
                 if (partner != null) {
-                    // A real player partner: keep their side synced (ids change on relog) + coordinate the sign lock.
+                    // a real partner: keep their side synced, ids change on relog
                     victim.setData(WitchModAttachments.SPLITSCREEN_PARTNER, partner.getId());
                     partner.setData(WitchModAttachments.SPLITSCREEN_PARTNER, victim.getId());
                     int lock = editing(victim) || editing(partner) ? 1 : 0;
@@ -117,7 +102,6 @@ public final class CurseSplitscreen extends Effect {
         }
     }
 
-    /** begins an entering(1)/exiting(3) fake-load transition on both players. */
     private static void beginTransition(ServerPlayer victim, @Nullable ServerPlayer partner, long now, int phase) {
         if (phase == 1) {
             if (partner == null) {
@@ -134,7 +118,6 @@ public final class CurseSplitscreen extends Effect {
         setBothLong(victim, partner, WitchModAttachments.SPLITSCREEN_LOAD_END, end);
     }
 
-    /** clears the split on both players (back to playing normally). */
     private static void endSplit(ServerPlayer victim, @Nullable ServerPlayer partner) {
         for (ServerPlayer p : new ServerPlayer[]{victim, partner}) {
             if (p == null) {
@@ -147,7 +130,6 @@ public final class CurseSplitscreen extends Effect {
         }
     }
 
-    /** the nearest player who's free to be pulled in (not already split, same dimension, in range). */
     @Nullable
     private static ServerPlayer nearestEligible(ServerPlayer victim, double range) {
         ServerPlayer best = null;
@@ -186,17 +168,13 @@ public final class CurseSplitscreen extends Effect {
         }
     }
 
-    // --- Hooks (called from the hooks below / the network layer) --------------------------------------
+    // hooks
 
-    /** the client reports its sign-editor open/closed here. */
     public static void reportSignEditing(ServerPlayer player, boolean editing) {
         SIGN_EDITING.put(player.getUUID(), editing);
     }
 
-    /**
-     * damage on either partner during an active, sign-locked split force-closes the sign for both — you're
-     * never left frozen in a text box while something hurts you.
-     */
+    /** damage on either one force-closes the shared sign */
     public static void onDamaged(ServerPlayer hurt) {
         if (hurt.getData(WitchModAttachments.SPLITSCREEN_PHASE) != 2
                 || hurt.getData(WitchModAttachments.SPLITSCREEN_SIGN_LOCK) != 1) {
@@ -204,7 +182,7 @@ public final class CurseSplitscreen extends Effect {
         }
         ServerPlayer partner = resolve(hurt, PAIR.get(hurt.getUUID()));
         if (partner == null) {
-            // maybe the hurt one is the partner, not the victim — find whoever points at them
+            // the hurt one might be the partner, find whoever points at them
             for (Map.Entry<UUID, UUID> e : PAIR.entrySet()) {
                 if (hurt.getUUID().equals(e.getValue())) {
                     partner = resolve(hurt, e.getKey());
@@ -223,13 +201,9 @@ public final class CurseSplitscreen extends Effect {
         }
     }
 
-    // --- Debug -----------------------------------------------------------------------------------------
+    // debug
 
-    /**
-     * debug: {@code arg} = "villager" pairs you with the nearest VILLAGER (so you can test the split's render
-     * solo — you see the villager's POV; the villager obviously has no screen). "exit" ends it. No arg = pair
-     * with the nearest player, or a villager if none.
-     */
+    /** "villager" pairs you with the nearest villager for solo testing */
     @Override
     public String debugForce(ServerPlayer victim, @Nullable String arg) {
         long now = victim.serverLevel().getGameTime();
@@ -246,7 +220,7 @@ public final class CurseSplitscreen extends Effect {
                 return "entering splitscreen with " + p.getName().getString();
             }
         }
-        // villager fallback / explicit: one-sided split (only the victim's client is set up).
+        // one sided split, only your client's set up
         Villager v = nearestVillager(victim, range);
         if (v == null) {
             return wantVillager ? "no villager within " + (int) range + " blocks" : "no player OR villager in range to pair with";
@@ -281,7 +255,6 @@ public final class CurseSplitscreen extends Effect {
         return best;
     }
 
-    /** taking damage while a shared sign is open force-closes it for both players (keyed off the sign phase). */
     @SubscribeEvent
     static void onIncomingDamage(LivingIncomingDamageEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {

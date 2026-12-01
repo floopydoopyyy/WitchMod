@@ -8,10 +8,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * the effect registry (curses + blessings). synced to clients so the compendium can list every effect by id
- * without a server lookup for undiscovered "rumour" entries.
- */
+/** the effect registry. synced to clients so the compendium can list everything without asking the server */
 public final class WitchModRegistries {
     public static final ResourceKey<Registry<Effect>> EFFECT_REGISTRY_KEY =
             ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "effects"));

@@ -37,7 +37,7 @@ public final class CurseScreensaver extends Effect {
 
     @Override
     public java.util.Optional<net.minecraft.network.chat.Component> scryingDetail(ServerPlayer target) {
-        // the bounce episodes are timed client-side, so the server only knows the curse is running.
+        // the bouncing's timed client side, the server only knows it's running
         return java.util.Optional.of(net.minecraft.network.chat.Component.translatable("witchmod.scry.screensaver.info"));
     }
 }

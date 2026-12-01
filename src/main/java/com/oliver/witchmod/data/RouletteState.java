@@ -7,10 +7,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.resources.ResourceLocation;
 
-/**
- * what a pandora's box / cornucopia is holding on a player: the effects it granted (oldest first) and the game
- * tick of the next swap. persisted so a relog keeps the rotation.
- */
+/** what a pandora's box / cornucopia is holding on you and when it next swaps. saved so relogging keeps it */
 public record RouletteState(List<ResourceLocation> owned, long nextSwap) {
     public static final RouletteState EMPTY = new RouletteState(List.of(), 0L);
 

@@ -3,7 +3,7 @@ package com.oliver.witchmod.entities;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 
-/** attributes for the mod's custom entities, registered on the mod bus from WitchMod's constructor. */
+/** attributes for our entities */
 public final class WitchModEntityAttributes {
     private WitchModEntityAttributes() {}
 

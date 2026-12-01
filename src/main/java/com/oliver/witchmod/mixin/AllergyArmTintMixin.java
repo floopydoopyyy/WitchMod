@@ -15,7 +15,7 @@ import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 
 import com.oliver.witchmod.client.AllergyClient;
 
-/** allergic reaction: the first-person arm (and sleeve) goes green too. vanilla draws them with no colour argument. */
+/** allergic: your first person arm goes green too. vanilla draws it without a colour arg */
 @Mixin(PlayerRenderer.class)
 public class AllergyArmTintMixin {
     @WrapOperation(method = "renderHand",

@@ -18,27 +18,17 @@ import com.oliver.witchmod.data.WitchModDamageTypes;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * the walls are too close. Being shut indoors, with no sky above you, wears at
- * you — the gentler mirror of Basement Dweller: less damage, no hat mitigation, and it bites whenever you
- * can't see the sky (night included, since the problem is the roof, not the sun).
- *
- * <p>Like Basement Dweller, the gap between bites RAMPS from a slow start ({@code claustrophobiaStart}) down
- * to a fast end over {@code claustrophobiaRampTicks}, tracked per-player from the moment you're boxed in (see
- * {@link EnvBurn}, which also folds in the combined-curse leeway). A subtle particle puff fires ONCE when you
- * first get boxed in — not constantly — and each bite adds a faint 'crushing' sound over the heartbeat.
- *
- * <p>Uses the mod's own {@code witchmod:cave_dread} damage type: fatal on every difficulty, bypasses armour,
- * no knockback. Discovered on the first bite.
+ * the walls are too close. being indoors with no sky above you slowly hurts. the gentler mirror of basement dweller, no
+ * hat mitigation, and night counts since it's the roof that's the problem
  */
 public final class CurseClaustrophobia extends Effect {
-    /** victim -> {rampOrigin (grace end), nextBiteTick}. */
+    /** victim -> {ramp origin, next bite tick} */
     private static final Map<UUID, long[]> STATE = EffectState.session("claustrophobia/state");
 
     public CurseClaustrophobia() {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 30, () -> Items.DEEPSLATE);
     }
 
-    /** you find out the first time the walls close in (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -56,7 +46,7 @@ public final class CurseClaustrophobia extends Effect {
 
         boolean boxedIn = !level.canSeeSky(target.blockPosition());
         if (!boxedIn) {
-            STATE.remove(id); // open air (or the night sky) is fine — stepping back out resets the ramp
+            STATE.remove(id);  // open air or night sky is fine, stepping out resets the ramp
             return;
         }
 
@@ -69,7 +59,7 @@ public final class CurseClaustrophobia extends Effect {
                     Config.CLAUSTRO_END_INTERVAL.get(), Config.CLAUSTRO_RAMP_TICKS.get(), both);
             s = new long[]{rampOrigin, first};
             STATE.put(id, s);
-            // A one-off puff as the walls first press in — NOT a constant particle stream.
+            // a one-off puff, not a constant stream
             level.sendParticles(ParticleTypes.ASH, target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.4, 0.5, 0.4, 0.01);
             level.sendParticles(ParticleTypes.SMOKE, target.getX(), target.getY() + 0.5, target.getZ(), 4, 0.3, 0.3, 0.3, 0.0);
         }
@@ -85,8 +75,7 @@ public final class CurseClaustrophobia extends Effect {
         if (damage <= 0.0) {
             return;
         }
-        // A faint warden heartbeat plus a subtle CRUSHING thud — a quiet zombie-on-a-door hit, which reads as
-        // something heavy pressing/splintering in on you — a clear, oppressive cue where the dread comes from.
+        // a faint heartbeat and a crushing thud
         level.playSound(null, target.getX(), target.getY(), target.getZ(),
                 SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 0.4F, 1.1F);
         level.playSound(null, target.getX(), target.getY(), target.getZ(),

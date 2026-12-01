@@ -41,33 +41,28 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.GuardianBehavi
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the silverfish puppet. */
+/**
+ * the silverfish. right click to hide in stone (it becomes infested and you vanish inside, still able to look out),
+ * right click again to burst out with a brood, bigger the longer you waited. or call every infested block nearby
+ */
 public final class SilverfishBehaviour implements PuppetBehaviour {
     public static final SilverfishBehaviour INSTANCE = new SilverfishBehaviour();
 
     private SilverfishBehaviour() {}
 
-    // --- silverfish ---------------------------------------------------------------------------------
-
-    /** a silverfish puppet burrowing in: the block it's going into. */
     private static final Map<UUID, BlockPos> EMBEDDING = EffectState.sessionConcurrent("puppeteer/silverfish/embedding");
 
-    /** a silverfish puppet hidden in stone: the block, and since when. */
     public record Hideout(BlockPos pos, long since) {}
 
     public static final Map<UUID, Hideout> HIDEOUTS = EffectState.sessionConcurrent("puppeteer/silverfish/hideouts");
 
-    /** where a hidden silverfish is, in its saved puppet data — so even a crash can't leave you entombed (see unhide). */
+    /** saved in the puppet data so a crash cant leave you entombed */
     private static final String HIDDEN_KEY = "witchmod_hidden";
 
     public static boolean hidden(Player player) {
         return player.getData(WitchModAttachments.PUPPET_HIDDEN);
     }
 
-    /**
-     * silverfish right-click. hidden: BURST out. looking at stone it could infest (within reach): EMBED — burrow in over
-     * puppeteerSilverfishEmbedTicks. otherwise: CALL reinforcements.
-     */
     private static void silverfishAction(ServerPlayer player) {
         if (hidden(player)) {
             burst(player);
@@ -98,7 +93,7 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
             BlockState state = level.getBlockState(burrow);
             if (!net.minecraft.world.level.block.InfestedBlock.isCompatibleHostBlock(state)
                     || player.distanceToSqr(Vec3.atCenterOf(burrow)) > 36.0) {
-                EMBEDDING.remove(player.getUUID()); // the stone went (or you did)
+                EMBEDDING.remove(player.getUUID());  // the stone went, or you did
                 player.setData(WitchModAttachments.PUPPET_FUSE, 0);
                 return;
             }
@@ -120,14 +115,14 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
             return;
         }
         if (!(level.getBlockState(hideout.pos()).getBlock() instanceof net.minecraft.world.level.block.InfestedBlock)) {
-            burst(player); // someone broke (or changed) the block you're in — out you come
+            burst(player);  // someone broke your block, out you come
             return;
         }
         Vec3 spot = Vec3.atBottomCenterOf(hideout.pos());
         if (player.position().distanceToSqr(spot) > 0.01) {
             player.teleportTo(spot.x, spot.y, spot.z);
         }
-        // the hud counts the brood off this (capped, so it stops changing once the brood is full)
+        // the hud counts the brood off this, capped
         int embed = Config.PUPPETEER_SILVERFISH_EMBED_TICKS.get();
         int cap = embed + Config.PUPPETEER_SILVERFISH_BROOD_TICKS.get() * Config.PUPPETEER_SILVERFISH_BROOD_MAX.get();
         int fuse = (int) Math.min(cap, embed + level.getGameTime() - hideout.since());
@@ -136,7 +131,6 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** into the stone: it becomes its infested twin, and you vanish inside it (still able to look out). */
     public static void hide(ServerPlayer player, BlockPos pos, BlockState host) {
         ServerLevel level = player.serverLevel();
         EMBEDDING.remove(player.getUUID());
@@ -153,10 +147,6 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         level.playSound(null, pos, SoundEvents.SILVERFISH_AMBIENT, SoundSource.PLAYERS, 1.0F, 0.8F);
     }
 
-    /**
-     * burst out of the stone: it shatters, and the longer you were in it the bigger the brood that comes out with you
-     * (one per puppeteerSilverfishBroodTicks, up to puppeteerSilverfishBroodMax), all of you with a burst of speed.
-     */
     public static void burst(ServerPlayer player) {
         Hideout hideout = HIDEOUTS.remove(player.getUUID());
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
@@ -189,7 +179,7 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, speed, 1, false, false));
         }
         level.playSound(null, hideout.pos(), SoundEvents.SILVERFISH_AMBIENT, SoundSource.PLAYERS, 1.5F, 1.2F);
-        // out of the stone, the swarm goes for the closest mob (no glow — a soft rally)
+        // out of the stone the swarm goes for the closest mob, a soft rally
         Mob closest = null;
         for (Mob mob : level.getEntitiesOfClass(Mob.class, new net.minecraft.world.phys.AABB(at, at).inflate(16.0),
                 m -> m.isAlive() && !(m instanceof net.minecraft.world.entity.monster.Silverfish)
@@ -203,7 +193,6 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the silverfish around you go for {@code prey} — a zombie-style rally, minus the glow and the summoning. */
     private static void silverfishRally(ServerPlayer player, LivingEntity prey) {
         double r = Config.PUPPETEER_ZOMBIE_RALLY_RADIUS.get();
         for (net.minecraft.world.entity.monster.Silverfish fish : player.serverLevel().getEntitiesOfClass(
@@ -212,10 +201,6 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * leave the stone (bursting out, stepping out of the puppet, or logging back in after a crash): the infested block
-     * is broken so you're free, and you're visible again. the spot comes from the puppet data, so it survives a crash.
-     */
     private static void unhide(ServerPlayer player, CompoundTag tag) {
         EMBEDDING.remove(player.getUUID());
         boolean wasHidden = player.getData(WitchModAttachments.PUPPET_HIDDEN) || tag.contains(HIDDEN_KEY);
@@ -227,7 +212,7 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
             BlockPos pos = BlockPos.of(tag.getLong(HIDDEN_KEY));
             tag.remove(HIDDEN_KEY);
             if (player.serverLevel().getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.InfestedBlock) {
-                player.serverLevel().destroyBlock(pos, false); // no drops, no extra silverfish — you ARE the silverfish
+                player.serverLevel().destroyBlock(pos, false);  // no drops, no extra silverfish, you are the silverfish
             }
         }
         player.setInvisible(false);
@@ -235,11 +220,7 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_FUSE, 0);
     }
 
-    /**
-     * Call reinforcements: like a hurt silverfish's own call, every infested block nearby breaks open (with mobGriefing
-     * — otherwise it just reverts, as in vanilla) and its silverfish join in; every silverfish near you goes for
-     * whatever you're looking at. nothing to call: a hint, and no cooldown spent.
-     */
+    /** like a hurt silverfish's own call */
     private static void callSilverfish(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         int r = Config.PUPPETEER_SILVERFISH_CALL_RADIUS.get();
@@ -256,7 +237,7 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
                 woken++;
             }
         }
-        // seed the stone around you: up to N stone-type blocks become infested, ready for the next call.
+        // seed the stone around you for the next call
         int infested = 0;
         int want = Config.PUPPETEER_SILVERFISH_CALL_INFEST.get();
         for (int attempt = 0; attempt < want * 12 && infested < want; attempt++) {
@@ -293,19 +274,16 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         tickSilverfish(player);
     }
 
-    /** burst / embed / call (bursting out ignores the cooldown). */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         silverfishAction(player);
     }
 
-    /** burrowing in (or hidden) it can't swing. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return player.getData(WitchModAttachments.PUPPET_FUSE) > 0;
     }
 
-    /** hidden in stone it's untouchable — and doesn't suffocate in there — until it bursts out. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (hidden(player) && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -313,7 +291,6 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whatever you bite, the swarm goes for. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() == player && event.getEntity() != player
@@ -322,13 +299,11 @@ public final class SilverfishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a silverfish hidden in stone breaks out first (also after a crash: the spot is in the data). */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         unhide(player, data);
     }
 
-    /** hidden in stone: the brood that'll burst out with you grows the longer you wait. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         if (!player.getData(WitchModAttachments.PUPPET_HIDDEN)) {

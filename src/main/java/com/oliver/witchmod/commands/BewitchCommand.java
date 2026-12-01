@@ -46,33 +46,10 @@ import com.oliver.witchmod.effects.curses.CurseAudit;
 import com.oliver.witchmod.items.JarContents;
 
 /**
- * The {@code /bewitch} operator command tree — the main hands-on entry point into the mod alongside the
- * Bewitching Table. Grouped by what each action touches, so related commands sit together:
- *
- * <pre>
- *   /bewitch apply     &lt;effect&gt; [targets] [duration]   cast as yourself (you are the caster)
- *   /bewitch dummy     &lt;effect&gt; [targets] [duration]   cast anonymously (caster "dummy" — Wards/Totems block it)
- *   /bewitch remove    &lt;effect&gt; [targets]              strip one effect
- *   /bewitch clear     [targets] [all|curses|blessings] strip all effects, or one category
- *
- *   /bewitch discovery add|remove  effect &lt;id&gt; | modifier &lt;id&gt; | all   [targets]
- *
- *   /bewitch give jar make &lt;e1&gt; [e2] [e3]              a filled jar from effect ids
- *   /bewitch give jar copy &lt;player&gt;                    a jar snapshotting a player's active effects
- *   /bewitch give namedjar &lt;id&gt;                        a predetermined named jar (jar of mining, ...)
- *   /bewitch give essence  &lt;player&gt; | uuid &lt;uuid&gt;      a Player Essence bound to a target (uuid = offline)
- *   /bewitch give voodoo   &lt;player&gt; | uuid &lt;uuid&gt;      a Voodoo Doll bound to a target
- *
- *   /bewitch debug force   &lt;effect&gt; [targets] [arg]     force an effect's signature event / sub-event
- *   /bewitch debug voodoo  &lt;interaction&gt; &lt;player&gt;       force a voodoo interaction on a player
- *
- *   /bewitch organised                                  open your Organised-blessing stash
- * </pre>
- *
- * Every effect action defaults its target to the command source when {@code [targets]} is omitted.
+ * the /bewitch command tree. apply, remove, clear, discovery, give, debug, the works. grouped by what they touch, full
+ * list's in design §15
  */
 public final class BewitchCommand {
-    /** Curses/blessings normally run 30-60 minutes; the default duration when none is given. */
     private static final int DEFAULT_EFFECT_DURATION_TICKS = 45 * 60 * 20;
 
     private BewitchCommand() {}
@@ -80,28 +57,20 @@ public final class BewitchCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext context) {
         dispatcher.register(Commands.literal("bewitch")
                 .requires(source -> source.hasPermission(2))
-                // --- effect management (the hot path — kept top-level and short) ---
+                // effect management, top level and short
                 .then(applyNode(context))
                 .then(dummyNode(context))
                 .then(removeNode(context))
                 .then(clearNode(context))
-                // --- grouped families ---
+                // grouped
                 .then(discoveryNode(context))
                 .then(giveNode(context))
                 .then(debugNode(context))
-                // --- standalone ---
+                // standalone
                 .then(Commands.literal("organised").executes(BewitchCommand::openOrganised)));
     }
 
-    // =====================================================================================================
-    // Effect management: apply / dummy / remove / clear
-    // =====================================================================================================
-
     private static LiteralArgumentBuilder<CommandSourceStack> applyNode(CommandBuildContext context) {
-        // /bewitch apply <effect> [targets] [duration] [modifier] — cast attributed to you (self if no targets).
-        // A modifier name can be tacked on the end (after targets, or after duration) to apply it to the cast.
-        // NOTE the duration child is registered BEFORE the trailing modifier child at each level: a time arg
-        // ("45s") must be tried before the word modifier, or "45s" would be read as a (bogus) modifier name.
         return Commands.literal("apply")
                 .then(Commands.argument("effect", effectArg(context))
                         .executes(ctx -> applyEffect(ctx, self(ctx), DEFAULT_EFFECT_DURATION_TICKS, false, null))
@@ -113,7 +82,6 @@ public final class BewitchCommand {
                                 .then(modifierArg(ctx -> applyWithModifierArg(ctx, targets(ctx), DEFAULT_EFFECT_DURATION_TICKS)))));
     }
 
-    /** the trailing optional {@code <modifier>} argument node for apply, tab-completed from the Modifier ids. */
     private static RequiredArgumentBuilder<CommandSourceStack, String> modifierArg(Command<CommandSourceStack> exec) {
         return Commands.argument("modifier", StringArgumentType.word())
                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
@@ -121,7 +89,6 @@ public final class BewitchCommand {
                 .executes(exec);
     }
 
-    /** resolves the trailing modifier arg, then applies with it (fails on an unknown modifier name). */
     private static int applyWithModifierArg(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets, int durationTicks)
             throws CommandSyntaxException {
         String id = StringArgumentType.getString(ctx, "modifier");
@@ -145,8 +112,6 @@ public final class BewitchCommand {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> dummyNode(CommandBuildContext context) {
-        // /bewitch dummy <effect> [targets] [duration] — cast with no real caster. Attributed to "dummy" in
-        // the Ledger, and (unlike a self-cast) a Ward/Warding Totem WILL block it, so it's the way to test them.
         return Commands.literal("dummy")
                 .then(Commands.argument("effect", effectArg(context))
                         .executes(ctx -> applyEffect(ctx, self(ctx), DEFAULT_EFFECT_DURATION_TICKS, true, null))
@@ -157,7 +122,6 @@ public final class BewitchCommand {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> removeNode(CommandBuildContext context) {
-        // /bewitch remove <effect> [targets] — same arg order as apply (effect first, self if no targets).
         return Commands.literal("remove")
                 .then(Commands.argument("effect", effectArg(context))
                         .executes(ctx -> removeEffect(ctx, self(ctx)))
@@ -166,7 +130,6 @@ public final class BewitchCommand {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> clearNode(CommandBuildContext context) {
-        // /bewitch clear [targets] [all|curses|blessings] — strip everything, or just one category.
         return Commands.literal("clear")
                 .executes(ctx -> clearEffects(ctx, self(ctx), null))
                 .then(Commands.argument("targets", EntityArgument.players())
@@ -179,9 +142,6 @@ public final class BewitchCommand {
                                 .executes(ctx -> clearEffects(ctx, targets(ctx), EffectCategory.BLESSING))));
     }
 
-    /** Shared apply handler. {@code dummy} = cast with no caster (attributed "dummy"; blocked by Wards/Totems).
-     *  An optional {@code modifier} applies the Table modifier's cast-side behaviours (Clock duration, Ink Sac
-     *  hiding, Dragon's Breath splash, Goat Horn sound, ...) to the cast. */
     private static int applyEffect(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets,
                                    int durationTicks, boolean dummy, @Nullable Modifier modifier) throws CommandSyntaxException {
         Holder.Reference<Effect> effect = effect(ctx);
@@ -190,8 +150,7 @@ public final class BewitchCommand {
         String modifierName = modifier == null ? null : DiscoveryManager.titleCase(modifier.id());
         long gameTime = ctx.getSource().getLevel().getGameTime();
 
-        // Audit is refused while the tax bank is at its memory ceiling — never cast it into a state where the
-        // Tax Man would have to void what he takes (TaxBank never discards items to make room).
+        // audit's refused while the tax bank is full
         if (effect.value() instanceof CurseAudit) {
             TaxBank bank = TaxBank.get(ctx.getSource().getServer());
             if (bank.isFull()) {
@@ -207,8 +166,7 @@ public final class BewitchCommand {
 
         int landed = 0;
         for (ServerPlayer target : targets) {
-            // route through the Table's modifier-aware apply so a named modifier's cast-side behaviours fire;
-            // with a null modifier it's just a plain apply.
+            // goes through the table's modifier aware apply so modifiers actually do their thing
             boolean ok = com.oliver.witchmod.blocks.BewitchingTableRitual.applyWithModifier(
                     target.serverLevel(), target, effect, durationTicks, caster, modifier,
                     Config.disabledAttachmentsCommandBypass());
@@ -257,10 +215,6 @@ public final class BewitchCommand {
         ctx.getSource().sendSuccess(() -> Component.literal("Cleared " + finalTotal + " " + what + "."), true);
         return total;
     }
-
-    // =====================================================================================================
-    // Discovery: /bewitch discovery add|remove  effect <id> | modifier <id> | all  [targets]
-    // =====================================================================================================
 
     private static LiteralArgumentBuilder<CommandSourceStack> discoveryNode(CommandBuildContext context) {
         return Commands.literal("discovery")
@@ -335,10 +289,6 @@ public final class BewitchCommand {
         return targets.size();
     }
 
-    // =====================================================================================================
-    // Give: /bewitch give jar|essence|voodoo ...
-    // =====================================================================================================
-
     private static LiteralArgumentBuilder<CommandSourceStack> giveNode(CommandBuildContext context) {
         return Commands.literal("give")
                 .then(giveJarNode(context))
@@ -369,7 +319,6 @@ public final class BewitchCommand {
                                         }))));
     }
 
-    /** give a predetermined named jar by its id (e.g. "mining"), tab-completed from the registry. */
     private static LiteralArgumentBuilder<CommandSourceStack> giveNamedJarNode() {
         return Commands.literal("namedjar")
                 .then(Commands.argument("id", StringArgumentType.word())
@@ -451,7 +400,6 @@ public final class BewitchCommand {
         return giveJar(ctx, effects);
     }
 
-    /** The player's currently-active curses/blessings, up to {@link JarContents#MAX}, with their remaining times. */
     private static java.util.List<CapturedEffect> snapshot(ServerPlayer player) {
         ActiveEffects active = player.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         java.util.List<CapturedEffect> effects = new java.util.ArrayList<>();
@@ -473,7 +421,6 @@ public final class BewitchCommand {
         return effects.size();
     }
 
-    /** Best-effort display name for a UUID: online player -> profile cache -> the UUID string. */
     private static String resolveName(MinecraftServer server, java.util.UUID uuid) {
         ServerPlayer online = server.getPlayerList().getPlayer(uuid);
         if (online != null) {
@@ -488,10 +435,6 @@ public final class BewitchCommand {
         }
         return uuid.toString();
     }
-
-    // =====================================================================================================
-    // Debug: /bewitch debug force <effect> [targets] [arg]  |  /bewitch debug voodoo <interaction> <player>
-    // =====================================================================================================
 
     private static final String[] VOODOO_INTERACTIONS =
             {"stab", "throw", "squeeze", "feed", "ignite", "freeze", "wet", "lightning",
@@ -522,13 +465,51 @@ public final class BewitchCommand {
                                 .then(Commands.argument("target", EntityArgument.player())
                                         .executes(ctx -> debugRitualFx(ctx, EntityArgument.getPlayer(ctx, "target"))))))
                 .then(Commands.literal("voodootrack")
-                        .executes(BewitchCommand::debugVoodooTrack));
+                        .executes(BewitchCommand::debugVoodooTrack))
+                .then(Commands.literal("puppeteer")
+                        .then(Commands.literal("cooldowns")
+                                .executes(ctx -> debugPuppetCooldowns(ctx, self(ctx)))
+                                .then(Commands.argument("targets", EntityArgument.players())
+                                        .executes(ctx -> debugPuppetCooldowns(ctx, targets(ctx)))))
+                        .then(Commands.literal("nocooldowns")
+                                .then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                                        .executes(ctx -> debugPuppetNoCooldowns(ctx, self(ctx),
+                                                com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "on")))
+                                        .then(Commands.argument("targets", EntityArgument.players())
+                                                .executes(ctx -> debugPuppetNoCooldowns(ctx, targets(ctx),
+                                                        com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "on")))))));
+    }
+
+    private static int debugPuppetCooldowns(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets) {
+        int refreshed = 0;
+        for (ServerPlayer player : targets) {
+            if (com.oliver.witchmod.effects.blessings.puppeteer.Puppets.refreshCooldowns(player)) {
+                refreshed++;
+            }
+        }
+        int n = refreshed;
+        ctx.getSource().sendSuccess(() -> Component.literal("Refreshed puppeteer cooldowns for " + targets.size() + " player(s)"
+                + (n < targets.size() ? " (" + (targets.size() - n) + " had none waiting)" : "") + "."), true);
+        return targets.size();
+    }
+
+    private static int debugPuppetNoCooldowns(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets, boolean on) {
+        for (ServerPlayer player : targets) {
+            if (on) {
+                com.oliver.witchmod.effects.blessings.puppeteer.Puppets.NO_COOLDOWNS.add(player.getUUID());
+                com.oliver.witchmod.effects.blessings.puppeteer.Puppets.refreshCooldowns(player);
+            } else {
+                com.oliver.witchmod.effects.blessings.puppeteer.Puppets.NO_COOLDOWNS.remove(player.getUUID());
+            }
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("Puppeteer cooldowns " + (on ? "off" : "back on") + " for "
+                + targets.size() + " player(s)."), true);
+        return targets.size();
     }
 
     private static final java.util.List<String> RITUALFX_KINDS =
             java.util.List.of("success_blessing", "success_curse", "fizzle", "backfire", "backfire_mirror");
 
-    /** Fire a ritual outcome FX at the caster's feet, for testing (optionally lashing to a target player). */
     private static int debugRitualFx(CommandContext<CommandSourceStack> ctx, @org.jetbrains.annotations.Nullable ServerPlayer target)
             throws CommandSyntaxException {
         ServerPlayer caster = ctx.getSource().getPlayerOrException();
@@ -553,7 +534,7 @@ public final class BewitchCommand {
         net.minecraft.world.item.ItemStack fxItem = caster.getMainHandItem().isEmpty()
                 ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.NETHER_STAR)
                 : caster.getMainHandItem();
-        // Force a lash for testing: use the given target, else the nearest other living entity (self has no lash).
+        // forced lash: the given target, else the nearest living thing
         net.minecraft.world.entity.LivingEntity lash = target != null && target != caster ? target : null;
         if (lash == null) {
             double bestSq = Double.MAX_VALUE;
@@ -566,7 +547,7 @@ public final class BewitchCommand {
                 }
             }
         }
-        // Cast the ritual FX a couple of blocks in front of you so a lash always has a clear direction.
+        // a couple of blocks in front so the lash has a direction
         net.minecraft.world.phys.Vec3 look = caster.getLookAngle();
         net.minecraft.core.BlockPos origin = net.minecraft.core.BlockPos.containing(
                 caster.getX() + look.x * 2.0, caster.getY(), caster.getZ() + look.z * 2.0);
@@ -577,7 +558,6 @@ public final class BewitchCommand {
         return 1;
     }
 
-    /** Point the caster's held Voodoo Doll tracker at the nearest NON-player entity for 30s (testing). */
     private static int debugVoodooTrack(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer caster = ctx.getSource().getPlayerOrException();
         net.minecraft.world.entity.Entity best = null;
@@ -600,21 +580,20 @@ public final class BewitchCommand {
         return 1;
     }
 
-    /** Suggests the selected effect's valid debug args (e.g. the Cutaway gag names) as you type. */
     private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestDebugArgs(
             CommandContext<CommandSourceStack> ctx, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
         try {
             Holder.Reference<Effect> effect = effect(ctx);
             java.util.List<String> args = effect.value().debugArgs();
             if (!args.isEmpty()) {
-                // Suggest against the LAST whitespace-separated token so combos like "villager <gag>" complete.
+                // suggest against the last token so combos complete
                 String remaining = builder.getRemaining();
                 int lastSpace = remaining.lastIndexOf(' ');
                 var b = lastSpace >= 0 ? builder.createOffset(builder.getStart() + lastSpace + 1) : builder;
                 return SharedSuggestionProvider.suggest(args, b);
             }
         } catch (Exception ignored) {
-            // effect not resolvable yet — no suggestions
+            // cant resolve the effect yet, no suggestions
         }
         return builder.buildFuture();
     }
@@ -642,7 +621,6 @@ public final class BewitchCommand {
         return ok;
     }
 
-    /** Force a voodoo interaction directly onto a target, as if a doll bound to them had been used. */
     private static int forceVoodoo(CommandContext<CommandSourceStack> ctx, String interaction, ServerPlayer target) {
         ServerPlayer caster = ctx.getSource().getPlayer();
         ServerLevel level = target.serverLevel();
@@ -703,19 +681,10 @@ public final class BewitchCommand {
         return 1;
     }
 
-    // =====================================================================================================
-    // Organised stash
-    // =====================================================================================================
-
-    /** Opens the caller's Organised-blessing stash as a plain 1-row chest. */
     private static int openOrganised(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         OrganisedStash.openMenu(ctx.getSource().getPlayerOrException());
         return 1;
     }
-
-    // =====================================================================================================
-    // Small shared helpers — keep the node builders terse and consistent
-    // =====================================================================================================
 
     private static com.mojang.brigadier.arguments.ArgumentType<Holder.Reference<Effect>> effectArg(CommandBuildContext context) {
         return ResourceArgument.resource(context, WitchModRegistries.EFFECT_REGISTRY_KEY);

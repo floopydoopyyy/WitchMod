@@ -15,11 +15,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * console-style aim assist, for any weapon, at any range. with your crosshair over (or near) a target your view slows
- * down so you don't slide off it, and it moves with the target — follows a strafe, a jump, your own movement past it —
- * so tracking is easy. it never locks on: turn away and it lets go. hostile mobs, angry neutral mobs and other players
- * are always targets; passive and calm neutral mobs only once you've attacked them. it's all your own client
- * ({@code client/AimAssistClient}, off the synced AIM_ASSIST_ACTIVE flag); the server just switches it on.
+ * console style aim assist, any weapon, any range. slows your view over a target and moves with it so tracking's easy.
+ * never locks on, turn away and it lets go. the client does the actual work
  */
 public final class BlessingAimAssist extends Effect {
     public BlessingAimAssist() {
@@ -36,7 +33,7 @@ public final class BlessingAimAssist extends Effect {
         target.setData(WitchModAttachments.AIM_ASSIST_ACTIVE, -1);
     }
 
-    /** you find out the first time you swing or shoot at something with it. */
+    /** found out the first time you swing or shoot with it */
     @Override
     public boolean discoversOnTrigger() {
         return true;

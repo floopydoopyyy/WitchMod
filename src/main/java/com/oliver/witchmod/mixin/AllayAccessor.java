@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** puppeteer: an allay puppet's hold-out-the-item arm pose, run by hand (the client-side dummy is never ticked). */
+/** puppeteer: an allay puppet's hold-out arm pose, run by hand since the dummy never ticks */
 @Mixin(net.minecraft.world.entity.animal.allay.Allay.class)
 public interface AllayAccessor {
     @Accessor("holdingItemAnimationTicks")

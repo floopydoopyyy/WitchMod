@@ -11,11 +11,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * wall-crawler (sacrificial item FERMENTED SPIDER EYE — Spider Eye is taken by Neutral Aggression): you climb
- * walls like a spider, but faster. Push into a wall to scale it, or sneak against one to cling.
- *
- * <p>Movement is client-authoritative, so the climbing lives in {@code client/ClientCurseHandler} off the
- * synced {@link WitchModAttachments#SPIDER_ACTIVE} flag; the server just flips it. Discovered on apply.
+ * wall crawler. climb walls faster than a spider, sneak to cling. movement's client side so the climbing lives in
+ * clientcursehandler
  */
 public final class BlessingSpider extends Effect {
     public BlessingSpider() {
@@ -30,7 +27,7 @@ public final class BlessingSpider extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.SPIDER_ACTIVE) != 1) {
-            target.setData(WitchModAttachments.SPIDER_ACTIVE, 1); // self-heal after respawn/relog
+            target.setData(WitchModAttachments.SPIDER_ACTIVE, 1);  // self heal after respawn
         }
     }
 

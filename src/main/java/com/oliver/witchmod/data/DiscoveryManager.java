@@ -13,20 +13,17 @@ import net.minecraft.server.level.ServerPlayer;
 import com.oliver.witchmod.Config;
 
 /**
- * tracks which effects each player has discovered — caster on a successful cast (centralised in
- * {@link EffectManager#apply}), victim on trigger. by default the victim discovers at cast too, but effects
- * with a real "it happened to you" moment override {@link Effect#discoversOnTrigger()} and mark it then. a
- * new discovery alerts the player in chat and flips their compendium page.
+ * who's discovered what. the caster on a successful cast, the victim on trigger (or at cast, if the effect has no real
+ * "it happened" moment)
  */
 public final class DiscoveryManager {
     private DiscoveryManager() {}
 
-    /** @return true if this was a new discovery (and so alerted the player). */
     public static boolean markEffectDiscovered(ServerPlayer player, ResourceLocation effectId) {
         if (!Config.discoveryEnabled()) {
-            return false; // discovery system off — nothing is "discovered", no alerts
+            return false;  // discovery off, nothing's discovered, no alerts
         }
-        // ink sac / wither rose: discovery reveals the true wrapper for a hidden/disguised effect
+        // ink sac / wither rose: discovering it shows the real wrapper
         EffectManager.revealDisplay(player, effectId);
         Set<ResourceLocation> discovered = player.getData(WitchModAttachments.DISCOVERED_EFFECTS);
         if (!discovered.add(effectId)) {
@@ -39,14 +36,13 @@ public final class DiscoveryManager {
 
     public static boolean hasDiscoveredEffect(ServerPlayer player, ResourceLocation effectId) {
         if (!Config.discoveryEnabled()) {
-            return true; // discovery off — everything counts as known
+            return true;  // discovery off, everything counts as known
         }
         return player.getExistingData(WitchModAttachments.DISCOVERED_EFFECTS)
                 .map(set -> set.contains(effectId))
                 .orElse(false);
     }
 
-    /** silently add/remove one effect discovery (for the {@code /bewitch discovery} command). */
     public static void setEffectDiscovered(ServerPlayer player, ResourceLocation effectId, boolean discovered) {
         Set<ResourceLocation> set = player.getData(WitchModAttachments.DISCOVERED_EFFECTS);
         boolean changed = discovered ? set.add(effectId) : set.remove(effectId);
@@ -55,7 +51,6 @@ public final class DiscoveryManager {
         }
     }
 
-    /** silently add/remove one modifier discovery. */
     public static void setModifierDiscovered(ServerPlayer player, Modifier modifier, boolean discovered) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("witchmod", modifier.id());
         Set<ResourceLocation> set = player.getData(WitchModAttachments.DISCOVERED_MODIFIERS);
@@ -65,7 +60,6 @@ public final class DiscoveryManager {
         }
     }
 
-    /** marks a table modifier discovered (call on a cast using it); alerts on first. keyed {@code witchmod:<id>} in its own set. */
     public static boolean markModifierDiscovered(ServerPlayer player, Modifier modifier) {
         if (!Config.discoveryEnabled()) {
             return false;
@@ -89,10 +83,7 @@ public final class DiscoveryManager {
                 .append(Component.translatable("witchmod.message.compendium_updated").withStyle(ChatFormatting.GRAY)), false);
     }
 
-    /**
-     * one-time on a player's first-ever join: silently reveal a few low-power curses/blessings so the
-     * Compendium isn't blank to start. gated by a persisted flag so it never repeats. no chat alert.
-     */
+    /** first ever join: quietly reveal a few low power ones so the book isn't empty */
     public static void grantStarterDiscoveries(ServerPlayer player) {
         if (!Config.discoveryEnabled()
                 || !Config.STARTER_DISCOVERY_ENABLED.get()
@@ -121,11 +112,11 @@ public final class DiscoveryManager {
         }
         Collections.shuffle(pool, new java.util.Random(player.getRandom().nextLong()));
         for (int i = 0; i < count && i < pool.size(); i++) {
-            setEffectDiscovered(player, pool.get(i), true); // silent (no chat alert)
+            setEffectDiscovered(player, pool.get(i), true);
         }
     }
 
-    /** ids whose display name can't be derived from snake case (punctuation). */
+    /** ids whose names cant come from snake case */
     private static final java.util.Map<String, String> NAME_OVERRIDES = java.util.Map.of("pandoras_box", "Pandora's Box");
 
     public static String titleCase(String snakeCase) {

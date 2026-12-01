@@ -9,9 +9,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.UUIDUtil;
 
 /**
- * one active effect on a player: ticks left, who cast it (absent for command/system casts), and a display
- * override for two modifiers — ink sac hides the wrapper until discovery, wither rose disguises it as the
- * opposite category. {@link StatusEffectSync} honours it; discovery resets it to normal.
+ * one active effect on a player: ticks left, who cast it, and a display override for ink sac (hidden) and wither rose
+ * (disguised as the other category)
  */
 public record ActiveEffectInstance(int remainingTicks, Optional<UUID> caster, int display) {
     public static final int DISPLAY_NORMAL = 0;
@@ -24,7 +23,6 @@ public record ActiveEffectInstance(int remainingTicks, Optional<UUID> caster, in
             Codec.INT.optionalFieldOf("display", DISPLAY_NORMAL).forGetter(ActiveEffectInstance::display))
             .apply(instance, ActiveEffectInstance::new));
 
-    /** the common case — a normally-displayed instance. */
     public ActiveEffectInstance(int remainingTicks, Optional<UUID> caster) {
         this(remainingTicks, caster, DISPLAY_NORMAL);
     }

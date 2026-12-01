@@ -6,19 +6,13 @@ import java.util.List;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * client-only config — visual/local/accessibility preferences that live on the rendering machine, not synced
- * from a server. in {@code config/witchmod/client.toml}; applies without a world reload.
- *
- * <p>the opt-out toggles are the one exception that reaches the server: on join the client reports which
- * effects the player has opted out of, and the server refuses to apply them (unless ignoreClientOptOuts is set
- * server-side). everything else here only changes what THIS player sees/hears.
- *
- * <p>every .comment() string below is user-facing toml documentation and ships in the jar — edit freely.
+ * client-only settings, the visual and accessibility stuff that lives on your machine and not the server's. the opt-out
+ * toggles are the one bit that leaks to the server, it gets told on join so it knows who not to curse
  */
 public final class ClientConfig {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    // ── screen fx / accessibility (client.toml [screen]) ──
+    // screen fx / accessibility
     static { BUILDER.comment("witchmod — client.toml: per-player visual/audio/accessibility preferences (NOT synced from a",
             "server). every comment line here ships in the jar; edit them freely.").push("screen"); }
     public static final ModConfigSpec.DoubleValue CAMERA_SHAKE_MULTIPLIER = BUILDER
@@ -50,13 +44,19 @@ public final class ClientConfig {
             .comment("Puppeteer (warden): how bright the sounds, sniffs and marks you see as a warden are drawn.",
                     "1.0 = full, lower = subtler.")
             .defineInRange("wardenSenseIntensity", 1.0, 0.1, 1.0);
+    public static final ModConfigSpec.DoubleValue WARDEN_PULSE_STRENGTH = BUILDER
+            .comment("Puppeteer (warden): how brightly the waves of sound light the world (heartbeats, steps, sniffs, roars).")
+            .defineInRange("wardenPulseStrength", 0.7, 0.0, 2.0);
+    public static final ModConfigSpec.DoubleValue WARDEN_AMBIENCE_VOLUME = BUILDER
+            .comment("Puppeteer (warden): how loud the deep, muffled hum of the warden's world is while you're one. 0 = none.")
+            .defineInRange("wardenAmbienceVolume", 0.45, 0.0, 1.0);
     public static final ModConfigSpec.IntValue PUPPET_HEALTH_BAR_ABOVE = BUILDER
             .comment("Puppeteer: a puppet with more max health than this shows one heart and its health as a number instead",
                     "of rows of hearts (a warden has 500).")
             .defineInRange("puppetHealthBarAbove", 40, 1, 100000);
     static { BUILDER.pop(); }
 
-    // ── particles (client.toml [particles]) ──
+    // particles
     static { BUILDER.push("particles"); }
     public static final ModConfigSpec.DoubleValue PARTICLE_DENSITY = BUILDER
             .comment("Multiplier on the mod's heaviest client-rendered particle effects (the Guardian Angel trail/halo,",
@@ -65,7 +65,7 @@ public final class ClientConfig {
             .defineInRange("particleDensityMultiplier", 1.0, 0.1, 1.0);
     static { BUILDER.pop(); }
 
-    // ── compendium (client.toml [compendium]) ──
+    // compendium
     static { BUILDER.push("compendium"); }
     public static final ModConfigSpec.BooleanValue COMPENDIUM_OPEN_LAST_CHAPTER = BUILDER
             .comment("When true, opening the Compendium returns you to the last chapter you were reading instead of",
@@ -73,9 +73,7 @@ public final class ClientConfig {
             .define("compendiumOpenToLastChapter", false);
     static { BUILDER.pop(); }
 
-    // ── curse opt-outs (client.toml [opt_outs]) ──
-    // each toggle asks the server not to apply that curse to YOU. the server honours it unless its own
-    // ignoreClientOptOuts rule is on; when a cast is refused this way the caster is told and refunded.
+    // curse opt-outs, each one asks the server nicely not to apply that curse to you
     static { BUILDER.push("opt_outs"); }
     public static final ModConfigSpec.BooleanValue OPT_OUT_SCREENSAVER = BUILDER
             .comment("Opt out of the Screensaver curse (the game drops out of fullscreen and bounces the window around).")
@@ -94,7 +92,7 @@ public final class ClientConfig {
             .define("optOutNarrator", false);
     static { BUILDER.pop(); }
 
-    // ── splitscreen (client.toml [splitscreen]) ──
+    // splitscreen
     static { BUILDER.push("splitscreen"); }
     public static final ModConfigSpec.BooleanValue SPLITSCREEN_LIVE_POV = BUILDER
             .comment("Splitscreen: render the partner's LIVE point of view in the side panel (a real second render pass).",
@@ -107,7 +105,7 @@ public final class ClientConfig {
 
     private ClientConfig() {}
 
-    // ── safe accessors: a config value throws until the spec is loaded, so guard every read with a default. ──
+    // safe accessors: values throw until the spec loads, so every read has a default
 
     public static double cameraShakeMultiplier() {
         try {
@@ -117,7 +115,7 @@ public final class ClientConfig {
         }
     }
 
-    /** 0..1 strength for colour tints/uniforms; 0 when the post shaders are hard-disabled would still leave tints, so this is independent. */
+    /** 0..1 strength for tints and uniforms, 0 if post shaders are off */
     public static double screenShaderIntensity() {
         try {
             return SCREEN_SHADER_INTENSITY.get();
@@ -126,7 +124,6 @@ public final class ClientConfig {
         }
     }
 
-    /** whether the heavy GPU post-process shaders may load at all. */
     public static boolean postShadersEnabled() {
         try {
             return !DISABLE_FULLSCREEN_SHADERS.get();
@@ -140,6 +137,22 @@ public final class ClientConfig {
             return WARDEN_SENSE_INTENSITY.get();
         } catch (IllegalStateException e) {
             return 1.0;
+        }
+    }
+
+    public static double wardenPulseStrength() {
+        try {
+            return WARDEN_PULSE_STRENGTH.get();
+        } catch (IllegalStateException e) {
+            return 0.7;
+        }
+    }
+
+    public static double wardenAmbienceVolume() {
+        try {
+            return WARDEN_AMBIENCE_VOLUME.get();
+        } catch (IllegalStateException e) {
+            return 0.45;
         }
     }
 
@@ -183,12 +196,12 @@ public final class ClientConfig {
         }
     }
 
-    /** scale a batch particle count by the density preference (never negative). */
+    /** never negative */
     public static int scaledParticleCount(int count) {
         return Math.max(0, (int) Math.round(count * particleDensity()));
     }
 
-    /** for loops that emit one particle per pass: keep this pass with probability = density. */
+    /** for one-particle-per-pass loops, keeps the pass with probability = density */
     public static boolean particleAllowed() {
         double d = particleDensity();
         return d >= 1.0 || Math.random() < d;
@@ -202,7 +215,6 @@ public final class ClientConfig {
         }
     }
 
-    /** the effect ids (bare paths) this client has opted out of receiving, built from the toggles above. */
     public static List<String> optedOutEffectIds() {
         List<String> ids = new ArrayList<>();
         try {
@@ -222,7 +234,7 @@ public final class ClientConfig {
                 ids.add("narrator");
             }
         } catch (IllegalStateException ignored) {
-            // not loaded yet — report nothing opted out
+            // not loaded yet, nothing opted out
         }
         return ids;
     }

@@ -13,9 +13,8 @@ import net.minecraft.client.player.LocalPlayer;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * channels curse — swaps the victim's left/right audio. the right-ear axis is derived as forward×up, so
- * negating up flips it; needs a mixin because the sound listener has no event to hook. only positional
- * sounds are affected. gated on the synced channels flag.
+ * channels: swaps left/right audio. the right ear is forward x up, so negating up flips it. a mixin because the
+ * listener has no event
  */
 @Mixin(Listener.class)
 public class ListenerMixin {

@@ -22,13 +22,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.effects.Blessings;
 
 /**
- * an anti-grief aura: being
- * near anything that would blow a hole in your build simply neutralises it. Primed TNT and TNT minecarts
- * fizzle out, creepers deflate and can never detonate, fireballs wink out, and spreading fire is snuffed —
- * all with a protective sparkle. Keeps your builds safe even when someone's actively trying to grief them.
- *
- * <p>A per-tick sweep on a short interval (config), entity + block scans. Discovered the first time it snuffs
- * something out.
+ * an anti-grief aura. tnt fizzles, creepers deflate, fireballs wink out, spreading fire gets snuffed. your builds are
+ * safe from your friends
  */
 public final class BlessingPacifier extends Effect {
     public BlessingPacifier() {
@@ -45,8 +40,7 @@ public final class BlessingPacifier extends Effect {
         ServerLevel level = target.serverLevel();
         boolean acted = false;
 
-        // entity sweep runs EVERY tick — fast projectiles (fire charges) can cross the radius in fewer than a
-        // few ticks, so an interval would let them slip through.
+        // runs every tick, fast fire charges can cross the radius between slower checks
         AABB box = target.getBoundingBox().inflate(Config.PACIFIER_RADIUS.get());
         for (Entity e : level.getEntities(target, box)) {
             if (e instanceof PrimedTnt tnt) {
@@ -55,10 +49,9 @@ public final class BlessingPacifier extends Effect {
                 acted = true;
             } else if (e instanceof MinecartTNT cart) {
                 fizzle(level, cart.position());
-                cart.discard(); // takes the primed cart with it before it can go off
+                cart.discard();  // takes the primed cart with it
                 acted = true;
             } else if (e instanceof Creeper creeper) {
-                // deflate any swell and pacify — it can never complete an explosion near you.
                 if (creeper.getSwellDir() > 0 || creeper.getTarget() != null) {
                     acted = true;
                     fizzle(level, creeper.position().add(0, 0.5, 0));
@@ -66,15 +59,13 @@ public final class BlessingPacifier extends Effect {
                 creeper.setSwellDir(-1);
                 creeper.setTarget(null);
             } else if (isHarmfulProjectile(e)) {
-                // fire charges / ghast + blaze fireballs / wither skulls / wind charges / dragon fireballs.
                 fizzle(level, e.position());
                 e.discard();
                 acted = true;
             }
         }
 
-        // snuff out spreading fire nearby (leaves campfires/torches — those aren't the FIRE block). This is
-        // the expensive cubic scan, so it stays on the interval.
+        // leaves campfires and torches, those arent the fire block
         if (ticksRemaining % Config.PACIFIER_CHECK_INTERVAL.get() == 0) {
             int br = Config.PACIFIER_BLOCK_RADIUS.get();
             BlockPos origin = target.blockPosition();
@@ -99,12 +90,10 @@ public final class BlessingPacifier extends Effect {
         }
     }
 
-    /** harmful, build-threatening projectiles: fireballs (incl. fire charges), wind charges, wither skulls. */
     private static boolean isHarmfulProjectile(Entity e) {
-        return e instanceof AbstractHurtingProjectile; // SmallFireball (fire charge), LargeFireball, WitherSkull, WindCharge, DragonFireball
+        return e instanceof AbstractHurtingProjectile;
     }
 
-    /** the protective "fizzle": a puff of smoke plus a bright END_ROD sparkle and a soft extinguish hiss. */
     private static void fizzle(ServerLevel level, Vec3 pos) {
         level.sendParticles(ParticleTypes.SMOKE, pos.x, pos.y, pos.z, 12, 0.3, 0.3, 0.3, 0.01);
         level.sendParticles(ParticleTypes.END_ROD, pos.x, pos.y, pos.z, 8, 0.25, 0.25, 0.25, 0.02);

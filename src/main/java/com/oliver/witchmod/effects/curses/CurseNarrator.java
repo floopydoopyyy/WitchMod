@@ -54,43 +54,24 @@ import net.neoforged.neoforge.common.Tags;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * A smug narrator reads out your life via your client's text-to-speech, commenting on the things you do — and
- * occasionally leaking a genuinely useful hint. It uses REAL TTS (Minecraft's bundled
- * {@code com.mojang.text2speech}) because a robotic voice reading you out is exactly the point.
- *
- * <p>Lines come from the writable {@code data/witchmod/text/narrator.json} (keyed by event category, with a
- * {@code {player}} placeholder). The line is spoken on the victim's client and on nearby players' clients
- * (within {@code narratorHearRadius}) — each flat/non-positional, since TTS isn't a world sound — AND shown as
- * a subtitle on the action bar (so non-Windows players, whose TTS may not work, can still read it).
- *
- * <p>Two layers of anti-spam:
- * <ul>
- *   <li>a per-victim {@code narratorMinGapTicks} floor so lines can NEVER overlap; and</li>
- *   <li>for a SUSTAINED activity (the same category firing over and over, e.g. swimming) the required gap
- *       ESCALATES per repeat, and each individual line may only be spoken {@code narratorVariantCap} times
- *       before it's retired — once every variant is exhausted that category goes quiet until a DIFFERENT
- *       reaction happens (which resets the run).</li>
- * </ul>
- * The one exception is the long tab-out spam ({@link #constant}), which ignores the escalation on purpose.
- *
- * <p>Event categories are fired from the hooks below (and a few other systems via {@link #event});
- * ambient (idle) lines fire on a schedule here.
+ * a smug narrator reads your life out through your client's text to speech, commenting on what you do and sometimes
+ * letting slip a useful hint. real tts on purpose, a robotic voice reading you out is the whole point. lines come from
+ * narrator.json
  */
 public final class CurseNarrator extends Effect {
-    /** per-victim narration state (schedule + anti-spam run tracking). */
     private static final class State {
         long nextAmbientTick;
         long lastSpokeTick = Long.MIN_VALUE / 2;
-        long lineEndTick;                                  // game-tick the last line is estimated to FINISH speaking
-        int nextGap;                                       // rolled 0..postGapMax ticks to wait after it finishes
+        long lineEndTick;                                   // when the last line should finish speaking
+        int nextGap;
         String lastCategory = "";
-        int repeatCount;                                   // consecutive same-category lines this run
-        boolean tabbedOut;                                 // window is out; let the constant spam dominate
-        final Map<String, Integer> variantCounts = new HashMap<>(); // per specific line, this run
+        int repeatCount;
+        boolean tabbedOut;                                  // window's out, let the constant spam win
+        final Map<String, Integer> variantCounts = new HashMap<>();
     }
 
     private static final Map<UUID, State> STATE = EffectState.session("narrator/state");
-    /** per-victim idle tracking: {tickTheyLastMoved, blockX, blockZ, idlingFlag}. */
+    /** {last moved tick, block x, block z, idling} */
     private static final Map<UUID, long[]> IDLE = EffectState.session("narrator/idle");
 
     public CurseNarrator() {
@@ -99,7 +80,7 @@ public final class CurseNarrator extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        target.setData(WitchModAttachments.NARRATOR_ACTIVE, 1); // lets the client report pause / tab-out
+        target.setData(WitchModAttachments.NARRATOR_ACTIVE, 1);  // lets the client report pause and tab-outs
     }
 
     private static State state(ServerPlayer target, long now) {
@@ -122,15 +103,12 @@ public final class CurseNarrator extends Effect {
             return;
         }
         if (target.getData(WitchModAttachments.NARRATOR_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.NARRATOR_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.NARRATOR_ACTIVE, 1);  // self heal after relog
         }
         long now = level.getGameTime();
         State s = state(target, now);
 
-        // situational commentary — checked on a slow cadence; the anti-spam keeps it from overlapping and from
-        // firing every tick a condition holds. One situational line pre-empts an ambient one. While the victim
-        // is TABBED OUT it's suppressed entirely, so the constant tabbed-out-too-long spam is the dominant voice
-        // (ambient still trickles through on its own schedule).
+        // situational stuff on a slow cadence
         if (now % 40 == 0 && !s.tabbedOut) {
             String cat = situational(target, level, now);
             if (cat != null) {
@@ -144,10 +122,8 @@ public final class CurseNarrator extends Effect {
         }
     }
 
-    /** the highest-priority situational category that currently applies to {@code target}, or null. */
     @Nullable
     private static String situational(ServerPlayer target, ServerLevel level, long now) {
-        // A creeper skulking BEHIND you (in range, and roughly behind your look).
         Vec3 look = target.getViewVector(1.0F);
         for (Creeper creeper : level.getEntitiesOfClass(Creeper.class, target.getBoundingBox().inflate(8.0), c -> c.isAlive())) {
             Vec3 toCreeper = creeper.position().subtract(target.position());
@@ -155,31 +131,25 @@ public final class CurseNarrator extends Effect {
                 return "creeper_behind";
             }
         }
-        // in lava or ON FIRE — the urgent one.
         if (target.isInLava() || target.isOnFire()) {
             return "lava_fire";
         }
-        // falling a good way.
         if (!target.onGround() && target.fallDistance > 3.0F && target.getDeltaMovement().y < -0.35) {
             return "falling";
         }
-        // standing on a pressure plate / tripwire — someone's rigged a trap.
         BlockState feet = level.getBlockState(target.blockPosition());
         if (feet.getBlock() instanceof BasePressurePlateBlock
                 || feet.getBlock() instanceof TripWireBlock
                 || feet.getBlock() instanceof TripWireHookBlock) {
             return "pressure_plate";
         }
-        // swimming (the front-crawl pose, or off the floor in water).
         if (target.isSwimming() || (target.isInWater() && !target.onGround())) {
             return "swimming";
         }
-        // crouched.
         if (target.isShiftKeyDown()) {
             return "crouched";
         }
-        // narrated-trumpet synergy: the fanfare scoring your every step is too good to ignore (crouch silences
-        // the trumpet, so it's checked after crouched).
+        // narrated trumpet synergy: the fanfare's too good to ignore
         if (com.oliver.witchmod.synergy.Synergies.NARRATED_TRUMPET.activeFor(target)) {
             if (target.isSprinting()) {
                 return "trumpet_sprint";
@@ -188,22 +158,18 @@ public final class CurseNarrator extends Effect {
                 return "trumpet_walk";
             }
         }
-        // sprinting.
         if (target.isSprinting()) {
             return "sprinting";
         }
-        // A nearby player crouching.
         for (Player other : level.getEntitiesOfClass(Player.class, target.getBoundingBox().inflate(10.0))) {
             if (other != target && other.isShiftKeyDown()) {
                 return "player_crouched_near";
             }
         }
-        // A tool or piece of armour nearly worn out.
         if (hasLowDurabilityGear(target)) {
             return "low_durability";
         }
-        // idle tracking — detect "returned" (moved off after idling) now, defer "idling" until after the
-        // surroundings tier so a persistent condition can't starve it.
+        // detect "returned" now, defer "idling" a bit
         long[] idle = IDLE.get(target.getUUID());
         int bx = target.getBlockX();
         int bz = target.getBlockZ();
@@ -214,13 +180,11 @@ public final class CurseNarrator extends Effect {
             if (wasIdling) {
                 return "returned";
             }
-        } else if (now - idle[0] >= 200) { // ~10s stationary
+        } else if (now - idle[0] >= 200) {  // ~10s still
             idle[3] = 1;
             idling = true;
         }
-        // surroundings ambience — commentary on the WORLD around the victim rather than their own action. Chance-
-        // gated (and randomly chosen among whatever applies) so persistent conditions sprinkle in rather than
-        // dominating, and never starve the idle/ambient lines.
+        // the world around you, not what you're doing
         String env = surroundings(target, level);
         if (env != null && target.getRandom().nextInt(100) < Config.NARRATOR_ENV_CHANCE.get()) {
             return env;
@@ -228,7 +192,6 @@ public final class CurseNarrator extends Effect {
         return idling ? "idling" : null;
     }
 
-    /** A random applicable SURROUNDINGS category (world/environment conditions), or null if none apply. */
     @Nullable
     private static String surroundings(ServerPlayer target, ServerLevel level) {
         var pos = target.blockPosition();
@@ -238,36 +201,29 @@ public final class CurseNarrator extends Effect {
         } else if (level.isRaining() && level.isRainingAt(pos)) {
             env.add("raining");
         }
-        // night, if under open sky.
         long tod = level.getDayTime() % 24000L;
         if (tod >= 13000L && tod <= 23000L && level.canSeeSky(pos)) {
             env.add("night");
         }
-        // way up high, or deep underground in the dark.
         if (target.getY() >= 150.0) {
             env.add("high_up");
         } else if (target.getY() < 30.0 && !level.canSeeSky(pos)) {
             env.add("deep_underground");
         }
-        // genuinely dark here (spooky) — the EFFECTIVE light level (block + any propagated daylight), so
-        // standing in daylight (even under an overhang lit by ambient sky light) never counts as dark.
+        // the effective light level, block + daylight
         if (level.getMaxLocalRawBrightness(pos) <= Config.NARRATOR_DARK_LIGHT_LEVEL.get()) {
             env.add("dark");
         }
-        // A hostile lurking nearby (any monster, not just the creeper-behind case).
         if (!level.getEntitiesOfClass(Monster.class, target.getBoundingBox().inflate(12.0),
                 m -> m.isAlive() && !(m instanceof Creeper)).isEmpty()) {
             env.add("near_hostiles");
         }
-        // A villager close by.
         if (!level.getEntitiesOfClass(Villager.class, target.getBoundingBox().inflate(10.0)).isEmpty()) {
             env.add("near_villager");
         }
-        // surrounded by a few animals.
         if (level.getEntitiesOfClass(Animal.class, target.getBoundingBox().inflate(8.0)).size() >= 3) {
             env.add("near_animals");
         }
-        // running low on food.
         if (target.getFoodData().getFoodLevel() <= 6) {
             env.add("low_hunger");
         }
@@ -277,7 +233,6 @@ public final class CurseNarrator extends Effect {
         return env.get(target.getRandom().nextInt(env.size()));
     }
 
-    /** true if any held/worn damageable item is at 85%+ wear (nearly broken). */
     private static boolean hasLowDurabilityGear(ServerPlayer target) {
         for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
             net.minecraft.world.item.ItemStack st = target.getItemBySlot(slot);
@@ -289,42 +244,35 @@ public final class CurseNarrator extends Effect {
         return false;
     }
 
-    /** narrate {@code category} on {@code target} IF the Narrator is active AND the event-chance lands. */
     public static void event(ServerPlayer target, String category) {
         if (EffectManager.isActive(target, Curses.NARRATOR)) {
             maybe(target, category);
         }
     }
 
-    /** roll the event chance, then narrate {@code category} if it lands. Called from the event hooks. */
     public static void maybe(ServerPlayer target, String category) {
         if (target.getRandom().nextInt(100) < Config.NARRATOR_EVENT_CHANCE.get()) {
             narrate(target, category, false);
         }
     }
 
-    /** narrate CONSTANTLY — bypasses the anti-spam escalation + variant cap (only the no-overlap floor stands). */
+    /** constant, skips the anti-spam except the no-overlap floor */
     public static void constant(ServerPlayer target, String category) {
         narrate(target, category, true);
     }
 
-    /** always narrate {@code category} (no event-chance roll), subject to the normal anti-spam. */
     public static void narrate(ServerPlayer target, String category) {
         narrate(target, category, false);
     }
 
-    /**
-     * speak a line for {@code category}. Lines never overlap: the next may only start a random 0..{@code
-     * narratorPostLineGapMaxTicks} AFTER the previous is estimated to FINISH. Unless {@code bypassAntispam}, a
-     * sustained same-category run also escalates that gap and caps each variant at {@code narratorVariantCap}.
-     */
+    /** lines never overlap, the next starts a short random gap after */
     public static void narrate(ServerPlayer target, String category, boolean bypassAntispam) {
         if (!(target.level() instanceof ServerLevel level)) {
             return;
         }
         long now = level.getGameTime();
         State s = state(target, now);
-        // track tab-out state so onTick lets the constant spam dominate over idle/situational commentary.
+        // track tab-out so the constant spam can win
         if (category.equals("tabbed_out") || category.equals("tabbed_out_long")) {
             s.tabbedOut = true;
         } else if (category.equals("returned")) {
@@ -332,7 +280,6 @@ public final class CurseNarrator extends Effect {
         }
         boolean sameCat = category.equals(s.lastCategory);
 
-        // the next line may start once the previous has finished (lineEndTick) plus the rolled short gap.
         long required = s.lineEndTick + s.nextGap;
         if (!bypassAntispam && sameCat) {
             required += Math.min((long) s.repeatCount * Config.NARRATOR_REPEAT_GAP_TICKS.get(),
@@ -346,14 +293,14 @@ public final class CurseNarrator extends Effect {
         if (bypassAntispam) {
             line = NarratorLines.pick(category, target.getRandom());
         } else {
-            if (!sameCat) { // a different reaction resets the run (escalation + variant caps)
+            if (!sameCat) {  // a different reaction resets the run
                 s.repeatCount = 0;
                 s.variantCounts.clear();
             }
             line = pickUncapped(category, s, target.getRandom());
         }
         if (line == null || line.isEmpty()) {
-            return; // no line, or every variant exhausted this run — go quiet until the category changes
+            return;  // nothing left this run, go quiet till the category changes
         }
         if (bypassAntispam) {
             s.repeatCount = 0;
@@ -367,7 +314,6 @@ public final class CurseNarrator extends Effect {
         send(level, target, line, now, s);
     }
 
-    /** pick a line for {@code category} whose per-run count is still under the cap, or null if all are spent. */
     @Nullable
     private static String pickUncapped(String category, State s, RandomSource rng) {
         List<String> list = NarratorLines.all(category);
@@ -387,12 +333,11 @@ public final class CurseNarrator extends Effect {
         return available.get(rng.nextInt(available.size()));
     }
 
-    /** substitute, size the subtitle, schedule the next gap, and dispatch the line to the victim + nearby players. */
     private static void send(ServerLevel level, ServerPlayer target, String line, long now, State s) {
         String name = target.getName().getString();
         String text = line.replace("{player}", name);
         RandomSource rng = target.getRandom();
-        // A rare OS jab that REPLACES the subtitle on non-Windows clients (the client decides by its own OS).
+        // a rare os jab replacing the subtitle on non-windows clients
         String callout = "";
         if (rng.nextInt(100) < Config.NARRATOR_CALLOUT_CHANCE.get()) {
             String c = NarratorLines.pick("linux_mac_callout", rng);
@@ -402,7 +347,6 @@ public final class CurseNarrator extends Effect {
         }
         int subtitleTicks = Mth.clamp(
                 (int) (text.length() * Config.NARRATOR_SUBTITLE_TICKS_PER_CHAR.get()) + 20, 40, 240);
-        // the line is estimated to finish at now+subtitleTicks; the next may start a random 0..max ticks after.
         s.lineEndTick = now + subtitleTicks;
         s.nextGap = rng.nextInt(Config.NARRATOR_POST_LINE_GAP_MAX_TICKS.get() + 1);
         double radius = Config.NARRATOR_HEAR_RADIUS.get();
@@ -424,7 +368,7 @@ public final class CurseNarrator extends Effect {
     @Override
     public @Nullable String debugForce(ServerPlayer target, @Nullable String arg) {
         String category = (arg == null || arg.isEmpty()) ? "ambient" : arg;
-        // bypass the cooldown for a forced test.
+        // bypass the cooldown for a forced test
         State s = state(target, target.level() instanceof ServerLevel sl ? sl.getGameTime() : 0);
         s.lastSpokeTick = Long.MIN_VALUE / 2;
         s.lineEndTick = 0;
@@ -438,8 +382,6 @@ public final class CurseNarrator extends Effect {
     public java.util.List<String> debugArgs() {
         return com.oliver.witchmod.data.NarratorLines.categories().stream().sorted().toList();
     }
-
-    // fire an event category (rolled by maybe) as the victim does things
 
     @Override
     public void onBlockBreak(ServerPlayer self, BlockEvent.BreakEvent event) {
@@ -483,7 +425,7 @@ public final class CurseNarrator extends Effect {
         }
     }
 
-    /** the sleeplessness synergy: with insomniac you never actually sleep, and the narrator makes a point of it. */
+    /** sleeplessness synergy with insomniac */
     @Override
     public void onSleep(ServerPlayer self, CanPlayerSleepEvent event) {
         maybe(self, Synergies.NARRATED_SLEEPLESSNESS.activeFor(self) ? "insomnia" : "sleeping");
@@ -509,7 +451,7 @@ public final class CurseNarrator extends Effect {
         }
     }
 
-    /** death always gets the last word. */
+    /** death always gets the last word */
     @Override
     public void onDeath(ServerPlayer self, LivingDeathEvent event) {
         narrate(self, "death");

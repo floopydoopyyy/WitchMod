@@ -30,26 +30,16 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.VillagerBehavi
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 
 /**
- * puppeteer: crouch + right-click a possessable mob to climb inside it. a short possession plays out (the mob
- * freezes, your soul streams in, your body is drawn into its spot), then you ARE it: its look, health, speed,
- * reach and damage, and right-click does its special move (shown bottom-right by the hud). crouch + right-click
- * again to step out. the real mob is saved and removed while you wear it and comes back where you stand, with
- * whatever health it has left. your inventory is stashed for the duration, so nothing can be used.
- *
- * <p>your own blessings and curses carry into the puppet: damage taken / dealt, healing and max health all
- * flow through it (a tank-blessed zombie is a raid boss). body-swapping ones (giant, dwarfism, gluttony's
- * size) are suspended while you're inside — see {@link #isPuppet}.
- *
- * <p>puppets: the zombie family (zombie, zombie villager, husk, drowned — babies too, half size and faster),
- * the creeper, the farm animals (pig, cow, sheep, chicken) and the fish (cod, salmon, pufferfish, tropical
- * fish). add one via {@link PuppetType}; docs/PUPPETEER_MOBS.md tracks the rest of the vanilla roster.
+ * puppeteer: crouch + right click a mob to climb inside it. a short possession plays out, then you are it (its look,
+ * health, speed, reach, damage) and right click does its special move. crouch + right click again to step out. the rest
+ * of the puppeteer package is how
  */
 public final class BlessingPuppeteer extends Effect {
     public BlessingPuppeteer() {
         super(EffectCategory.BLESSING, EffectCostTier.MAJOR, 75, () -> Items.BREEZE_ROD);
     }
 
-    /** a puppet yanked away on a 90-second timer would be miserable. */
+    /** a puppet yanked off you on a 90 second timer would be miserable */
     @Override
     public boolean inRotations() {
         return false;
@@ -69,7 +59,7 @@ public final class BlessingPuppeteer extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (!target.getData(WitchModAttachments.PUPPETEER_ACTIVE)) {
-            target.setData(WitchModAttachments.PUPPETEER_ACTIVE, true); // relog self-heal
+            target.setData(WitchModAttachments.PUPPETEER_ACTIVE, true);  // relog self heal
         }
         Binding binding = BINDINGS.get(target.getUUID());
         if (binding != null) {
@@ -80,7 +70,7 @@ public final class BlessingPuppeteer extends Effect {
         if (type == null) {
             return;
         }
-        holdHunger(target); // a puppet never hungers: your own hunger waits until you step out
+        holdHunger(target);  // puppets dont get hungry, yours waits till you step out
         if (ticksRemaining % 20 == 0) {
             if (type.burnsInSun() && Config.PUPPETEER_ZOMBIE_BURNS.get()) {
                 sunburn(target);
@@ -89,13 +79,12 @@ public final class BlessingPuppeteer extends Effect {
         }
         type.behaviour().tick(target, type, ticksRemaining);
         if (type.entityType().fireImmune() && target.isOnFire()) {
-            target.clearFire(); // fire-proof mobs never catch alight
+            target.clearFire();
         }
         if (ticksRemaining % 10 == 0) {
-            // every puppet: nearby mobs that would hunt its mob TYPE pick it out (hunts() holds the faction logic),
-            // so a stray puppet draws iron golems while a sheep puppet is left alone.
+            // nearby mobs that would hunt its type pick it out
             drawHunters(target, type);
-            PuppetFollowers.tick(target, type); // the young follow their (possessed) parent
+            PuppetFollowers.tick(target, type);
         }
     }
 
@@ -127,10 +116,7 @@ public final class BlessingPuppeteer extends Effect {
         return List.of("release", "recharge", "stare", "zombify", "infect", "split", "charge", "curse", "brood");
     }
 
-    /**
-     * debug: force a puppet's special state / event that normally needs the right circumstances. each checks you're
-     * the right puppet and says what happened.
-     */
+    /** debug: force a puppet's special state that normally needs the right circumstances */
     private static String forceSpecial(ServerPlayer player, String what) {
         PuppetType type = possessed(player);
         if (type == null) {
@@ -139,7 +125,6 @@ public final class BlessingPuppeteer extends Effect {
         ServerLevel level = player.serverLevel();
         switch (what) {
             case "recharge" -> {
-                // every cooldown ready, every charge full
                 player.setData(WitchModAttachments.PUPPET_ACTION_READY, 0L);
                 player.setData(WitchModAttachments.PUPPET_ACTION2_READY, 0L);
                 if (type == PuppetType.ENDERMAN) {

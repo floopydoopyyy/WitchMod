@@ -14,23 +14,15 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * gladiator's parry gauge, drawn just under the crosshair as a tiny pixel-art SHIELD — a distinct, defensive
- * silhouette (not another bar) that fills from the bottom with the parry stage:
- * <ul>
- *   <li>glows <b>gold</b> and drains while a window is open,</li>
- *   <li>full <b>muted gold</b> when you're ready,</li>
- *   <li><b>grey</b>, refilling, while it recharges.</li>
- * </ul>
- * it <b>auto-hides</b> after sitting full/ready for a second, so it isn't a constant obstruction — reappearing
- * the instant you parry or it starts recharging. First person + a sword/axe in hand only.
+ * gladiator's parry gauge, a tiny pixel shield under the crosshair. gold and draining while a window's open, muted when
+ * ready, grey on cooldown
  */
 public final class GladiatorParryLayer implements LayeredDraw.Layer {
-    // shield silhouette, top→bottom row widths (all odd, centred).
     private static final int[] WIDTHS = {7, 9, 9, 9, 9, 7, 5, 3, 1};
 
     private static final int OUTLINE = 0xB0202020;
     private static final int WELL = 0x70303030;
-    private static final int READY_HIDE_TICKS = 13; // hide after full for ~0.65s
+    private static final int READY_HIDE_TICKS = 13;
 
     private static long readySince = -1;
 
@@ -57,7 +49,6 @@ public final class GladiatorParryLayer implements LayeredDraw.Layer {
         boolean windowOpen = parryEnd > 0 && now < parryEnd;
         boolean cooling = now < cooldownEnd;
 
-        // auto-hide once it's been sitting full/ready for a second.
         if (!windowOpen && !cooling) {
             if (readySince < 0) {
                 readySince = now;
@@ -89,10 +80,9 @@ public final class GladiatorParryLayer implements LayeredDraw.Layer {
 
         int rows = WIDTHS.length;
         int cx = g.guiWidth() / 2;
-        int y0 = g.guiHeight() / 2 + 20; // lowered so it clears the vanilla attack-cooldown indicator
+        int y0 = g.guiHeight() / 2 + 20;  // lowered so it clears vanilla's attack indicator
         int filledRows = Math.round(rows * fill);
 
-        // A dark cap over the top edge.
         int topW = WIDTHS[0];
         g.fill(cx - topW / 2, y0 - 1, cx - topW / 2 + topW, y0, OUTLINE);
 
@@ -100,12 +90,10 @@ public final class GladiatorParryLayer implements LayeredDraw.Layer {
             int w = WIDTHS[r];
             int left = cx - w / 2;
             int ry = y0 + r;
-            boolean filled = (rows - r) <= filledRows; // fills from the bottom up
+            boolean filled = (rows - r) <= filledRows;
             g.fill(left, ry, left + w, ry + 1, filled ? fillColor : WELL);
-            // dark side edges for the shield outline.
             g.fill(left, ry, left + 1, ry + 1, OUTLINE);
             g.fill(left + w - 1, ry, left + w, ry + 1, OUTLINE);
-            // raised centre ridge on filled rows.
             if (filled && w >= 3) {
                 g.fill(cx, ry, cx + 1, ry + 1, boss);
             }

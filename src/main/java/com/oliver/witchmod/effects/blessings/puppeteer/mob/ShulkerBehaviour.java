@@ -49,19 +49,8 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
 /**
- * puppeteer: the shulker. it doesn't walk (configurable) and sits on the block grid, its lid's head turning to look
- * about (the model). left-click fires a BULLET (vanilla's: homing, levitation) locked onto whoever you're looking at — or
- * straight on at no one; HOLD left-click to charge a VOLLEY (the lid creaks open, your view narrows): five bullets at
- * your target and whoever's close by them, a stronger levitation. right-click is a belt you scroll:
- * <ul>
- * <li><b>Teleport</b> — tap: onto the face of the block you're looking at (two charges, each back after a while; your
- * client marks the spot, and whoever your bullets would lock onto); every hit you take speeds the recharge.</li>
- * <li><b>Shell</b> — hold: shut in, as vanilla's closed shulker — +20 armour, no knockback, projectiles glance off — up
- * to a time limit, then a cooldown.</li>
- * </ul>
- * no bite. PUPPET_DASH_POWER is the lid's peek (0 shut .. 100 open — synced for the model); PUPPET_SPELL_SELECT the belt;
- * PUPPET_TP_CHARGES the teleports left, PUPPET_ACTION_READY when the next comes back; ACTION2 the shell's cooldown;
- * PUPPET_RAGE_END the bullet's; PUPPET_LUNGE_START the volley's.
+ * the shulker. doesnt walk, sits on the block grid. left click fires a homing bullet (hold for a volley), right click
+ * belt is teleport onto a face (on charges) or shut in your shell. clings to walls and ceilings
  */
 public final class ShulkerBehaviour implements PuppetBehaviour {
     public static final ShulkerBehaviour INSTANCE = new ShulkerBehaviour();
@@ -75,41 +64,37 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
     private static final ResourceLocation SHELL_ARMOR_ID = EffectUtil.modifierId("puppeteer_shulker_shell");
     private static final ResourceLocation SHELL_KB_ID = EffectUtil.modifierId("puppeteer_shulker_shell_kb");
 
-    /** a volley's bullets carry this tag: they lift harder. */
+    /** volley bullets lift harder */
     private static final String VOLLEY_TAG = "witchmod_shulker_volley";
 
-    /** a shulker's live bullets: when each expires, and where it set off from (it fizzles past its range). */
+    /** they fizzle past their range */
     private record Shot(ShulkerBullet bullet, long expires, Vec3 from) {}
 
     private static final Map<UUID, List<Shot>> SHOTS = EffectState.sessionConcurrent("puppeteer/shulker/shots");
 
-    /** when the shell shut (absent = open), and a spent hold that must be let go before it shuts again. */
+    /** when the shell shut, and a spent hold that has to be let go first */
     private static final Map<UUID, Long> SHUT_AT = EffectState.sessionConcurrent("puppeteer/shulker/shut_at");
     private static final java.util.Set<UUID> SPENT = EffectState.sessionSet("puppeteer/shulker/spent");
 
-    /** when the last bullet left (the lid opens wide for it). */
     private static final Map<UUID, Long> SHOT_AT = EffectState.sessionConcurrent("puppeteer/shulker/shot_at");
 
-    /** a left-click waiting to see if it's a tap (a bullet) or the start of a hold (a volley): when it was pressed. */
+    /** a left click waiting to find out if it's a tap or a hold */
     private static final Map<UUID, Long> PRESSED = EffectState.sessionConcurrent("puppeteer/shulker/pressed");
 
-    /** a volley going out: who each bullet's for, one after another. */
     private record Volley(Deque<UUID> targets, long next) {}
 
     private static final Map<UUID, Volley> VOLLEYS = EffectState.sessionConcurrent("puppeteer/shulker/volleys");
 
-    // --- reading it (both sides) ----------------------------------------------------------------------
+    // reading it, both sides
 
     public static boolean shulkerPuppet(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.SHULKER;
     }
 
-    /** shut in its shell. */
     public static boolean shut(Player player) {
         return shulkerPuppet(player) && player.getData(WitchModAttachments.PUPPET_DASH_POWER) == 0;
     }
 
-    /** the lid's peek, 0-100. */
     public static int peek(Player player) {
         return shulkerPuppet(player) ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : 30;
     }
@@ -118,7 +103,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         return Mth.clamp(player.getData(WitchModAttachments.PUPPET_SPELL_SELECT), 0, BELT.length - 1);
     }
 
-    /** the volley's charge 0..1 (the zoom, the hud), or -1 if not charging one. */
     public static float volleyCharge(Player player) {
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (!shulkerPuppet(player) || hold <= 0) {
@@ -131,27 +115,21 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whoever a bullet would lock onto right now. */
     @Nullable
     public static LivingEntity bulletTarget(Player player) {
         return Puppets.beamHit(player, Config.PUPPETEER_SHULKER_BULLET_RANGE.get(), 0.6).entity();
     }
 
-    /** a teleport's landing: where, and the face it clings to (down: the floor; a side: a wall; up: the ceiling). */
+    /** down = floor, side = wall, up = ceiling */
     public record Landing(Vec3 spot, Direction attach) {}
 
-    /** where a teleport would land, or null (shared by the server and your client's marker). */
+    /** shared by the server and the client's marker */
     @Nullable
     public static Vec3 teleportSpot(Player player) {
         Landing landing = landing(player);
         return landing == null ? null : landing.spot();
     }
 
-    /**
-     * the face of the block you're looking at — floor, wall or ceiling, clinging to it as a real shulker does — if you'd
-     * fit there. looking at no block (or one you wouldn't fit against): as far as you can go that way, onto whatever
-     * face is nearest there (or, with none, it just drops).
-     */
     @Nullable
     public static Landing landing(Player player) {
         double range = Config.PUPPETEER_SHULKER_TELEPORT_RANGE.get();
@@ -167,7 +145,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
             }
             reach = Math.max(0.0, hit.getLocation().distanceTo(eye) - 0.5);
         }
-        // the furthest spot along your look you'd fit in
         for (double d = reach; d >= 1.5; d -= 0.5) {
             BlockPos at = BlockPos.containing(eye.add(look.scale(d)));
             Vec3 spot = Vec3.atBottomCenterOf(at);
@@ -183,7 +160,7 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         return player.level().noCollision(player, box);
     }
 
-    /** the face to cling to in the block at {@code at}: the floor first, then a wall, then the ceiling; down if none. */
+    /** floor first, then walls, then ceiling */
     private static Direction clingTo(Player player, BlockPos at) {
         for (Direction d : new Direction[] {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP}) {
             if (solid(player.level(), at, d)) {
@@ -193,13 +170,12 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         return Direction.DOWN;
     }
 
-    /** there's a sturdy face to cling to on side {@code d} of the block at {@code at}. */
     private static boolean solid(net.minecraft.world.level.Level level, BlockPos at, Direction d) {
         BlockPos next = at.relative(d);
         return level.getBlockState(next).isFaceSturdy(level, next, d.getOpposite());
     }
 
-    /** the face it's clinging to (in its mob data, so the model shows it and the restored shulker keeps it). */
+    /** kept in its mob data so the restored shulker clings the same */
     public static Direction attachFace(Player player) {
         return Direction.from3DDataValue(player.getData(WitchModAttachments.PUPPET_DATA).getByte("AttachFace"));
     }
@@ -213,7 +189,7 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         player.setNoGravity(face != Direction.DOWN);
     }
 
-    // --- every tick ------------------------------------------------------------------------------------
+    // every tick
 
     @Override
     public void possess(ServerPlayer player, PuppetType type, net.minecraft.world.entity.Mob mob, CompoundTag data) {
@@ -230,20 +206,19 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         UUID id = player.getUUID();
         long now = level.getGameTime();
         tickCharges(player, now);
-        // clinging to a wall or ceiling: held there (no gravity) — until the block it's on goes, or it's moved off
+        // clinging: held there with no gravity till the block goes
         Direction attach = attachFace(player);
         if (attach != Direction.DOWN) {
             boolean centred = Math.abs(player.getX() - (Math.floor(player.getX()) + 0.5)) < 0.3
                     && Math.abs(player.getZ() - (Math.floor(player.getZ()) + 0.5)) < 0.3;
             if (!centred || !solid(level, player.blockPosition(), attach)) {
-                setAttachFace(player, Direction.DOWN); // lost its hold: it drops
+                setAttachFace(player, Direction.DOWN);  // lost its hold, it drops
             } else {
                 player.setNoGravity(true);
                 player.setDeltaMovement(Vec3.ZERO);
                 player.resetFallDistance();
             }
         }
-        // the shell: shut while right-click's held on Shell (off its cooldown), up to its time limit
         boolean held = Holds.HELD.contains(id);
         if (!held) {
             SPENT.remove(id);
@@ -252,11 +227,11 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         boolean wantShut = held && selection(player) == SHELL && !SPENT.contains(id) && (shutAt != null || Puppets.ready2(player));
         if (shutAt != null && now - shutAt >= Config.PUPPETEER_SHULKER_SHELL_MAX_TICKS.get()) {
             wantShut = false;
-            SPENT.add(id); // held to its limit: let go before it shuts again
+            SPENT.add(id);  // held to the limit, let go before it shuts again
         }
         if (wantShut && shutAt == null) {
             SHUT_AT.put(id, now);
-            player.setData(WitchModAttachments.PUPPET_FUSE, 0); // (shutting in drops a volley's charge)
+            player.setData(WitchModAttachments.PUPPET_FUSE, 0);  // shutting in drops a volley's charge
             EffectUtil.addModifier(player, Attributes.ARMOR, SHELL_ARMOR_ID, Config.PUPPETEER_SHULKER_SHELL_ARMOR.get(),
                     AttributeModifier.Operation.ADD_VALUE);
             EffectUtil.addModifier(player, Attributes.KNOCKBACK_RESISTANCE, SHELL_KB_ID, 1.0, AttributeModifier.Operation.ADD_VALUE);
@@ -266,21 +241,19 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
             player.setData(WitchModAttachments.PUPPET_ACTION2_READY, now + Config.PUPPETEER_SHULKER_SHELL_COOLDOWN_TICKS.get());
         }
         tickVolleyCharge(player, now);
-        // a left-click that wasn't the start of a hold: a plain bullet
+        // not the start of a hold, a plain bullet
         Long pressed = PRESSED.get(id);
         if (pressed != null && !Holds.ATTACK_HELD.contains(id) && now - pressed >= 2) {
             PRESSED.remove(id);
             bullet(player, null, false);
         }
         tickVolley(player, now);
-        // the lid: shut; creaking open as a volley charges; wide just after a shot; else peeking
         float charge = volleyCharge(player);
         int peek = SHUT_AT.containsKey(id) ? 0 : charge >= 0.0F ? 30 + Math.round(70.0F * charge)
                 : now - SHOT_AT.getOrDefault(id, Long.MIN_VALUE / 2) < 20 ? 100 : 30;
         if (peek != player.getData(WitchModAttachments.PUPPET_DASH_POWER)) {
             player.setData(WitchModAttachments.PUPPET_DASH_POWER, peek);
         }
-        // bullets past their time or range just fizzle
         List<Shot> shots = SHOTS.get(id);
         if (shots != null) {
             double reach = Config.PUPPETEER_SHULKER_BULLET_MAX_RANGE.get();
@@ -297,7 +270,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** teleports come back one at a time. */
     private static void tickCharges(ServerPlayer player, long now) {
         int max = Config.PUPPETEER_SHULKER_TELEPORT_CHARGES.get();
         int charges = player.getData(WitchModAttachments.PUPPET_TP_CHARGES);
@@ -316,7 +288,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** holding left-click (lid open, not shut in, the volley ready): the charge builds, sparks drawing in. */
     private static void tickVolleyCharge(ServerPlayer player, long now) {
         UUID id = player.getUUID();
         if (!Holds.ATTACK_HELD.contains(id) || SHUT_AT.containsKey(id) || now < player.getData(WitchModAttachments.PUPPET_LUNGE_START)
@@ -332,7 +303,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_FUSE, next);
         ServerLevel level = player.serverLevel();
         float share = next / (float) Math.max(1, full);
-        // sparks drawn in towards the opening shell, more and faster as it builds
         for (int i = 0; i < 1 + (int) (share * 3); i++) {
             double a = level.random.nextDouble() * Math.PI * 2.0;
             double r = 1.2 - share * 0.5;
@@ -340,11 +310,10 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
                     player.getZ() + Math.sin(a) * r, 0, -Math.cos(a), 0.0, -Math.sin(a), 0.05 + share * 0.05);
         }
         if (next >= full && hold < full) {
-            level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_AMBIENT, SoundSource.PLAYERS, 1.2F, 1.4F); // ready
+            level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_AMBIENT, SoundSource.PLAYERS, 1.2F, 1.4F);
         }
     }
 
-    /** a volley's bullets go out one after another. */
     private static void tickVolley(ServerPlayer player, long now) {
         Volley volley = VOLLEYS.get(player.getUUID());
         if (volley == null || now < volley.next()) {
@@ -367,14 +336,13 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.SHULKER_OPEN, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    // --- right-click: the belt ---------------------------------------------------------------------------
+    // right click: the belt
 
     @Override
     public boolean scrolls(PuppetType type) {
         return true;
     }
 
-    /** scroll between Teleport and Shell (not while shut in). */
     @Override
     public void scroll(ServerPlayer player, PuppetType type, int dir) {
         if (SHUT_AT.containsKey(player.getUUID())) {
@@ -387,13 +355,11 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
                 Component.translatable("witchmod.puppeteer.action." + BELT[sel])).withStyle(ChatFormatting.LIGHT_PURPLE), true);
     }
 
-    /** the right-click hold doesn't charge anything (the shell's just held). */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return false;
     }
 
-    /** on Teleport, a right-click (let go) teleports. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (selection(player) == TELEPORT && !SHUT_AT.containsKey(player.getUUID())) {
@@ -401,12 +367,11 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** onto the face you're looking at (or as far as you can go that way), clinging there — one charge. */
     private static void teleport(ServerPlayer player) {
         int charges = player.getData(WitchModAttachments.PUPPET_TP_CHARGES);
         Landing landing = landing(player);
         if (charges <= 0 || landing == null) {
-            return; // no charge, or nowhere to land: nothing spent
+            return;  // no charge or nowhere to land, nothing spent
         }
         Vec3 spot = landing.spot();
         ServerLevel level = player.serverLevel();
@@ -423,9 +388,8 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    // --- left-click: a bullet, or (held) a volley ------------------------------------------------------
+    // left click: a bullet, or held, a volley
 
-    /** pressed: a bullet if it's let go at once, a volley's charge if it's held (see tick / releaseAttackHeld). */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (!SHUT_AT.containsKey(player.getUUID())) {
@@ -438,7 +402,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** let go: a full charge looses the volley; anything less is just a bullet. */
     @Override
     public void releaseAttackHeld(ServerPlayer player, PuppetType type, int charge) {
         PRESSED.remove(player.getUUID());
@@ -453,10 +416,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * the volley: puppeteerShulkerVolleyCount bullets, one after another — at your target and whoever's close by it
-     * (shared out between them, your target first). no target: they all fly straight on.
-     */
     private static void volley(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
@@ -480,7 +439,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_SHOOT, SoundSource.PLAYERS, 2.5F, 0.6F);
     }
 
-    /** one bullet: homing on {@code target} (or whoever you're looking at), or straight down your aim at no one. */
     private static void bullet(ServerPlayer player, @Nullable LivingEntity target, boolean volley) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
@@ -500,7 +458,7 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
         bullet.moveTo(from.x, from.y, from.z, player.getYRot(), player.getXRot());
         if (target == null) {
-            bullet.setNoGravity(true); // no one to home on: straight down your aim
+            bullet.setNoGravity(true);  // no one to home on, straight down your aim
             bullet.setDeltaMovement(look.scale(Config.PUPPETEER_SHULKER_BULLET_SPEED.get()));
         }
         level.addFreshEntity(bullet);
@@ -511,12 +469,11 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
                 (player.getRandom().nextFloat() - player.getRandom().nextFloat()) * 0.2F + (volley ? 1.3F : 1.0F));
     }
 
-    /** a volley's bullet lifts harder (vanilla's levitation, a level up). */
     @Override
     public void ownProjectileHit(ServerPlayer player, PuppetType type, Projectile projectile, @Nullable Entity struck,
                                  ProjectileImpactEvent event) {
         if (projectile instanceof ShulkerBullet && projectile.getTags().contains(VOLLEY_TAG) && struck instanceof LivingEntity victim) {
-            // (vanilla's own weaker levitation lands after this, and doesn't replace it)
+            // vanilla's weaker levitation lands after and doesnt replace it
             victim.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 200,
                     Math.max(0, Config.PUPPETEER_SHULKER_VOLLEY_LEVITATION_LEVEL.get() - 1)), player);
         }
@@ -532,7 +489,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** shut in: projectiles glance off, as off a closed shulker. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (SHUT_AT.containsKey(player.getUUID()) && event.getSource().getDirectEntity() instanceof Projectile) {
@@ -540,7 +496,6 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** every hit you take brings the next teleport back sooner. */
     @Override
     public void hurtBy(ServerPlayer player, PuppetType type, DamageSource source, LivingEntity attacker) {
         long back = player.getData(WitchModAttachments.PUPPET_ACTION_READY);
@@ -563,24 +518,22 @@ public final class ShulkerBehaviour implements PuppetBehaviour {
         EffectUtil.removeModifier(player, Attributes.ARMOR, SHELL_ARMOR_ID);
         EffectUtil.removeModifier(player, Attributes.KNOCKBACK_RESISTANCE, SHELL_KB_ID);
         if (shulkerPuppet(player)) {
-            player.setNoGravity(false); // (the shulker left behind keeps clinging where it was: its data has the face)
+            player.setNoGravity(false);  // the shulker left behind keeps clinging, its data has the face
         }
     }
 
-    /** a shulker's body: a block-sized box (so it fits wherever a shulker does), not a player's. */
+    /** a block sized box so it fits where a shulker would */
     @Override
     public net.minecraft.world.entity.EntityDimensions size(Player player, PuppetType type, net.minecraft.world.entity.EntityDimensions dims) {
         return new net.minecraft.world.entity.EntityDimensions(dims.width(), 1.0F, Math.min(dims.eyeHeight(), 0.6F), dims.attachments(), dims.fixed());
     }
 
-    // --- the hud -------------------------------------------------------------------------------------------
+    // the hud
 
-    /** the hud's bar: the volley charging. */
     public static float hudProgress(Player player) {
         return volleyCharge(player);
     }
 
-    /** bullet / volley on left-click; the belt (scroll), and its move on right-click. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.add(tap(Key.ATTACK), "witchmod.puppeteer.action.shulker_bullet", player.getData(WitchModAttachments.PUPPET_RAGE_END));

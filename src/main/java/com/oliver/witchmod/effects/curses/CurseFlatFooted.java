@@ -3,8 +3,6 @@ package com.oliver.witchmod.effects.curses;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -30,26 +28,19 @@ import net.neoforged.neoforge.event.ServerChatEvent;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * your footsteps are deafening. Every footfall
- * plays the block's own step sound at cartoonish volume, so anyone nearby can hear exactly where you are —
- * even sneaking, where it's only somewhat quieter, never silent. Close enough and the stomps rattle their
- * screen, and hostile mobs pick you up from further off than they should.
- *
- * <p><b>Amplified steps rather than an ambient loop.</b> The curse tracks how far you've walked and, every
- * {@code STEP_DISTANCE} blocks on the ground, plays the step sound of whatever you're standing on — so it's
- * the real, correct footstep, just enormous, which reads as "you" rather than as a generic noise.
+ * your footsteps are deafening. every step plays at cartoon volume so everyone knows where you are, sneaking only helps
+ * a bit. close enough and it rattles their screen, and hostiles hear you from further. your chat comes out in capitals
+ * too
  */
 public final class CurseFlatFooted extends Effect {
     private static final ResourceLocation DETECTION_ID = EffectUtil.modifierId("curse_flat_footed_detection");
 
-    /** victim -> the walk distance at their last amplified footfall. */
     private static final Map<UUID, Float> LAST_STEP_DIST = EffectState.session("flat_footed/last_step_dist");
 
     public CurseFlatFooted() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> net.minecraft.world.item.Items.GOAT_HORN);
     }
 
-    /** you find out the first time your own footsteps echo like thunder (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -68,13 +59,12 @@ public final class CurseFlatFooted extends Effect {
         }
     }
 
-    /** emits an amplified footstep once enough ground has been covered since the last one. */
     private void stomp(ServerPlayer target) {
         UUID id = target.getUUID();
         float now = target.walkDist;
         float last = LAST_STEP_DIST.getOrDefault(id, now);
         if (now < last) {
-            last = now; // reset (respawn/relog) — walkDist restarts
+            last = now;  // respawn reset, walkdist restarts
         }
 
         if (!target.onGround() || target.isPassenger()) {
@@ -97,9 +87,8 @@ public final class CurseFlatFooted extends Effect {
 
         double volume = Config.FLATFOOT_VOLUME.get();
         if (target.isShiftKeyDown()) {
-            volume *= Config.FLATFOOT_SNEAK_VOLUME_MULT.get(); // quieter tiptoe, but you can still be heard
+            volume *= Config.FLATFOOT_SNEAK_VOLUME_MULT.get();  // quieter tiptoe, still heard
         }
-        // broadcast from the victim's feet; the server sends it to every client in earshot.
         level.playSound(null, target.getX(), target.getY(), target.getZ(),
                 step, SoundSource.PLAYERS, (float) volume, soundType.getPitch() * 0.9F);
 
@@ -107,7 +96,6 @@ public final class CurseFlatFooted extends Effect {
         markDiscoveredByVictim(target);
     }
 
-    /** A small screen-shudder for anyone standing close enough to feel the impact. */
     private static void shakeNearbyPlayers(ServerPlayer victim, ServerLevel level) {
         double radius = Config.FLATFOOT_SHAKE_RADIUS.get();
         if (radius <= 0.0) {
@@ -120,15 +108,7 @@ public final class CurseFlatFooted extends Effect {
         }
     }
 
-    /**
-     * nearby hostile mobs get a little extra FOLLOW_RANGE — the in-game stand-in for "they heard you coming".
-     * A transient, id-guarded modifier so it isn't stacked.
-     *
-     * <p>It scans a slightly WIDER ring than it boosts, and strips the modifier from any mob in the outer
-     * band. Without that, every monster that ever came near a flat-footed player would keep the boost for the
-     * session, since a transient modifier doesn't remove itself. Mobs that leave slowly cross the band and
-     * get cleaned up; the rest lift on chunk unload anyway (transient modifiers aren't saved).
-     */
+    /** a bit more follow range, the stand-in for "they heard you" */
     private static void amplifyMobHearing(ServerPlayer target) {
         double radius = Config.FLATFOOT_DETECTION_RADIUS.get();
         double bonus = Config.FLATFOOT_DETECTION_BONUS.get();
@@ -148,12 +128,11 @@ public final class CurseFlatFooted extends Effect {
                 followRange.addOrUpdateTransientModifier(new AttributeModifier(
                         DETECTION_ID, bonus, AttributeModifier.Operation.ADD_VALUE));
             } else if (!inRange && followRange.hasModifier(DETECTION_ID)) {
-                followRange.removeModifier(DETECTION_ID); // wandered out of earshot again
+                followRange.removeModifier(DETECTION_ID);  // wandered out of earshot
             }
         }
     }
 
-    /** you can't help but be loud — even your chat comes out in capitals. */
     @Override
     public void onChat(ServerPlayer self, ServerChatEvent event) {
         event.setMessage(net.minecraft.network.chat.Component.literal(event.getRawText().toUpperCase(java.util.Locale.ROOT)));

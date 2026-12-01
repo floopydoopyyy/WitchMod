@@ -24,16 +24,13 @@ import net.minecraft.world.entity.LivingEntity;
 import com.oliver.witchmod.ClientConfig;
 
 /**
- * the EXPERIMENTAL live partner-POV for the Splitscreen curse: a genuine second {@code LevelRenderer.renderLevel}
- * pass from the partner's camera into an off-screen framebuffer, blitted into the side panel — the real
- * console-splitscreen effect. It's off by default ({@code splitscreenLivePov}) and every call is wrapped so a
- * single failure disables it for the session and {@link SplitscreenClient} shows the static fallback panel
- * instead; it never brings the game down.
+ * the experimental live partner pov for splitscreen. a real second world render from their camera into an offscreen
+ * buffer, blitted into the panel. off by default and every step bails safely, because this is very much the kind of
+ * thing that breaks
  */
 public final class SplitscreenPov {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
-    /** the panel is a genuine second world render (≈2× GPU cost), so we refresh it like a video feed rather
-     *  than every frame — ~20 fps is plenty for a side panel and roughly halves the extra cost at 40+ fps. */
+    /** it's a real second world render (~2x gpu), so it refreshes like a video feed not every frame */
     private static final long REFRESH_INTERVAL_MS = 50L;
     private static RenderTarget target;
     private static java.lang.reflect.Field mainTargetField;
@@ -44,22 +41,16 @@ public final class SplitscreenPov {
 
     private SplitscreenPov() {}
 
-    /**
-     * ⚠ SAFETY: the live pass is refused on FABULOUS graphics. Fabulous composites translucency through a
-     * whole-screen transparency chain that our second {@code renderLevel} pass fights frame-to-frame,
-     * producing dangerous full-screen strobing. On Fast/Fancy translucency renders inline and there's no
-     * such conflict. When this returns false the static fallback panel is shown instead.
-     */
+    /** refused on fabulous, its translucency targets get trashed by a second pass */
     private static boolean graphicsAllowLivePov() {
         return Minecraft.getInstance().options.graphicsMode().get() != GraphicsStatus.FABULOUS;
     }
 
-    /** renders the partner's view into the off-screen target. Called before the HUD (world already drawn). */
     static void renderPartnerView(int partnerId, DeltaTracker delta) {
         if (!ClientConfig.SPLITSCREEN_LIVE_POV.get() || failed || !graphicsAllowLivePov()) {
             return;
         }
-        // throttle to a video-feed cadence; between refreshes the cached target is re-blitted unchanged.
+        // throttled, the cached target gets reblitted between refreshes
         long now = System.currentTimeMillis();
         if (hasContent && now - lastRenderMs < REFRESH_INTERVAL_MS) {
             return;
@@ -76,8 +67,7 @@ public final class SplitscreenPov {
                 mainTargetField = Minecraft.class.getDeclaredField("mainRenderTarget");
                 mainTargetField.setAccessible(true);
             }
-            // size the target to the HALF-SCREEN region it fills (in real pixels) so the blit is 1:1 and the
-            // world is rendered at the panel's own aspect — a true console half-and-half, not a squished panel.
+            // sized to the half screen it fills so the blit's 1:1
             int wantW = Math.max(1, mc.getWindow().getWidth() / 2);
             int wantH = Math.max(1, mc.getWindow().getHeight());
             if (target == null || target.width != wantW || target.height != wantH) {
@@ -89,18 +79,15 @@ public final class SplitscreenPov {
             target.setClearColor(0.0F, 0.0F, 0.0F, 1.0F);
             target.clear(Minecraft.ON_OSX);
 
-            // ⚠ renderLevel grabs Minecraft.getMainRenderTarget() internally and draws to it — so we point that
-            // AT OUR OFF-SCREEN TARGET for the duration. Without this the partner's world splatters over your
-            // real screen (the "transparent POV overlay" bug); your screen was already fully drawn by now, so
-            // it stays untouched.
+            // renderlevel draws to getmainrendertarget() internally, so swap the field to our target for the pass and
+            // swap it back
             mainTargetField.set(mc, target);
             swapped = true;
             target.bindWrite(true);
 
             Camera cam = new Camera();
             cam.setup(mc.level, (Entity) partner, false, false, delta.getGameTimeDeltaPartialTick(false));
-            // perspective at the HALF-region aspect (getProjectionMatrix uses the full-window aspect, which
-            // would stretch the world horizontally into the tall half-panel).
+            // projection at the half aspect, the full window one would squash it
             double fov = mc.options.fov().get();
             float far = Math.max(mc.options.getEffectiveRenderDistance() * 16.0F, 64.0F) * 4.0F;
             Matrix4f proj = new Matrix4f().perspective((float) (fov * Math.PI / 180.0), (float) wantW / (float) wantH, 0.05F, far);
@@ -122,14 +109,13 @@ public final class SplitscreenPov {
                 try {
                     mainTargetField.set(mc, realMain);
                 } catch (Exception ignored) {
-                    // extremely unlikely; the game keeps its real target reference
+                    // extremely unlikely, game keeps its real target
                 }
             }
             realMain.bindWrite(true);
         }
     }
 
-    /** blits the rendered partner view into the panel rect. Returns false if there's nothing live to show. */
     static boolean blit(GuiGraphics g, int x, int y, int w, int h) {
         if (!ClientConfig.SPLITSCREEN_LIVE_POV.get() || failed || target == null || !hasContent
                 || !graphicsAllowLivePov()) {
@@ -138,9 +124,9 @@ public final class SplitscreenPov {
         try {
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
             RenderSystem.setShaderTexture(0, target.getColorTextureId());
-            RenderSystem.disableBlend(); // the partner view is fully opaque — no ghosting of your own view underneath
+            RenderSystem.disableBlend();
             Matrix4f mat = g.pose().last().pose();
-            // framebuffer textures are bottom-up, so V runs 1→0 top to bottom.
+            // framebuffers are bottom up, so v runs 1 -> 0
             BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
             bb.addVertex(mat, x, y + h, 0).setUv(0.0F, 0.0F);
             bb.addVertex(mat, x + w, y + h, 0).setUv(1.0F, 0.0F);

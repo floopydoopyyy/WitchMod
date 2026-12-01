@@ -34,10 +34,8 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Possession.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
 /**
- * puppeteer: riding a pig or strider puppet, as the real ones are ridden. it takes a saddle; saddled, another player
- * climbs on. a rider holding its stick (carrot / warped fungus on a stick) takes over — the puppet walks where the
- * rider looks (your own client drives it, see PuppetMovement) — and right-clicking the stick boosts it, with vanilla's
- * timing and wear. without the stick in hand the rider just sits, and you steer.
+ * riding pig and strider puppets like the real ones. saddle it, climb on, steer with the stick, stick boosts like
+ * vanilla's
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class RideSteering {
@@ -45,12 +43,11 @@ public final class RideSteering {
 
     private static final ResourceLocation BOOST_ID = EffectUtil.modifierId("puppeteer_ride_boost");
 
-    /** a stick boost in progress: when it began and how long it runs (vanilla's 140-980 ticks). */
+    /** vanilla's 140-980 ticks */
     private record Boost(long start, int total) {}
 
     private static final Map<UUID, Boost> BOOSTS = EffectState.sessionConcurrent("puppeteer/ride/boosts");
 
-    /** the stick that steers this puppet, or null if it can't be steered. */
     @Nullable
     public static Item stickFor(@Nullable PuppetType type) {
         if (type == PuppetType.PIG) {
@@ -63,7 +60,7 @@ public final class RideSteering {
         return puppet.getData(WitchModAttachments.PUPPET_DATA).getBoolean("Saddle");
     }
 
-    /** the rider steering this puppet right now — saddled, and its stick in hand — or null (both sides). */
+    /** both sides */
     @Nullable
     public static Player steerer(Player puppet) {
         Item stick = stickFor(PuppetType.byId(puppet.getData(WitchModAttachments.PUPPET_TYPE)));
@@ -71,7 +68,6 @@ public final class RideSteering {
                 ? rider : null;
     }
 
-    /** another player right-clicks a pig / strider puppet: a saddle goes on, or (saddled) they climb aboard. */
     public static boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         CompoundTag tag = puppet.getData(WitchModAttachments.PUPPET_DATA);
         boolean saddle = stack.is(Items.SADDLE) && !tag.getBoolean("Saddle") && tag.getInt("Age") >= 0;
@@ -96,7 +92,6 @@ public final class RideSteering {
         return true;
     }
 
-    /** a rider's stick right-clicked: the boost, as vanilla's (once at a time; the stick wears, a carrot one by 7). */
     @SubscribeEvent
     static void onUseStick(PlayerInteractEvent.RightClickItem event) {
         if (!(event.getEntity() instanceof ServerPlayer rider) || !(rider.getVehicle() instanceof ServerPlayer puppet)) {
@@ -110,18 +105,18 @@ public final class RideSteering {
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         if (BOOSTS.containsKey(puppet.getUUID())) {
-            return; // already boosting
+            return;
         }
         BOOSTS.put(puppet.getUUID(), new Boost(puppet.level().getGameTime(), puppet.getRandom().nextInt(841) + 140));
-        int wear = stick == Items.CARROT_ON_A_STICK ? 7 : 1; // vanilla's consumeItemDamage
+        int wear = stick == Items.CARROT_ON_A_STICK ? 7 : 1;  // vanilla's consumeitemdamage
         rider.setItemInHand(event.getHand(),
                 stack.hurtAndConvertOnBreak(wear, Items.FISHING_ROD, rider, LivingEntity.getSlotForHand(event.getHand())));
         rider.swing(event.getHand(), true);
     }
 
-    /** the riders kept in sync, and the boost's surge: vanilla's 1 + 1.15·sin curve over its run, as a speed modifier. */
+    /** vanilla's 1 + 1.15 sin curve */
     public static void tick(ServerPlayer puppet) {
-        HorseBehaviour.syncRiders(puppet); // your own client is told who's aboard (it doesn't track itself)
+        HorseBehaviour.syncRiders(puppet);  // your own client's told who's aboard, it doesnt track itself
         Boost boost = BOOSTS.get(puppet.getUUID());
         if (boost == null) {
             return;

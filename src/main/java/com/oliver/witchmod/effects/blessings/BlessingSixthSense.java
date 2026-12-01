@@ -32,29 +32,19 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.Effect;
 import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
-import com.oliver.witchmod.effects.Blessings;
 import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * A prickle at the back of your neck: every so often you
- * get a detailed hint on the ACTION BAR about something nearby — another player, an ordinary structure, or a
- * rare biome — with a compass direction and rough distance.
- *
- * <p>The cadence is a randomised gap ({@code sixthSenseIntervalMin..Max}), so it's an occasional prickle, not
- * a spam. RARE structures (ancient cities, end cities, bastion remnants, nether fortresses, buried treasure)
- * are an <b>override</b>: on every scheduled sense it checks for one nearby FIRST and, if found, announces it
- * and then waits a longer {@code sixthSenseRareCooldown} — so you're reliably told when something valuable is
- * close, without it drowning out the ordinary hints.
+ * a prickle at the back of your neck. every so often a hint on the action bar about something nearby (a player, a
+ * structure, a rare biome) with a direction and rough distance. rare stuff overrides the normal hints
  */
 public final class BlessingSixthSense extends Effect {
-    /** player -> ticks until the next sense. */
     private static final Map<UUID, Integer> NEXT = EffectState.saved("sixth_sense/next", Codec.INT);
 
-    /** {@code nameKey} is a translatable lang key for the sensed thing's name (organised under witchmod.sixth_sense.*). */
+    /** namekey is a lang key under witchmod.sixth_sense.* */
     private record Sense(TagKey<Structure> tag, String nameKey) {}
 
-    /** ordinary structures — common enough to be flavour, on the normal cadence. */
     private static final List<Sense> STRUCTURES = List.of(
             new Sense(StructureTags.VILLAGE, "witchmod.sixth_sense.structure.village"),
             new Sense(StructureTags.MINESHAFT, "witchmod.sixth_sense.structure.mineshaft"),
@@ -63,7 +53,7 @@ public final class BlessingSixthSense extends Effect {
             new Sense(StructureTags.OCEAN_RUIN, "witchmod.sixth_sense.structure.ocean_ruins"),
             new Sense(StructureTags.ON_TRIAL_CHAMBERS_MAPS, "witchmod.sixth_sense.structure.trial_chamber"));
 
-    /** rare, high-value structures — the override list, each its own witchmod tag so it can be named. */
+    /** rare valuable ones, each with its own tag so it can be named */
     private static final List<Sense> RARE_STRUCTURES = List.of(
             new Sense(rareTag("rare_ancient_city"), "witchmod.sixth_sense.structure.ancient_city"),
             new Sense(rareTag("rare_end_city"), "witchmod.sixth_sense.structure.end_city"),
@@ -85,7 +75,6 @@ public final class BlessingSixthSense extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 24, () -> Items.COMPASS);
     }
 
-    /** you find out the first time an insight surfaces (Rule 2). */
     @Override
     public java.util.Optional<net.minecraft.network.chat.Component> scryingDetail(ServerPlayer target) {
         int next = NEXT.getOrDefault(target.getUUID(), 0);
@@ -101,7 +90,7 @@ public final class BlessingSixthSense extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        NEXT.put(target.getUUID(), 60 + target.getRandom().nextInt(100)); // first sense comes soon
+        NEXT.put(target.getUUID(), 60 + target.getRandom().nextInt(100));
     }
 
     @Override
@@ -111,7 +100,7 @@ public final class BlessingSixthSense extends Effect {
 
     @Override
     public String debugForce(ServerPlayer target, String arg) {
-        NEXT.put(target.getUUID(), 0); // sense on the very next tick, through the real sensing logic
+        NEXT.put(target.getUUID(), 0);  // sense next tick through the real logic
         return "a sixth-sense hint will fire on the next tick";
     }
 
@@ -124,7 +113,7 @@ public final class BlessingSixthSense extends Effect {
         }
         ServerLevel level = target.serverLevel();
 
-        // rare override FIRST: if something valuable is nearby, announce it and wait the longer cooldown.
+        // rare first, then wait the longer cooldown
         Component rare = senseRareStructure(level, target);
         if (rare != null) {
             show(target, rare);
@@ -132,7 +121,7 @@ public final class BlessingSixthSense extends Effect {
             return;
         }
 
-        // otherwise an ordinary hint: try the three categories in a random order, show the first that resolves.
+        // otherwise try the three categories in a random order
         List<Integer> order = new ArrayList<>(List.of(0, 1, 2));
         java.util.Collections.shuffle(order, new java.util.Random(target.getRandom().nextLong()));
         for (int category : order) {
@@ -162,11 +151,10 @@ public final class BlessingSixthSense extends Effect {
     }
 
     private void show(ServerPlayer target, Component hint) {
-        target.displayClientMessage(hint, true); // action bar
+        target.displayClientMessage(hint, true);
         markDiscoveredByVictim(target);
     }
 
-    /** the nearest rare structure that can generate in this dimension, or null if none is in range. */
     @Nullable
     private static Component senseRareStructure(ServerLevel level, ServerPlayer self) {
         int radius = Config.SIXTHSENSE_RARE_RADIUS_CHUNKS.get();
@@ -235,7 +223,7 @@ public final class BlessingSixthSense extends Effect {
             return null;
         }
         BlockPos pos = found.getFirst();
-        // only RARE_BIOMES match, so the found biome has a witchmod.sixth_sense.biome.<path> key; fall back to a generic one.
+        // only rare biomes match so there's always a key
         Component name = found.getSecond().unwrapKey()
                 .map(k -> (Component) Component.translatable("witchmod.sixth_sense.biome." + k.location().getPath()))
                 .orElse(Component.translatable("witchmod.sixth_sense.biome.unknown"));
@@ -243,7 +231,6 @@ public final class BlessingSixthSense extends Effect {
         return hint(name, dirComponent(self.getX(), self.getZ(), pos.getX(), pos.getZ()), dist);
     }
 
-    /** "You sense &lt;thing&gt; to the &lt;dir&gt;, ~&lt;dist&gt; blocks" — the ordinary action-bar insight. */
     private static Component hint(Component thing, Component dir, int dist) {
         return Component.translatable("witchmod.sixth_sense.hint", thing, dir, dist).withStyle(ChatFormatting.AQUA);
     }
@@ -254,9 +241,8 @@ public final class BlessingSixthSense extends Effect {
         return dx * dx + dz * dz;
     }
 
-    /** the translatable 8-point compass bearing from (x1,z1) to (x2,z2), keyed under witchmod.sixth_sense.dir.*. */
     private static Component dirComponent(double x1, double z1, double x2, double z2) {
-        double angle = Mth.atan2(x2 - x1, -(z2 - z1)); // 0 = north (−Z), clockwise
+        double angle = Mth.atan2(x2 - x1, -(z2 - z1));  // 0 = north (-z), clockwise
         int octant = (int) Math.round(angle / (Math.PI / 4.0)) & 7;
         String key = switch (octant) {
             case 0 -> "north";

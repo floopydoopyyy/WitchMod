@@ -24,15 +24,13 @@ import com.oliver.witchmod.data.ModifierItems;
 import com.oliver.witchmod.data.SacrificialItems;
 
 /**
- * the ritual table screen. shows a live success/backfire bar (computed with the same {@link ModifierCalculator}
- * the server casts with), red-flags wrong-item slots, disables cast until valid, and drifts ambient particles
- * off the real block while a cast is ready.
+ * the ritual table screen. a live success/backfire bar using the same maths the server casts with, red flags wrong
+ * items, cast disabled till it's valid, and particles off the block when a cast's ready
  */
 public final class BewitchingTableScreen extends AbstractContainerScreen<BewitchingTableMenu> {
-    /** editable background art; slot sprites + dynamic bits draw on top. */
+    /** editable background, the dynamic bits draw on top */
     private static final ResourceLocation TEXTURE =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/gui/container/bewitching_table.png");
-    // each slot outline is its own 18x18 texture, blitted per slot
     private static ResourceLocation slotTex(String name) {
         return ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/gui/container/" + name + ".png");
     }
@@ -42,7 +40,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
     private static final ResourceLocation SLOT_ESSENCE = slotTex("slot_essence");
     private static final ResourceLocation SLOT_MODIFIER = slotTex("slot_modifier");
 
-    // palette for the procedurally-drawn dynamic elements
     private static final int SLOT_EDGE_DARK = 0xFF373737;
     private static final int TEXT_DARK = 0x404040;
     private static final int BAR_TRACK = 0xFF6E6E6E;
@@ -76,7 +73,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
     @Override
     protected void init() {
         super.init();
-        // a book button just outside the panel's right edge → opens the Compendium's Rituals how-to.
         addRenderableWidget(new CompendiumLinkButton(this.leftPos + this.imageWidth + 4, this.topPos + 22,
                 b -> com.oliver.witchmod.client.CompendiumScreen.openFromTable(
                         com.oliver.witchmod.client.CompendiumScreen.CHAPTER_RITUALS, this)));
@@ -86,12 +82,11 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
     protected void containerTick() {
         super.containerTick();
         clientTick++;
-        // ambient particles drift up off the real block while a valid cast is ready
         RitualSnapshot snapshot = readSnapshot();
         if (isCastable() && snapshot.hasEffect && this.minecraft != null && this.minecraft.level != null && clientTick % 6 == 0) {
             BlockPos pos = this.menu.pos();
             var level = this.minecraft.level;
-            // "ready" shimmer (purple witch motes) — deliberately not the green success particle
+            // purple witch motes, deliberately not the green success ones
             ParticleOptions particle = ParticleTypes.WITCH;
             var rng = level.random;
             for (int i = 0; i < 2; i++) {
@@ -113,7 +108,7 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         this.renderTooltip(guiGraphics, mouseX, mouseY);
     }
 
-    /** ritual slots show just their ROLE (Target / Cursed Essence / Sacrificial Item / Modifier), not the held item's full tooltip. */
+    /** ritual slots show their role, not the generic item tooltip */
     @Override
     protected void renderTooltip(GuiGraphics guiGraphics, int mouseX, int mouseY) {
         if (this.hoveredSlot instanceof RitualSlot ritualSlot) {
@@ -134,10 +129,8 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         int x = this.leftPos;
         int y = this.topPos;
 
-        // static panel art from the editable png
         guiGraphics.blit(TEXTURE, x, y, imageWidth, imageHeight, 0.0F, 0.0F, imageWidth, imageHeight, 256, 256);
 
-        // ritual slots get their symboled sprite; the player inventory gets the plain one
         for (Slot slot : this.menu.slots) {
             ResourceLocation tex = slot instanceof RitualSlot ritual ? slotTexFor(ritual.kind()) : SLOT_PLAIN;
             guiGraphics.blit(tex, x + slot.x - 1, y + slot.y - 1, 18, 18, 0.0F, 0.0F, 18, 18, 18, 18);
@@ -159,7 +152,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         };
     }
 
-    /** red wash + border over a slot holding the wrong item. */
     private void markSlotBad(GuiGraphics g, int sx, int sy) {
         g.fill(sx, sy, sx + 16, sy + 16, SLOT_BAD_FILL);
         g.fill(sx - 1, sy - 1, sx + 17, sy, SLOT_BAD_EDGE);
@@ -185,14 +177,12 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
 
         int bx = x + BAR_X;
         int by = y + BAR_Y;
-        // Inset track.
         guiGraphics.fill(bx - 1, by - 1, bx + BAR_WIDTH + 1, by + BAR_HEIGHT + 1, SLOT_EDGE_DARK);
         guiGraphics.fill(bx, by, bx + BAR_WIDTH, by + BAR_HEIGHT, BAR_TRACK);
 
         if (snapshot.hasEffect && !snapshot.random) {
             int successWidth = Math.round(BAR_WIDTH * snapshot.successChance);
             guiGraphics.fill(bx, by, bx + successWidth, by + BAR_HEIGHT, BAR_SUCCESS);
-            // moving shimmer across the filled portion
             if (successWidth > 4) {
                 int shimmer = (int) ((clientTick * 2) % (successWidth + 20)) - 10;
                 int sxa = Math.max(0, shimmer);
@@ -201,7 +191,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
                     guiGraphics.fill(bx + sxa, by, bx + sxb, by + 2, BAR_SUCCESS_HI);
                 }
             }
-            // backfire as a thin red cap on the right end
             int backfireWidth = Math.round(BAR_WIDTH * snapshot.backfireChance);
             if (backfireWidth > 0) {
                 guiGraphics.fill(bx + BAR_WIDTH - backfireWidth, by, bx + BAR_WIDTH, by + BAR_HEIGHT, BAR_BACKFIRE);
@@ -217,7 +206,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
 
         int fill = !castable ? 0xFF565656 : (hovered ? 0xFF8A8A8A : 0xFF737373);
         guiGraphics.fill(bx, by, bx + CAST_BUTTON_WIDTH, by + CAST_BUTTON_HEIGHT, fill);
-        // bevel (flattened when disabled)
         int light = castable ? 0xFFB0B0B0 : 0xFF6A6A6A;
         int dark = castable ? 0xFF3A3A3A : 0xFF454545;
         guiGraphics.fill(bx, by, bx + CAST_BUTTON_WIDTH, by + 1, light);
@@ -233,11 +221,10 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (isWithinCastButton(this.leftPos, this.topPos, (int) mouseX, (int) mouseY)) {
             if (isCastable()) {
-                // c2s cast payload — server runs the ritual against the block entity here
                 net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                         new com.oliver.witchmod.network.WitchModNetwork.RitualCastPayload(this.menu.pos()));
             }
-            return true; // swallow the click so it doesn't fall through to slots behind the button
+            return true;  // swallow the click so it doesnt fall through to slots
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -248,7 +235,6 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         return mouseX >= left && mouseX < left + CAST_BUTTON_WIDTH && mouseY >= top && mouseY < top + CAST_BUTTON_HEIGHT;
     }
 
-    /** castable only when every ritual slot is correct and a sacrificial item is present. */
     private boolean isCastable() {
         boolean hasSacrificial = false;
         for (Slot slot : this.menu.slots) {
@@ -270,7 +256,7 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         if (sacrificialStack.is(Items.REDSTONE)) {
             return RitualSnapshot.RANDOM;
         }
-        // a coin uses a fixed base cost and fizzles (no backfire) on failure
+        // a coin's a fixed cost and fizzles (no backfire)
         com.oliver.witchmod.data.CoinGamble.Type coinType = com.oliver.witchmod.data.CoinGamble.typeOf(sacrificialStack.getItem());
         if (coinType != null) {
             ItemStack coinModStack = this.menu.slots.get(BewitchingTableBlockEntity.SLOT_MODIFIER).getItem();
@@ -300,7 +286,7 @@ public final class BewitchingTableScreen extends AbstractContainerScreen<Bewitch
         float backfireChance = ModifierCalculator.applyBackfireChance(
                 ModifierCalculator.baseBackfireChance(essenceSpent, adjustedCost), modifier);
         backfireChance = ModifierCalculator.applyTierBackfire(backfireChance, effect.value().baseCost());
-        // a secret you don't yet know enough to cast: the bar tells the truth (no success, all backfire).
+        // a secret you dont know enough to cast yet, the bar tells the truth (all backfire)
         if (this.minecraft != null && this.minecraft.player != null
                 && !com.oliver.witchmod.data.SpecialAttachments.unlockedFor(this.minecraft.player, effect.value())) {
             successChance = 0F;

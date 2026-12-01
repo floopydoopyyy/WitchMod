@@ -55,30 +55,20 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * cutaway Gag (statement curse) — Spyglass. Occasionally your camera CUTS AWAY to a random other player on
- * the server and you're forced to spectate, frozen, while a stupid event is inflicted on them; being hit
- * has a high chance to snap you back (the gag's effects still stick). A Family-Guy cutaway made real.
- *
- * <p><b>Why the watcher is teleported:</b> to spectate a distant player the client needs that player's
- * chunks loaded and the entity tracked, so on a cutaway the server relocates the watcher's (invisible,
- * gravity-less) body next to the victim, points the camera at them via the synced {@link
- * WitchModAttachments#CUTAWAY_TARGET} (the client half in {@code ClientCurseHandler}), and teleports them
- * back when it ends. The watcher is left hittable so "being hit ends it" works from the chaos they're now
- * standing in.
- *
- * <p>Reads as a CURSE (the watcher is immobilised, relocated and made vulnerable; random others get
- * griefed) — flip {@link EffectCategory} if that's ever reconsidered.
+ * cutaway gag. every so often your camera cuts away (family guy style) to another player and you watch some ridiculous
+ * gag happen to them. trains, bowling balls, ufos, weddings, the works. you're relocated to an overhead spot to
+ * spectate and put back after, and there's a lot of code making sure you always get put back
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseCutawayGag extends Effect {
-    /** the gag inflicted on the spectated victim. Most fire once; a few play out over the cutaway. */
+    /** most fire once, a few play out over the cutaway */
     private enum Gag {
         CREEPER, ANVIL, GOLEM, WOOLIAM, DRIVEBY, DREAM, JUMPED, SNAIL, HOLE, ABDUCTION, LAUNCH,
         TOKYO_DRIFTING, PIED_PIPER, FAKE_TNT, AQUARIUM, I_LIKE_TRAINS, BOWLING, THE_BOUNCER, ANNOYING_MUSIC,
         BOUNCY, MARRIAGE, SPEED, HELICOPTER, PARADE
     }
 
-    /** parade: the pool of entity types that march by (a varied, mostly-passive lineup). */
+    /** a varied, mostly passive lineup */
     private static final net.minecraft.world.entity.EntityType<?>[] PARADE_TYPES = {
         net.minecraft.world.entity.EntityType.COW, net.minecraft.world.entity.EntityType.PIG,
         net.minecraft.world.entity.EntityType.SHEEP, net.minecraft.world.entity.EntityType.CHICKEN,
@@ -90,13 +80,12 @@ public final class CurseCutawayGag extends Effect {
         net.minecraft.world.entity.EntityType.POLAR_BEAR, net.minecraft.world.entity.EntityType.SNIFFER
     };
 
-    /** watcher UUID -> earliest tick a cutaway may next START (the hard cooldown). */
+    /** the hard cooldown */
     private static final Map<UUID, Long> COOLDOWN_END = EffectState.saved("cutaway_gag/cooldown_end", Codec.LONG);
     private static final Map<UUID, Long> END_TICK = EffectState.session("cutaway_gag/end_tick");
     private static final Map<UUID, SavedPos> SAVED = EffectState.session("cutaway_gag/saved");
     private static final Map<UUID, ActiveGag> GAG = EffectState.session("cutaway_gag/gag");
-    /** last gag each watcher got — the picker biases away from it so the same gag never fires twice running. */
-    /** watcher UUID -> the last few gags (newest first), so a gag can't repeat within RECENT_GAG_MEMORY. */
+    /** so a gag cant repeat within the memory window */
     private static final Map<UUID, java.util.Deque<Gag>> RECENT_GAGS = EffectState.session("cutaway_gag/recent_gags");
     private static final int RECENT_GAG_MEMORY = 3;
 
@@ -116,7 +105,7 @@ public final class CurseCutawayGag extends Effect {
 
     @Override
     public boolean discoversOnTrigger() {
-        return true; // you discover the first time you're yanked into a cutaway
+        return true;  // discovered the first time you're yanked into one
     }
 
     @Override
@@ -130,14 +119,12 @@ public final class CurseCutawayGag extends Effect {
         long now = level.getGameTime();
         UUID id = watcher.getUUID();
 
-        // while a cutaway is in flight, the shared server-tick driver ({@link #driveActiveCutaway}) progresses
-        // it — so don't drive it here too (that would double-tick the gag), and let it run even for a
-        // debug-forced cutaway where the curse itself isn't applied.
+        // mid-cutaway, the server tick driver handles it
         if (watcher.getData(WitchModAttachments.CUTAWAY_TARGET) >= 0) {
             return;
         }
 
-        // not mid-cutaway: after the hard cooldown, roll a low-but-ramping per-second chance.
+        // after the hard cooldown, a low ramping chance per second
         Long cd = COOLDOWN_END.get(id);
         if (cd == null) {
             setCooldown(watcher, now);
@@ -148,16 +135,12 @@ public final class CurseCutawayGag extends Effect {
             double chance = Math.min(Config.CUTAWAY_MAX_CHANCE.get(),
                     Config.CUTAWAY_BASE_CHANCE.get() + Config.CUTAWAY_RAMP_PER_SECOND.get() * secs);
             if (watcher.getRandom().nextDouble() * 100.0 < chance) {
-                startCutaway(watcher, now, null, false); // if nobody to watch, it just rolls again next second
+                startCutaway(watcher, now, null, false);  // nobody to watch, roll again next second
             }
         }
     }
 
-    /**
-     * progresses an in-flight cutaway. Called EVERY server tick (from the server-tick listener below) for any player
-     * with {@code CUTAWAY_TARGET >= 0}, independent of whether the curse is applied — so a debug-forced cutaway
-     * fires its gag and ends, and a cutaway whose curse was removed mid-flight still cleans up.
-     */
+    /** every server tick, so it carries on even if the curse drops mid-gag */
     public static void driveActiveCutaway(ServerPlayer watcher, long now) {
         if (watcher.getData(WitchModAttachments.CUTAWAY_TARGET) < 0) {
             return;
@@ -168,22 +151,19 @@ public final class CurseCutawayGag extends Effect {
         SavedPos saved = SAVED.get(id);
         ActiveGag gag = GAG.get(id);
         if (saved == null || gag == null) {
-            // transient state lost (relog / world-reload). Teleport them HOME from the persisted return
-            // position rather than stranding them at the overhead vantage, then clear.
+            // transient state lost (relog), teleport them home from the saved return spot
             restoreFromReturnTag(watcher, level);
             clearSpectateState(watcher);
             setCooldown(watcher, now);
             return;
         }
-        // if the victim died or logged off, the camera has nothing to frame — end it (no strobing).
+        // victim died or left, end it (no strobing)
         LivingEntity victim = level.getEntity(gag.victim) instanceof LivingEntity le ? le : null;
         if (victim == null || !victim.isAlive()) {
             endCutaway(watcher, now);
             return;
         }
-        // fire the gag once the 2–6s delay has elapsed, then let the ongoing ones play out. A misbehaving
-        // gag must NEVER be able to abort the end-of-cutaway logic below — otherwise the watcher is stuck
-        // spectating forever and looping sounds never stop — so the whole gag step is exception-guarded.
+        // a misbehaving gag must never strand the watcher
         try {
             if (!gag.started && now >= gag.gagStart) {
                 startGag(level, watcher, victim, gag);
@@ -201,7 +181,7 @@ public final class CurseCutawayGag extends Effect {
             endCutaway(watcher, now);
             return;
         }
-        watcher.setDeltaMovement(Vec3.ZERO); // hold the overhead vantage steady
+        watcher.setDeltaMovement(Vec3.ZERO);  // hold the vantage steady
         Long end = END_TICK.get(id);
         if (end == null || now >= end) {
             endCutaway(watcher, now);
@@ -221,10 +201,7 @@ public final class CurseCutawayGag extends Effect {
         RECENT_GAGS.remove(id);
     }
 
-    /**
-     * death gate: dying mid-cutaway while the camera is hijacked strobes against the respawn screen, so snap
-     * out of it immediately — WITHOUT teleporting the (now dead) body back, since respawn handles position.
-     */
+    /** dying mid-cutaway strobes against the respawn screen, so end it cleanly */
     public static void onWatcherDeath(ServerPlayer watcher) {
         if (watcher.getData(WitchModAttachments.CUTAWAY_TARGET) < 0) {
             return;
@@ -251,7 +228,6 @@ public final class CurseCutawayGag extends Effect {
         for (Gag g : Gag.values()) {
             args.add(g.name().toLowerCase(java.util.Locale.ROOT));
         }
-        // marriage sub-paths (forcible via the same arg channel).
         args.add("object");
         args.add("explode");
         args.add("what");
@@ -265,7 +241,7 @@ public final class CurseCutawayGag extends Effect {
             endCutaway(target, target.level().getGameTime());
             return "Ended the active cutaway.";
         }
-        // arg tokens: "villager" (cut away to the nearest VILLAGER, for solo testing) and/or a gag name.
+        // "villager" cuts to the nearest villager for solo testing
         boolean targetVillager = false;
         Gag forced = null;
         if (arg != null && !arg.isBlank()) {
@@ -277,7 +253,6 @@ public final class CurseCutawayGag extends Effect {
                     targetVillager = true;
                     continue;
                 }
-                // marriage sub-paths: force which of the four weddings the marriage gag plays.
                 int mp = switch (tok) {
                     case "normal", "kiss" -> MARRIAGE_NORMAL;
                     case "object", "objection", "objected" -> MARRIAGE_OBJECT;
@@ -305,17 +280,16 @@ public final class CurseCutawayGag extends Effect {
         return targetVillager ? "No villager within 64 blocks to cut away to." : "No other player online to cut away to.";
     }
 
-    // ---- cutaway lifecycle --------------------------------------------------------------------------
+    // cutaway lifecycle
 
     private static void setCooldown(ServerPlayer watcher, long now) {
         COOLDOWN_END.put(watcher.getUUID(), now + Config.CUTAWAY_COOLDOWN_SECONDS.get() * 20L);
     }
 
-    /** uniform-random gag, but never the SAME as last time, and never Hole unless the ground suits it. */
+    /** random, never the same as last time, never hole unless the ground suits it */
     private static Gag pickGag(ServerLevel level, LivingEntity victim, java.util.Collection<Gag> recent, RandomSource rng) {
         boolean natural = naturalBelow(level, victim);
-        // bowling loves a crowd: the more entities clustered around the victim, the likelier it's picked — a
-        // group makes for a proper set of pins.
+        // bowling loves a crowd
         if (!recent.contains(Gag.BOWLING)) {
             int cluster = level.getEntitiesOfClass(LivingEntity.class, victim.getBoundingBox().inflate(6.0),
                     e -> e.isAlive() && e != victim).size();
@@ -331,19 +305,13 @@ public final class CurseCutawayGag extends Effect {
                 continue;
             }
             if (recent.contains(gag)) {
-                continue; // bias away from the last few gags so the same ones don't keep coming up
+                continue;  // bias away from the last few
             }
             return gag;
         }
         return gag == Gag.HOLE && !natural ? Gag.CREEPER : gag;
     }
 
-    /**
-     * picks a victim + gag and relocates the watcher to an overhead vantage to spectate — the GAG itself is
-     * deferred 2–6s (see {@link #onTick}), so you first watch the oblivious victim before it lands. False if
-     * nobody to watch. {@code targetVillager} cuts away to the nearest villager instead of a random player,
-     * so the curse can be tested solo (the "debug modes use villagers as stand-in players" pattern).
-     */
     private static boolean startCutaway(ServerPlayer watcher, long now, @Nullable Gag forced, boolean targetVillager) {
         ServerLevel level = watcher.serverLevel();
         RandomSource rng = watcher.getRandom();
@@ -374,20 +342,18 @@ public final class CurseCutawayGag extends Effect {
             recent.removeLast();
         }
 
-        // save where the watcher really is, then relocate them (invisible + gravity-less) to the vantage.
+        // save where the watcher really is, then move them (invisible, no gravity) to the vantage
         SavedPos saved = new SavedPos(watcher.getX(), watcher.getY(), watcher.getZ(),
                 watcher.getYRot(), watcher.getXRot(), watcher.isInvisible(), watcher.isNoGravity());
         SAVED.put(watcher.getUUID(), saved);
-        // persist the return position too, so a relog/world-reload mid-cutaway can teleport them home
-        // instead of stranding them at the overhead vantage (the SAVED map above is transient).
+        // saved too, so a relog mid-cutaway can still get them home
         watcher.setData(WitchModAttachments.CUTAWAY_RETURN, saved.toTag(level.dimension()));
 
         Vec3 vantage = computeVantage(level, victim, rng);
         Vec3 centre = victim.position().add(0.0, victim.getBbHeight() * 0.5, 0.0);
         float[] look = lookAngles(vantage.add(0.0, watcher.getEyeHeight(), 0.0), centre);
         watcher.setInvisible(true);
-        // hold non-flyers in the air with noGravity. A FLYING player is already held by flight, and toggling
-        // gravity on them was leaving their descent broken afterwards — so leave flyers' gravity alone.
+        // hold non-flyers up with nogravity, flying players are already held and toggling it breaks flight
         if (!watcher.getAbilities().flying) {
             watcher.setNoGravity(true);
         }
@@ -395,7 +361,7 @@ public final class CurseCutawayGag extends Effect {
         watcher.setDeltaMovement(Vec3.ZERO);
         watcher.hurtMarked = true;
         watcher.fallDistance = 0;
-        watcher.onUpdateAbilities(); // re-sync flight cleanly so it isn't left in a stuck state
+        watcher.onUpdateAbilities();  // resync flight so it's not left stuck
 
         int delMin = Config.CUTAWAY_GAG_DELAY_MIN_TICKS.get();
         int delMax = Math.max(delMin, Config.CUTAWAY_GAG_DELAY_MAX_TICKS.get());
@@ -411,21 +377,15 @@ public final class CurseCutawayGag extends Effect {
         return true;
     }
 
-    /**
-     * the Family-Guy "cutaway" camera-cut click. The title card itself ("Meanwhile…" + "with &lt;victim&gt;")
-     * is drawn CLIENT-side as a cinematic overlay ({@code ClientCurseHandler} + the writable
-     * {@code assets/witchmod/text/cutaway_titles.json}) so it sits over the letterbox bars and can't be hidden.
-     */
     private static void sendCutawayIntro(ServerPlayer watcher, LivingEntity victim) {
         watcher.playNotifySound(com.oliver.witchmod.data.WitchModSounds.PACING_CLICK.get(), SoundSource.MASTER, 0.9F, 1.0F);
     }
 
     private static void endCutaway(ServerPlayer watcher, long now) {
-        // un-stick the camera + kill any looped SFX FIRST, so even if a step below throws the watcher is
-        // never left permanently spectating with a helicopter/tractor-beam loop droning on.
+        // unstick the camera and kill loops first, so even if something below throws they're freed
         watcher.setData(WitchModAttachments.CUTAWAY_TARGET, -1);
-        watcher.setData(WitchModAttachments.CUTAWAY_LOOP, -1); // stop any looped SFX (helicopter / tractor beam)
-        watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1); // back to aiming at the victim next time
+        watcher.setData(WitchModAttachments.CUTAWAY_LOOP, -1);
+        watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1);
 
         ActiveGag gag = GAG.get(watcher.getUUID());
         if (gag != null) {
@@ -443,7 +403,7 @@ public final class CurseCutawayGag extends Effect {
         if (saved != null) {
             restoreTo(watcher, watcher.serverLevel(), saved, null);
         } else {
-            // transient SAVED gone (reload): fall back to the persisted return position if present.
+            // transient state's gone, use the saved return spot
             net.minecraft.nbt.CompoundTag ret = watcher.getData(WitchModAttachments.CUTAWAY_RETURN);
             if (ret != null && ret.contains("x")) {
                 restoreTo(watcher, watcher.serverLevel(), SavedPos.fromTag(ret), null);
@@ -457,7 +417,7 @@ public final class CurseCutawayGag extends Effect {
         setCooldown(watcher, now);
     }
 
-    /** clears the synced spectate target + server maps without teleporting (used on death, where respawn handles position). */
+    /** on death, respawn handles the teleport */
     private static void clearSpectateState(ServerPlayer watcher) {
         watcher.setData(WitchModAttachments.CUTAWAY_TARGET, -1);
         watcher.setData(WitchModAttachments.CUTAWAY_LOOP, -1);
@@ -468,7 +428,7 @@ public final class CurseCutawayGag extends Effect {
         END_TICK.remove(watcher.getUUID());
     }
 
-    /** removes the "slide/run away" gag entities (driveby, dream, the fake snail); real threats stay. */
+    /** the slide/run away entities go, real threats stay */
     private static void discardTemps(ServerPlayer watcher) {
         ActiveGag gag = GAG.get(watcher.getUUID());
         if (gag != null) {
@@ -481,7 +441,7 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** called from the damage hook: a hit mid-cutaway has a high chance to snap the watcher back early. */
+    /** a hit mid-cutaway might snap them back early */
     public static void onWatcherHit(ServerPlayer watcher) {
         if (watcher.getData(WitchModAttachments.CUTAWAY_TARGET) < 0) {
             return;
@@ -491,7 +451,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** per-gag cleanup when a cutaway ends: clear placed blocks and undo lingering victim/entity state. */
     private static void finishGag(ServerPlayer watcher, ActiveGag gag) {
         ServerLevel level = watcher.serverLevel();
         for (BlockPos p : gag.placed) {
@@ -504,7 +463,7 @@ public final class CurseCutawayGag extends Effect {
             case AQUARIUM -> {
                 for (int id : gag.flock) {
                     if (level.getEntity(id) != null) {
-                        level.getEntity(id).setNoGravity(false); // they drop out of the air and flop like normal
+                        level.getEntity(id).setNoGravity(false);  // they drop and flop like normal
                     }
                 }
             }
@@ -512,7 +471,7 @@ public final class CurseCutawayGag extends Effect {
                 for (int id : gag.flock) {
                     if (level.getEntity(id) instanceof LivingEntity golem) {
                         golem.removeEffect(MobEffects.MOVEMENT_SPEED);
-                        golem.removeEffect(MobEffects.DAMAGE_BOOST); // back to a plain (still aggro'd) golem
+                        golem.removeEffect(MobEffects.DAMAGE_BOOST);  // back to a plain (still angry) golem
                     }
                 }
             }
@@ -528,24 +487,23 @@ public final class CurseCutawayGag extends Effect {
                     victim.setInvulnerable(false);
                     victim.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
                     victim.removeEffect(MobEffects.JUMP);
-                    stopWedding(level, victim); // the wedding's over — cut the music
+                    stopWedding(level, victim);
                 }
             }
             case PARADE -> {
                 if (victim != null) {
-                    stopParade(level, victim); // the parade's over — cut the drum/march track
+                    stopParade(level, victim);
                 }
             }
-            default -> { /* nothing extra */ }
+            default -> { }
         }
     }
 
-    /** spawns the train (once) after the "I like trains" warning finishes, and plays the roll sound at it. */
     private static void spawnTrainCarts(ServerLevel level, LivingEntity victim, ActiveGag active) {
         RandomSource rng = level.random;
         EntityType<?>[] riders = {EntityType.VILLAGER, EntityType.COW};
         Vec3 dir = active.heliDir;
-        // anchor line the carts are pinned to (keeps them dead on the spawned rails).
+        // the line the carts are pinned to
         active.trainAlongX = dir.x != 0;
         active.trainY = victim.getY() + 0.3;
         active.trainPerp = active.trainAlongX ? victim.getZ() : victim.getX();
@@ -575,19 +533,17 @@ public final class CurseCutawayGag extends Effect {
         cart.discard();
     }
 
-    /** 50% chance to queue another bowl (up to 4 total), 1–3s after the current one resolves (hit or miss). */
     private static void rollNextBowl(ActiveGag active, long elapsed, RandomSource rng) {
         if (active.bowlCount < 4 && rng.nextInt(100) < 50) {
             active.nextBowlTick = (int) elapsed + 20 + rng.nextInt(41);
         }
     }
 
-    /** hurls a (noclip) black-concrete "bowling ball" at the victim; counts toward the max of 4 bowls. */
     private static void throwBowlingBall(ServerLevel level, LivingEntity victim, ActiveGag active) {
         Vec3 from = ringPos(victim, 10.0, level.random).getCenter();
         var ball = FallingBlockEntity.fall(level, BlockPos.containing(from), Blocks.BLACK_CONCRETE.defaultBlockState());
         ball.setNoGravity(true);
-        ball.noPhysics = true; // never stopped by terrain — it would never connect otherwise
+        ball.noPhysics = true;  // never stopped by terrain, it'd never connect otherwise
         ball.time = 1;
         ball.setDeltaMovement(victim.position().add(0, 0.5, 0).subtract(from).normalize().scale(1.4));
         active.temps.add(ball.getId());
@@ -596,24 +552,19 @@ public final class CurseCutawayGag extends Effect {
         level.playSound(null, BlockPos.containing(from), com.oliver.witchmod.data.WitchModSounds.CUTAWAY_BALL_THROW.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
     }
 
-    /** bowl over ONE pin (any entity the ball passes through) — a real scatter-launch in the ball's direction. */
     private static void bowlPin(ServerLevel level, net.minecraft.world.entity.Entity ball, LivingEntity pin, Vec3 dir) {
         pin.hurt(com.oliver.witchmod.data.WitchModDamageTypes.bowling(level), (float) (double) Config.CUTAWAY_BOWLING_DAMAGE.get());
-        // pins SCATTER — knocked forward along the ball's travel + up, like a struck bowling pin.
+        // pins scatter like real bowling pins
         Vec3 launch = dir.scale(1.3).add((level.random.nextDouble() - 0.5) * 0.4, 0.55, (level.random.nextDouble() - 0.5) * 0.4);
         pin.setDeltaMovement(pin.getDeltaMovement().add(launch));
         pin.hurtMarked = true;
-        pin.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 3)); // brief stun
+        pin.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 3));
         pin.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 1));
         level.playSound(null, pin.blockPosition(), com.oliver.witchmod.data.WitchModSounds.CUTAWAY_BOWLING_STRIKE.get(),
                 SoundSource.HOSTILE, 1.0F, 0.9F + level.random.nextFloat() * 0.3F);
     }
 
-    /**
-     * the Bouncer speaks with the EXACT Bodyguard blessing voice — same {@code bodyguard.json} line pool,
-     * same {@code <Bodyguard> …} plain format, same {@link Config#BODYGUARD_CHAT_RADIUS} — so it reads as the
-     * same character rather than a separate bespoke set.
-     */
+    /** the bouncer uses the bodyguard's exact voice lines */
     private static void bouncerLine(ServerLevel level, LivingEntity victim, RandomSource rng) {
         String key = rng.nextBoolean() ? "warning" : "aggression";
         if (!com.oliver.witchmod.data.BodyguardLines.has(key)) {
@@ -633,41 +584,27 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    private static void announce(ServerLevel level, LivingEntity victim, String msg) {
-        Component c = Component.literal(msg);
-        for (ServerPlayer p : level.players()) {
-            if (p.distanceToSqr(victim) < 48.0 * 48.0) {
-                p.sendSystemMessage(c);
-            }
-        }
-    }
-
     private static String victimName(LivingEntity victim) {
         return victim.getName().getString();
     }
 
-    // ==== Marriage (four comical paths + cinematic camera work) ========================================
-    // lines live in data/witchmod/text/marriage.json (via MarriageLines). The spectate camera aims at the
-    // victim by default, or at CUTAWAY_LOOK when a path wants to frame something else (objector / spouse);
-    // its POSITION is the watcher's body, teleported around each tick for dolly / cut / orbit shots.
+    // marriage (four comical paths and some cinematic camera work)
 
     static final int MARRIAGE_NORMAL = 0, MARRIAGE_OBJECT = 1, MARRIAGE_EXPLODE = 2, MARRIAGE_WHAT = 3;
-    /** A debug-forced path for the NEXT marriage (set from {@code debugForce}), or -1 to roll randomly. */
+    /** -1 = roll randomly */
     private static int forcedMarriagePath = -1;
 
     private static void startMarriage(ServerLevel level, ServerPlayer watcher, LivingEntity victim, ActiveGag active, RandomSource rng) {
         victim.setInvulnerable(true);
-        // ⚠ NO Jump effect — amp 128 is +12.9 jump power (a launch pad), not "no jump". Slowness clamps them;
-        // tickMarriage pins them in place every tick.
+        // no jump effect, amp 128 is a launch pad not "no jump". slowness does the job
         victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 32000, 250, false, false));
 
         Vec3 look = victim.getLookAngle();
         Vec3 aisle = new Vec3(look.x, 0.0, look.z);
         aisle = aisle.lengthSqr() < 1.0e-4 ? new Vec3(1, 0, 0) : aisle.normalize();
         active.marriageAisle = aisle;
-        Vec3 perp = new Vec3(aisle.z, 0.0, -aisle.x); // sideways across the aisle (for guest seating / the officiant)
+        Vec3 perp = new Vec3(aisle.z, 0.0, -aisle.x);
 
-        // red-carpet aisle under the couple.
         boolean alongX = Math.abs(aisle.x) >= Math.abs(aisle.z);
         BlockPos foot = victim.blockPosition();
         for (int d = -1; d <= 4; d++) {
@@ -679,7 +616,7 @@ public final class CurseCutawayGag extends Effect {
             }
         }
 
-        // the spouse: usually a villager, but comically sometimes a random creature.
+        // usually a villager, sometimes comically not
         Vec3 spouseAt = victim.position().add(aisle.scale(2.5));
         EntityType<?> spouseType = EntityType.VILLAGER;
         if (rng.nextInt(100) < 35) {
@@ -694,14 +631,13 @@ public final class CurseCutawayGag extends Effect {
             m.setInvulnerable(true);
             m.setNoAi(true);
             m.setPos(spouseAt.x, victim.getY(), spouseAt.z);
-            m.setYRot((float) (Mth.atan2(aisle.x, -aisle.z) * (180.0 / Math.PI))); // face back toward the bride/groom
+            m.setYRot((float) (Mth.atan2(aisle.x, -aisle.z) * (180.0 / Math.PI)));
             m.yHeadRot = m.getYRot();
             m.yBodyRot = m.getYRot();
             active.temps.add(m.getId());
             active.marriageSpouseId = m.getId();
         }
 
-        // the officiant: a villager standing to one side of the couple, facing across the aisle.
         Vec3 offAt = victim.position().add(aisle.scale(1.25)).add(perp.scale(1.8));
         var officiant = EntityType.VILLAGER.spawn(level, BlockPos.containing(offAt), MobSpawnType.EVENT);
         if (officiant != null) {
@@ -709,14 +645,13 @@ public final class CurseCutawayGag extends Effect {
             officiant.setInvulnerable(true);
             officiant.setNoAi(true);
             officiant.setPos(offAt.x, victim.getY(), offAt.z);
-            officiant.setYRot((float) (Mth.atan2(perp.x, -perp.z) * (180.0 / Math.PI))); // look across the aisle at the couple
+            officiant.setYRot((float) (Mth.atan2(perp.x, -perp.z) * (180.0 / Math.PI)));
             officiant.yHeadRot = officiant.getYRot();
             officiant.yBodyRot = officiant.getYRot();
             active.temps.add(officiant.getId());
             active.marriageOfficiantId = officiant.getId();
         }
 
-        // guests seated down both sides of the aisle.
         EntityType<?>[] guestTypes = {EntityType.VILLAGER, EntityType.VILLAGER, EntityType.VILLAGER,
                 EntityType.ALLAY, EntityType.CAT, EntityType.WANDERING_TRADER};
         for (int side = -1; side <= 1; side += 2) {
@@ -728,7 +663,7 @@ public final class CurseCutawayGag extends Effect {
                     gm.setInvulnerable(true);
                     gm.setNoAi(true);
                     gm.setPos(g.x, victim.getY(), g.z);
-                    gm.setYRot((float) (Mth.atan2(-side * perp.x, side * perp.z) * (180.0 / Math.PI))); // face inward
+                    gm.setYRot((float) (Mth.atan2(-side * perp.x, side * perp.z) * (180.0 / Math.PI)));
                     gm.yHeadRot = gm.getYRot();
                     gm.yBodyRot = gm.getYRot();
                     active.temps.add(gm.getId());
@@ -737,39 +672,33 @@ public final class CurseCutawayGag extends Effect {
             }
         }
 
-        // ceremony script (open / vows / pronounce) from the editable list.
+        // ceremony script from the editable list
         active.marriageScript.add(com.oliver.witchmod.data.MarriageLines.pick("open", rng, "We are gathered here today..."));
         active.marriageScript.add(com.oliver.witchmod.data.MarriageLines.pick("vows", rng, "Do you, {v}, take {s}?")
 .replace("{v}", victimName(victim)).replace("{s}", name));
         active.marriageScript.add(com.oliver.witchmod.data.MarriageLines.pick("pronounce", rng, "I now pronounce you married!")
 .replace("{v}", victimName(victim)).replace("{s}", name));
 
-        // which of the four weddings is this? (debug can force it.)
         active.marriagePath = forcedMarriagePath >= 0 ? forcedMarriagePath : rng.nextInt(4);
         forcedMarriagePath = -1;
 
-        // give the ceremony room to play out. Each path needs AT LEAST enough ticks for its last scripted beat
-        // (+ a tail), so we floor to that regardless of the configured base — otherwise a small/stale config
-        // value cuts a path off before its event ever fires (explode/what were ending abruptly at base 260).
-        // the config value can only EXTEND a path, never shorten it below what its choreography requires.
+        // each path needs enough ticks for its last beat
         int base = Config.CUTAWAY_MARRIAGE_TICKS.get();
         int total = switch (active.marriagePath) {
-            case MARRIAGE_OBJECT -> Math.max(base, 720);   // record-scratch 300 … wedding OFF 665 … drift
-            case MARRIAGE_EXPLODE -> Math.max(base, 480);  // creep 300 … BOOM 385 … drift
-            case MARRIAGE_WHAT -> Math.max(base, 440);     // "what" 300 … flung/strider 355 … "anyway" 405 … drift
-            default -> Math.max(base, 500);                // pronounce 300 … kiss 430 … orbit
+            case MARRIAGE_OBJECT -> Math.max(base, 720);
+            case MARRIAGE_EXPLODE -> Math.max(base, 480);
+            case MARRIAGE_WHAT -> Math.max(base, 440);
+            default -> Math.max(base, 500);
         };
         END_TICK.put(watcher.getUUID(), active.gagStart + total);
 
         marriageSay(level, watcher, victim, "§d❤ A wedding! §f" + victimName(victim) + " §d& §f" + name + " §d❤");
         level.playSound(null, victim.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.HOSTILE, 0.8F, 1.0F);
-        // the wedding MUSIC — played ONCE at the ceremony (it outlasts the scene), heard by everyone nearby
-        // (incl. the spectating watcher). Stopped abruptly when an absurd event fires or the wedding ends.
+        // played once, outlasts the scene
         level.playSound(null, victim.getX(), victim.getY(), victim.getZ(),
                 com.oliver.witchmod.data.WitchModSounds.CUTAWAY_WEDDING.get(), SoundSource.RECORDS, 1.0F, 1.0F);
     }
 
-    /** cuts the wedding music dead for everyone who could hear it (an absurd twist, or the ceremony ending). */
     private static void stopWedding(ServerLevel level, LivingEntity victim) {
         var id = com.oliver.witchmod.data.WitchModSounds.CUTAWAY_WEDDING.get().getLocation();
         var pkt = new net.minecraft.network.protocol.game.ClientboundStopSoundPacket(id, SoundSource.RECORDS);
@@ -780,7 +709,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** cuts BOTH parade tracks (drums + march) dead when the gag ends. */
     private static void stopParade(ServerLevel level, LivingEntity victim) {
         var drum = new net.minecraft.network.protocol.game.ClientboundStopSoundPacket(
                 com.oliver.witchmod.data.WitchModSounds.CUTAWAY_PARADE_DRUM.get().getLocation(), SoundSource.RECORDS);
@@ -794,7 +722,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** sends a marriage line to the spectating watcher AND anyone nearby the ceremony. */
     private static void marriageSay(ServerLevel level, ServerPlayer watcher, LivingEntity victim, String msg) {
         Component c = Component.literal(msg);
         watcher.sendSystemMessage(c);
@@ -812,15 +739,15 @@ public final class CurseCutawayGag extends Effect {
         return new Vec3(v.x * c - v.z * s, 0.0, v.x * s + v.z * c);
     }
 
-    /** point the camera (the watcher's body) at an orbit position around {@code focus}: dist/height out, angle° around the aisle. */
+    /** the camera is the watcher's body, orbiting the focus */
     private static void camShot(ActiveGag a, Vec3 focus, double dist, double height, double angleDeg, double lerp) {
-        Vec3 base = rotY(a.marriageAisle.scale(-1.0), angleDeg); // -aisle = in front of the bride/groom's face
+        Vec3 base = rotY(a.marriageAisle.scale(-1.0), angleDeg);  // -aisle = in front of their face
         base = base.lengthSqr() < 1.0e-6 ? new Vec3(1, 0, 0) : base.normalize();
         a.camTarget = focus.add(base.x * dist, height, base.z * dist);
         a.camLerp = lerp;
     }
 
-    /** eases the watcher's body toward {@code camTarget} each tick — a hard cut (lerp≥1) or a smooth push. */
+    /** a hard cut (lerp >= 1) or a smooth push */
     private static void applyCam(ServerLevel level, ServerPlayer watcher, ActiveGag a) {
         if (a.camTarget == null) {
             return;
@@ -833,12 +760,10 @@ public final class CurseCutawayGag extends Effect {
         watcher.fallDistance = 0;
     }
 
-    /** officiant line, tagged in grey. */
     private static void officiantSay(ServerLevel level, ServerPlayer watcher, LivingEntity victim, String line) {
         marriageSay(level, watcher, victim, "§7[Officiant] " + line);
     }
 
-    /** cherry-blossom confetti drifting down over the aisle, plus the odd rising heart. */
     private static void marriagePetals(ServerLevel level, LivingEntity victim, ActiveGag a, Vec3 couple) {
         Vec3 along = a.marriageAisle.scale((level.random.nextDouble() - 0.3) * 4.0);
         Vec3 side = new Vec3(a.marriageAisle.z, 0, -a.marriageAisle.x).scale((level.random.nextDouble() - 0.5) * 5.0);
@@ -850,7 +775,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** guests react: a little hop + a sound (cheer or gasp). */
     private static void guestsReact(ServerLevel level, ActiveGag a, boolean hop, net.minecraft.sounds.SoundEvent sound, float pitch) {
         for (int id : a.marriageGuests) {
             if (level.getEntity(id) instanceof LivingEntity g) {
@@ -866,7 +790,7 @@ public final class CurseCutawayGag extends Effect {
     }
 
     private static void tickMarriage(ServerLevel level, ServerPlayer watcher, LivingEntity victim, ActiveGag a, long elapsed) {
-        // pin the bride/groom at the altar (kill all motion, incl. Y).
+        // pin the couple at the altar
         victim.setDeltaMovement(Vec3.ZERO);
         victim.hurtMarked = true;
         victim.fallDistance = 0;
@@ -875,20 +799,20 @@ public final class CurseCutawayGag extends Effect {
                 ? victim.position().add(spouse.position()).scale(0.5).add(0.0, 1.0, 0.0)
                 : victim.position().add(0.0, 1.0, 0.0);
 
-        // --- shared intro (all four paths), deliberately slow and drawn-out ---
+        // shared intro, deliberately slow
         if (elapsed == 0) {
-            camShot(a, couple, 8.5, 4.6, 0, 1.0);      // wide, high, holds a long beat
+            camShot(a, couple, 8.5, 4.6, 0, 1.0);
         } else if (elapsed == 45) {
-            camShot(a, couple, 5.8, 2.8, 8, 0.022);    // begin a very slow push-in
+            camShot(a, couple, 5.8, 2.8, 8, 0.022);
             officiantSay(level, watcher, victim, a.marriageScript.isEmpty() ? "Dearly beloved..." : a.marriageScript.get(0));
         } else if (elapsed == 135) {
-            camShot(a, couple, 4.6, 1.5, 72, 0.028);   // ease to a side profile
+            camShot(a, couple, 4.6, 1.5, 72, 0.028);
         } else if (elapsed == 205) {
             if (a.marriageScript.size() > 1) {
                 officiantSay(level, watcher, victim, a.marriageScript.get(1));
             }
         } else if (elapsed == 265) {
-            camShot(a, couple, 3.4, 1.9, 152, 0.035);  // over-the-shoulder toward the moment
+            camShot(a, couple, 3.4, 1.9, 152, 0.035);
         }
 
         switch (a.marriagePath) {
@@ -898,26 +822,26 @@ public final class CurseCutawayGag extends Effect {
             default -> tickMarriageNormal(level, watcher, victim, spouse, couple, a, elapsed);
         }
 
-        // falling petals throughout (except once the explode path has soured the mood).
+        // petals throughout, unless the explode path ruined the mood
         if (elapsed % 2 == 0 && !(a.marriagePath == MARRIAGE_EXPLODE && elapsed >= 240)) {
             marriagePetals(level, victim, a, couple);
         }
         applyCam(level, watcher, a);
     }
 
-    /** path 0 — a lovely wedding: pronounce, romantic zoom, kiss + fanfare, guests cheer, slow orbit of the newlyweds. */
+    /** path 0: a lovely wedding. pronounce, kiss, fanfare, cheers */
     private static void tickMarriageNormal(ServerLevel level, ServerPlayer watcher, LivingEntity victim, @Nullable LivingEntity spouse, Vec3 couple, ActiveGag a, long elapsed) {
         if (elapsed == 300) {
-            camShot(a, couple, 2.6, 1.7, 15, 0.03);    // slow push toward a two-shot
+            camShot(a, couple, 2.6, 1.7, 15, 0.03);
             if (a.marriageScript.size() > 2) {
                 officiantSay(level, watcher, victim, a.marriageScript.get(2));
             }
             level.playSound(null, victim.blockPosition(), SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.HOSTILE, 1.0F, 1.2F);
         } else if (elapsed == 375) {
-            camShot(a, couple, 2.0, 1.7, 20, 0.04);    // creep closer for the kiss
+            camShot(a, couple, 2.0, 1.7, 20, 0.04);
             officiantSay(level, watcher, victim, "You may kiss...");
         } else if (elapsed == 430) {
-            camShot(a, couple, 1.7, 1.7, 24, 1.0);     // hard cut to an extreme close-up
+            camShot(a, couple, 1.7, 1.7, 24, 1.0);
             marriageSay(level, watcher, victim, com.oliver.witchmod.data.MarriageLines.pick("kiss", level.random,
                     "§d💍 They kissed! {v} & {s} are married! 💍")
 .replace("{v}", victimName(victim)).replace("{s}", spouseName(spouse)));
@@ -925,75 +849,73 @@ public final class CurseCutawayGag extends Effect {
             level.playSound(null, victim.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.HOSTILE, 1.0F, 1.4F);
             level.playSound(null, victim.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.HOSTILE, 1.0F, 1.5F);
             guestsReact(level, a, true, SoundEvents.VILLAGER_CELEBRATE, 1.1F);
-            if (spouse != null) { // a little lean-in peck
+            if (spouse != null) {
                 spouse.setDeltaMovement(victim.position().subtract(spouse.position()).normalize().scale(0.12));
                 spouse.hurtMarked = true;
             }
         } else if (elapsed >= 445 && elapsed % 3 == 0) {
-            camShot(a, couple, 2.8, 1.6, 24 + (elapsed - 445) * 0.7, 0.10); // slow celebratory orbit
+            camShot(a, couple, 2.8, 1.6, 24 + (elapsed - 445) * 0.7, 0.10);
             if (elapsed % 45 == 0) {
                 guestsReact(level, a, true, SoundEvents.VILLAGER_YES, 1.1F);
             }
         }
     }
 
-    /** path 1 — OBJECTION: a player-mimic bursts in — slow, drawn-out, readable drama — and the wedding is called off. */
+    /** path 1: objection. a player mimic bursts in and it's all off */
     private static void tickMarriageObject(ServerLevel level, ServerPlayer watcher, LivingEntity victim, @Nullable LivingEntity spouse, Vec3 couple, ActiveGag a, long elapsed) {
         RandomSource rng = level.random;
         if (elapsed == 300) {
-            // mid-sentence — the record-scratch beat. Officiant trails off; long ominous hold.
-            camShot(a, couple, 2.6, 0.6, 0, 1.0);      // low-hero on the couple
+            // mid sentence, the record scratch beat
+            camShot(a, couple, 2.6, 0.6, 0, 1.0);
             if (a.marriageScript.size() > 2) {
                 officiantSay(level, watcher, victim, a.marriageScript.get(2) + "§7...");
             }
             level.playSound(null, victim.blockPosition(), SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(), SoundSource.HOSTILE, 1.0F, 0.5F);
         } else if (elapsed == 350) {
-            // BURST IN — the doors fly open, from way down the aisle.
             LivingEntity objector = spawnObjector(level, victim, a, rng);
             String oName = objector != null ? objector.getName().getString() : "Someone";
-            stopWedding(level, victim); // an absurd twist — the music cuts dead
+            stopWedding(level, victim);  // an absurd twist, the music cuts dead
             marriageSay(level, watcher, victim, "§4§l" + oName + ": I OBJECT!!!");
             level.playSound(null, victim.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 1.2F, 0.8F);
             level.playSound(null, victim.blockPosition(), SoundEvents.GOAT_SCREAMING_AMBIENT, SoundSource.HOSTILE, 1.2F, 1.0F);
             guestsReact(level, a, false, SoundEvents.VILLAGER_NO, 0.8F);
             if (objector != null) {
-                watcher.setData(WitchModAttachments.CUTAWAY_LOOK, objector.getId()); // frame the objector
+                watcher.setData(WitchModAttachments.CUTAWAY_LOOK, objector.getId());
                 aimCameraAtObjector(a, objector, couple);
-                a.camLerp = 1.0; // hard cut
+                a.camLerp = 1.0;
             }
         } else if (elapsed > 350 && elapsed < 665) {
-            // while the camera is ON the objector, ease toward its face and let it stride slowly in.
             LivingEntity objector = a.marriageObjectorId >= 0 && level.getEntity(a.marriageObjectorId) instanceof LivingEntity o ? o : null;
             if (objector != null && watcher.getData(WitchModAttachments.CUTAWAY_LOOK) == objector.getId()) {
                 Vec3 toCouple = couple.subtract(objector.position());
                 toCouple = new Vec3(toCouple.x, 0, toCouple.z);
-                if (toCouple.lengthSqr() > 9.0) { // stride in until ~3 blocks away
-                    Vec3 step = toCouple.normalize().scale(0.03); // a slow, menacing approach
+                if (toCouple.lengthSqr() > 9.0) {
+                    Vec3 step = toCouple.normalize().scale(0.03);
                     objector.setPos(objector.getX() + step.x, objector.getY(), objector.getZ() + step.z);
                     objector.setYRot((float) (Mth.atan2(-toCouple.x, toCouple.z) * (180.0 / Math.PI)));
                     objector.yHeadRot = objector.getYRot();
                     objector.yBodyRot = objector.getYRot();
                 }
                 aimCameraAtObjector(a, objector, couple);
-                a.camLerp = 0.06; // very gentle push toward the face
+                a.camLerp = 0.06;
             }
-            // beats ~50+ ticks apart so every line + cut is readable.
-            if (elapsed == 405 || elapsed == 505 || elapsed == 620) { // objector lines (on its shots)
+            // ~50 ticks apart so every line and cut is readable
+            if (elapsed == 405 || elapsed == 505 || elapsed == 620) {
                 LivingEntity o = a.marriageObjectorId >= 0 && level.getEntity(a.marriageObjectorId) instanceof LivingEntity oo ? oo : null;
                 if (o != null) {
                     marriageSay(level, watcher, victim, "§c" + o.getName().getString() + ": "
                             + com.oliver.witchmod.data.MarriageLines.pick("objector", rng, "You were supposed to marry ME!"));
                     level.playSound(null, o.blockPosition(), SoundEvents.VILLAGER_NO, SoundSource.HOSTILE, 1.0F, 0.9F);
                 }
-            } else if (elapsed == 455 || elapsed == 565) { // cut to the couple's shocked reaction (held)
+            } else if (elapsed == 455 || elapsed == 565) {
                 watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1);
                 camShot(a, couple, 2.3, 1.5, 20, 1.0);
                 guestsReact(level, a, false, SoundEvents.VILLAGER_AMBIENT, 0.7F);
                 if (spouse != null) {
-                    spouse.setDeltaMovement(0, 0.3, 0); // a little shocked hop
+                    spouse.setDeltaMovement(0, 0.3, 0);
                     spouse.hurtMarked = true;
                 }
-            } else if (elapsed == 500 || elapsed == 590) { // cut back to the objector (just before its next line)
+            } else if (elapsed == 500 || elapsed == 590) {
                 LivingEntity o = a.marriageObjectorId >= 0 && level.getEntity(a.marriageObjectorId) instanceof LivingEntity oo ? oo : null;
                 if (o != null) {
                     watcher.setData(WitchModAttachments.CUTAWAY_LOOK, o.getId());
@@ -1002,7 +924,7 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
         } else if (elapsed == 665) {
-            // the wedding is OFF. Spouse bolts; camera pulls back to the wreckage.
+            // the wedding's off, spouse bolts
             watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1);
             camShot(a, couple, 5.2, 2.6, 30, 1.0);
             marriageSay(level, watcher, victim, com.oliver.witchmod.data.MarriageLines.pick("objected", rng,
@@ -1018,17 +940,17 @@ public final class CurseCutawayGag extends Effect {
                 level.sendParticles(ParticleTypes.HEART, objector.getX(), objector.getY() + 1.8, objector.getZ(), 12, 0.4, 0.4, 0.4, 0.0);
             }
         } else if (elapsed > 665 && elapsed % 3 == 0) {
-            camShot(a, couple, 5.2, 2.6, 30 + (elapsed - 665) * 0.6, 0.08); // slow drift over the aftermath
+            camShot(a, couple, 5.2, 2.6, 30 + (elapsed - 665) * 0.6, 0.08);
         }
     }
 
-    /** path 2 — EXPLODE: the spouse just... goes off. Slight world damage, and a deadpan death line. */
+    /** path 2: explode. the spouse just goes off. deadpan death line */
     private static void tickMarriageExplode(ServerLevel level, ServerPlayer watcher, LivingEntity victim, @Nullable LivingEntity spouse, Vec3 couple, ActiveGag a, long elapsed) {
         if (elapsed == 300 && spouse != null) {
-            stopWedding(level, victim); // the mood's about to turn — kill the music
-            watcher.setData(WitchModAttachments.CUTAWAY_LOOK, a.marriageSpouseId); // zoom on the doomed spouse
+            stopWedding(level, victim);
+            watcher.setData(WitchModAttachments.CUTAWAY_LOOK, a.marriageSpouseId);
             camShot(a, spouse.position().add(0, spouse.getBbHeight() * 0.5, 0), 2.4, 1.0, 10, 1.0);
-            a.camLerp = 0.04; // ominous slow creep in
+            a.camLerp = 0.04;
             level.playSound(null, spouse.blockPosition(), SoundEvents.TNT_PRIMED, SoundSource.HOSTILE, 1.0F, 0.8F);
         } else if (elapsed > 300 && elapsed < 385 && spouse != null) {
             camShot(a, spouse.position().add(0, spouse.getBbHeight() * 0.5, 0), 2.4, 1.0, 10, 0.05);
@@ -1039,7 +961,7 @@ public final class CurseCutawayGag extends Effect {
             }
         } else if (elapsed == 385) {
             String sName = spouseName(spouse);
-            watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1); // cut back to the victim for the aftermath
+            watcher.setData(WitchModAttachments.CUTAWAY_LOOK, -1);
             camShot(a, couple, 5.0, 2.4, 0, 1.0);
             if (spouse != null) {
                 double x = spouse.getX();
@@ -1053,26 +975,26 @@ public final class CurseCutawayGag extends Effect {
             marriageSay(level, watcher, victim, "§c" + sName + " exploded for some reason");
             guestsReact(level, a, true, SoundEvents.VILLAGER_NO, 0.7F);
         } else if (elapsed > 385 && elapsed % 3 == 0) {
-            camShot(a, couple, 5.0, 2.4, (elapsed - 385) * 0.5, 0.07); // slow drift over the smoking aftermath
+            camShot(a, couple, 5.0, 2.4, (elapsed - 385) * 0.5, 0.07);
         }
     }
 
-    /** path 3 — "what": the ceremony line becomes just "what", and the spouse is flung away or turns into a strider. */
+    /** path 3: "what". the ceremony line is just "what" and the spouse gets flung or becomes a strider */
     private static void tickMarriageWhat(ServerLevel level, ServerPlayer watcher, LivingEntity victim, @Nullable LivingEntity spouse, Vec3 couple, ActiveGag a, long elapsed) {
         if (elapsed == 300) {
-            camShot(a, couple, 3.0, 1.7, 6, 1.0);      // deadpan flat medium shot, dead still
-            stopWedding(level, victim); // deadpan — the music just stops
+            camShot(a, couple, 3.0, 1.7, 6, 1.0);
+            stopWedding(level, victim);
             marriageSay(level, watcher, victim, "§7[Officiant] what");
             level.playSound(null, victim.blockPosition(), SoundEvents.VILLAGER_AMBIENT, SoundSource.HOSTILE, 1.0F, 1.0F);
         } else if (elapsed == 355) {
             if (spouse != null && level.getEntity(a.marriageSpouseId) instanceof Mob sm) {
-                if (level.random.nextBoolean()) { // flung away
+                if (level.random.nextBoolean()) {
                     marriageSay(level, watcher, victim, "§7what");
                     sm.setNoAi(false);
                     sm.setDeltaMovement((level.random.nextDouble() - 0.5) * 2.4, 1.1, (level.random.nextDouble() - 0.5) * 2.4);
                     sm.hurtMarked = true;
                     level.playSound(null, sm.blockPosition(), SoundEvents.SHULKER_TELEPORT, SoundSource.HOSTILE, 1.0F, 1.2F);
-                } else { // becomes a strider
+                } else {
                     marriageSay(level, watcher, victim, "§7...what");
                     Vec3 at = sm.position();
                     String nm = sm.getName().getString();
@@ -1098,16 +1020,16 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** places the objector player-mimic (Dream entity, or a villager fallback) down the aisle in front of the couple. */
+    /** the dream entity, or a villager fallback */
     @Nullable
     private static LivingEntity spawnObjector(ServerLevel level, LivingEntity victim, ActiveGag a, RandomSource rng) {
-        Vec3 at = victim.position().add(a.marriageAisle.scale(7.0)); // burst in from down the aisle, a longer dramatic walk-in
+        Vec3 at = victim.position().add(a.marriageAisle.scale(7.0));
         BlockPos pos = BlockPos.containing(at);
         String name = mimicName(level, victim, rng);
         LivingEntity objector = null;
         com.oliver.witchmod.entities.DreamEntity d = WitchModEntities.DREAM.get().spawn(level, pos, MobSpawnType.EVENT);
         if (d != null) {
-            d.setNoAi(true); // we drive it by hand — no chasing/attacking
+            d.setNoAi(true);  // driven by hand, no chasing
             objector = d;
         } else {
             var v = EntityType.VILLAGER.spawn(level, pos, MobSpawnType.EVENT);
@@ -1131,7 +1053,7 @@ public final class CurseCutawayGag extends Effect {
         return objector;
     }
 
-    /** frames the objector's FACE: camera sits between the objector and the couple, looking back at it (aim = objector). */
+    /** frames the objector's face */
     private static void aimCameraAtObjector(ActiveGag a, LivingEntity objector, Vec3 couple) {
         Vec3 eye = objector.position().add(0, objector.getBbHeight() * 0.85, 0);
         Vec3 toCouple = couple.subtract(objector.position());
@@ -1140,7 +1062,6 @@ public final class CurseCutawayGag extends Effect {
         a.camTarget = eye.add(toCouple.scale(1.8)).add(0, 0.15, 0);
     }
 
-    /** A name to mimic: a real other online player if there is one, else a made-up username. */
     private static String mimicName(ServerLevel level, LivingEntity victim, RandomSource rng) {
         List<ServerPlayer> others = new ArrayList<>();
         for (ServerPlayer p : level.players()) {
@@ -1158,7 +1079,7 @@ public final class CurseCutawayGag extends Effect {
         return spouse != null ? spouse.getName().getString() : "them";
     }
 
-    /** an overhead spot with a clear line of sight to the victim; falls back to straight above. */
+    /** overhead with line of sight, falls back to straight above */
     private static Vec3 computeVantage(ServerLevel level, LivingEntity victim, RandomSource rng) {
         double dist = Config.CUTAWAY_SPECTATE_DISTANCE.get();
         double height = Config.CUTAWAY_CAMERA_HEIGHT.get();
@@ -1171,7 +1092,7 @@ public final class CurseCutawayGag extends Effect {
                 return cand;
             }
         }
-        return new Vec3(victim.getX(), victim.getY() + height + dist * 0.5, victim.getZ()); // top-down fallback
+        return new Vec3(victim.getX(), victim.getY() + height + dist * 0.5, victim.getZ());
     }
 
     private static boolean isClear(ServerLevel level, Vec3 pos) {
@@ -1185,7 +1106,6 @@ public final class CurseCutawayGag extends Effect {
         return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
-    /** minecraft yaw/pitch (degrees) to look from {@code from} at {@code to}. */
     private static float[] lookAngles(Vec3 from, Vec3 to) {
         double dx = to.x - from.x;
         double dy = to.y - from.y;
@@ -1196,7 +1116,7 @@ public final class CurseCutawayGag extends Effect {
         return new float[] {yaw, pitch};
     }
 
-    // ---- the gags -----------------------------------------------------------------------------------
+    // the gags
 
     private static void startGag(ServerLevel level, ServerPlayer watcher, LivingEntity victim, ActiveGag active) {
         RandomSource rng = level.random;
@@ -1207,12 +1127,12 @@ public final class CurseCutawayGag extends Effect {
                 if (c != null) {
                     c.moveTo(behind.x, victim.getY(), behind.z, victim.getYRot() + 180.0F, 0.0F);
                     c.setTarget(victim);
-                    c.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 1)); // a bit quicker on the approach
+                    c.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 1));
                 }
             }
             case ANVIL -> {
                 FallingBlockEntity anvil = FallingBlockEntity.fall(level, victim.blockPosition().above(8), Blocks.ANVIL.defaultBlockState());
-                anvil.setHurtsEntities(2.0F, 40); // vanilla anvil values — FallingBlockEntity.fall doesn't set these
+                anvil.setHurtsEntities(2.0F, 40);  // vanilla anvil values, fallingblockentity.fall doesnt set them
             }
             case GOLEM -> {
                 IronGolem g = EntityType.IRON_GOLEM.spawn(level, ringPos(victim, 4.0, rng), MobSpawnType.EVENT);
@@ -1221,9 +1141,8 @@ public final class CurseCutawayGag extends Effect {
                     g.setTarget(victim);
                     g.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 2400, 1));
                     g.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 2400, 0));
-                    active.flock.add(g.getId()); // tracked so its buffs are stripped when the cutaway ends
-                    // NOTE: iron golems can't break blocks in vanilla — "burst through walls" is a stand-in
-                    // (aggro + speed). True wall-smashing would need a custom BreakBlockGoal.
+                    active.flock.add(g.getId());  // tracked so its buffs get stripped at the end
+                    // iron golems cant break blocks in vanilla, "burst through walls" is a stand-in
                 }
             }
             case WOOLIAM -> active.flock.add(spawnWoolliam(level, victim.position(), victim).getId());
@@ -1235,19 +1154,17 @@ public final class CurseCutawayGag extends Effect {
                         s.moveTo(side.x + i * 0.8, victim.getY(), side.z, victim.getYRot(), 0.0F);
                         s.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 3));
                         s.setTarget(victim);
-                        active.temps.add(s.getId()); // slides away (despawns) when the cutaway ends
-                        active.flock.add(s.getId()); // and force-fires fast (see tickGag) — 3x normal fire rate
+                        active.temps.add(s.getId());
+                        active.flock.add(s.getId());
                     }
                 }
             }
             case DREAM -> {
-                // A player-MIMIC (real PlayerModel + the dream skin) that jogs up and punches with the custom
-                // witchmod:dream damage — reads as just some random player showing up to hit you.
                 com.oliver.witchmod.entities.DreamEntity d =
                         WitchModEntities.DREAM.get().spawn(level, ringPos(victim, 8.0, rng), MobSpawnType.EVENT);
                 if (d != null) {
                     d.setVictim(victim);
-                    active.temps.add(d.getId()); // runs off (despawns) when the cutaway ends
+                    active.temps.add(d.getId());
                 }
             }
             case JUMPED -> {
@@ -1262,38 +1179,34 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case SNAIL -> {
-                // the snail has no gravity, so it must be placed on real ground close by, not floating in a ring.
-                // NO one-shot music here — SnailSoundManager already loops the theme for any nearby SnailEntity
-                // and stops it the moment the snail is removed, so playing it again just left it droning on.
+                // the snail has no gravity, so it has to be put on real ground
                 SnailEntity snail = WitchModEntities.SNAIL.get().spawn(level, groundSpotNear(level, victim, 6.0, rng), MobSpawnType.EVENT);
                 if (snail != null) {
-                    active.temps.add(snail.getId()); // the fake snail leaves (and the music stops) with the cutaway
+                    active.temps.add(snail.getId());
                 }
             }
             case HOLE -> level.playSound(null, victim.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.6F, 0.6F);
             case ABDUCTION -> {
                 int lift = Config.CUTAWAY_ABDUCTION_LIFT_TICKS.get();
-                active.anchorY = victim.getY(); // the UFO towers over the ground, not the rising victim
+                active.anchorY = victim.getY();  // the ufo towers over the ground, not the rising victim
                 victim.addEffect(new MobEffectInstance(MobEffects.LEVITATION, lift, Config.CUTAWAY_ABDUCTION_LEVITATION.get()));
                 victim.addEffect(new MobEffectInstance(MobEffects.GLOWING, lift + 40, 0));
-                // the UFO arrives (one-shot), then the tractor beam hums for the whole lift (client loop, id 1).
                 level.playSound(null, victim.blockPosition(), com.oliver.witchmod.data.WitchModSounds.CUTAWAY_UFO_ENTER.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
                 watcher.setData(WitchModAttachments.CUTAWAY_LOOP, 1);
             }
             case LAUNCH -> {
                 BlockPos below = victim.blockPosition().below();
-                level.destroyBlock(below, true); // drops whatever was there
+                level.destroyBlock(below, true);
                 level.setBlockAndUpdate(below, Blocks.SLIME_BLOCK.defaultBlockState());
                 level.setBlockAndUpdate(below.below(), Blocks.PISTON.defaultBlockState());
-                active.placed.add(below);          // the slime block — broken a beat after the launch
-                active.placed.add(below.below());   // the piston
+                active.placed.add(below);
+                active.placed.add(below.below());
                 double power = Config.CUTAWAY_LAUNCH_POWER.get();
                 victim.setDeltaMovement(victim.getDeltaMovement().x, power, victim.getDeltaMovement().z);
                 victim.hurtMarked = true;
                 victim.fallDistance = 0;
                 level.playSound(null, below, SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 1.0F, 0.7F);
-                // NOTE: the full piston+pressure-plate contraption is simplified to a slime block + a genuine
-                // upward launch — the visual pieces are placed for flavour, the catapult is the velocity.
+                // the full piston contraption is simplified to a slime block and a real launch
             }
             case TOKYO_DRIFTING -> {
                 net.minecraft.world.entity.vehicle.Boat boat =
@@ -1302,14 +1215,12 @@ public final class CurseCutawayGag extends Effect {
                 boat.setYRot(victim.getYRot());
                 level.addFreshEntity(boat);
                 victim.startRiding(boat, true);
-                active.temps.add(boat.getId()); // riding ends + boat despawns when the cutaway does
+                active.temps.add(boat.getId());
                 if (rng.nextInt(100) < 25) {
-                    active.speedMult = 2.5; // 25% chance the whole drift is 2.5x faster
+                    active.speedMult = 2.5;  // 25% chance the whole drift is 2.5x faster
                 }
-                // (the drift screech plays repeatedly, varied, from the boat — see tickGag)
             }
             case PIED_PIPER -> {
-                // recruit nearby passive animals, then spawn to fill the minimum quota.
                 for (net.minecraft.world.entity.animal.Animal a : level.getEntitiesOfClass(
                         net.minecraft.world.entity.animal.Animal.class, victim.getBoundingBox().inflate(24.0), net.minecraft.world.entity.animal.Animal::isAlive)) {
                     active.flock.add(a.getId());
@@ -1329,12 +1240,11 @@ public final class CurseCutawayGag extends Effect {
                     net.minecraft.world.entity.item.PrimedTnt tnt = new net.minecraft.world.entity.item.PrimedTnt(level,
                             victim.getX() + (rng.nextDouble() - 0.5) * 3.0, victim.getY() + 8 + rng.nextInt(4),
                             victim.getZ() + (rng.nextDouble() - 0.5) * 3.0, null);
-                    tnt.setFuse(real ? 60 + rng.nextInt(30) : 1000); // fakes never reach 0 — we fizzle them out
+                    tnt.setFuse(real ? 60 + rng.nextInt(30) : 1000);  // fakes never reach 0, they fizzle
                     level.addFreshEntity(tnt);
                     if (!real) {
-                        active.flock.add(tnt.getId()); // fizzled mid-gag in tickGag
-                        active.temps.add(tnt.getId()); // AND guaranteed cleanup on ANY end (so an early exit
-                                                       // can't leave a live fuse ticking down to a real blast)
+                        active.flock.add(tnt.getId());
+                        active.temps.add(tnt.getId());  // guaranteed cleanup on any end so an early exit cant leave a live fuse
                     }
                 }
             }
@@ -1345,14 +1255,13 @@ public final class CurseCutawayGag extends Effect {
                     var e = pool[rng.nextInt(pool.length)].spawn(level, BlockPos.containing(p), MobSpawnType.EVENT);
                     if (e != null) {
                         e.moveTo(p.x, p.y, p.z, rng.nextFloat() * 360.0F, 0.0F);
-                        e.setNoGravity(true); // air is water now, until the gag ends (finishGag drops them)
+                        e.setNoGravity(true);  // air is water now, till the gag ends
                         active.flock.add(e.getId());
                     }
                 }
             }
             case I_LIKE_TRAINS -> {
-                // lay the (purely cosmetic) rails and record the direction, then play "I like trains" IN FULL —
-                // tickGag spawns the actual train only once the warning has finished (cutawayTrainWarningTicks).
+                // cosmetic rails, then "i like trains" plays in full before the train
                 boolean alongX = rng.nextBoolean();
                 BlockPos foot = victim.blockPosition().below();
                 for (int d = -14; d <= 14; d++) {
@@ -1366,7 +1275,7 @@ public final class CurseCutawayGag extends Effect {
                 if (rng.nextBoolean()) {
                     dir = dir.reverse();
                 }
-                active.heliDir = dir; // the train's travel direction, used when it rolls
+                active.heliDir = dir;
                 level.playSound(null, victim.blockPosition(), com.oliver.witchmod.data.WitchModSounds.CUTAWAY_TRAIN_WARNING.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
             }
             case BOWLING -> throwBowlingBall(level, victim, active);
@@ -1376,8 +1285,8 @@ public final class CurseCutawayGag extends Effect {
                 boat.setVariant(net.minecraft.world.entity.vehicle.Boat.Type.SPRUCE);
                 level.addFreshEntity(boat);
                 victim.startRiding(boat, true);
-                active.flock.add(boat.getId()); // in flock (NOT temps) so the boat is KEPT after the gag ends
-                watcher.setData(WitchModAttachments.CUTAWAY_LOOP, 0); // helicopter loop for the whole state
+                active.flock.add(boat.getId());  // in flock not temps so the boat's kept after
+                watcher.setData(WitchModAttachments.CUTAWAY_LOOP, 0);
             }
             case THE_BOUNCER -> {
                 var bouncer = WitchModEntities.BODYGUARD.get().spawn(level, groundSpotNear(level, victim, 3.0, rng), MobSpawnType.EVENT);
@@ -1387,19 +1296,17 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case ANNOYING_MUSIC -> {
-                // positional loop at the victim (id 2), stopped when the cutaway ends (endCutaway clears CUTAWAY_LOOP).
                 watcher.setData(WitchModAttachments.CUTAWAY_LOOP, 2);
-                // loops the loading screen's goofy track (a dedicated track was dropped).
             }
             case BOUNCY -> {
                 if (victim instanceof ServerPlayer p) {
                     active.priorBouncy = p.getData(WitchModAttachments.BOUNCY_ACTIVE);
-                    p.setData(WitchModAttachments.BOUNCY_ACTIVE, 1); // borrow the Bouncy blessing's client bounce
+                    p.setData(WitchModAttachments.BOUNCY_ACTIVE, 1);  // borrow bouncy's client bounce
                 }
             }
             case SPEED -> {
                 int ticks = (int) Math.max(1, (END_TICK.getOrDefault(watcher.getUUID(), level.getGameTime()) - level.getGameTime()));
-                victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 49)); // amp 49 = Speed 50
+                victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 49));  // amp 49 = speed 50
                 level.playSound(null, victim.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 1.0F, 1.5F);
             }
             case MARRIAGE -> startMarriage(level, watcher, victim, active, rng);
@@ -1407,16 +1314,9 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /**
-     * parade: a big lineup of varied entities spawns in a column to one side and MARCHES across the victim's
-     * front in a straight line. All AI is off — they do nothing but march (driven in {@link #tickGag}) — and
-     * they despawn (temps) when the cutaway ends.
-     */
+    /** parade: a big column marches across the victim */
     private static void startParade(ServerLevel level, ServerPlayer watcher, LivingEntity victim, ActiveGag active, RandomSource rng) {
-        // frame it to the SPECTATOR camera, not the victim's own facing: the camera looks from its vantage at
-        // the victim, so the parade must sweep across THAT line of sight. "forward" = the horizontal direction
-        // from the camera to the victim; the column marches perpendicular to it and passes just in front of the
-        // victim toward the camera, so it crosses the middle of frame, close and unmissable.
+        // framed to the spectator camera, not the victim's facing
         Vec3 camToVictim = victim.position().subtract(watcher.position());
         Vec3 forward = new Vec3(camToVictim.x, 0, camToVictim.z);
         if (forward.lengthSqr() < 1.0e-4) {
@@ -1427,18 +1327,17 @@ public final class CurseCutawayGag extends Effect {
             }
         }
         forward = forward.normalize();
-        Vec3 marchDir = new Vec3(-forward.z, 0, forward.x); // 90° to the camera line — they sweep across frame
+        Vec3 marchDir = new Vec3(-forward.z, 0, forward.x);  // 90 degrees to the camera line so they sweep across frame
         active.paradeDir = marchDir;
 
-        // sit the column BETWEEN the camera and the victim (a little toward the camera), so it fills the frame
-        // and reads big instead of shrinking off behind the victim.
+        // between the camera and the victim so it fills the shot
         Vec3 crossCentre = victim.position().subtract(forward.scale(2.5));
         int count = Config.CUTAWAY_PARADE_COUNT.get();
         int perRow = 2;
-        double along = 1.7;   // spacing between rows (down the march line)
-        double across = 1.3;  // spacing between the two abreast (toward/away from the victim)
+        double along = 1.7;
+        double across = 1.3;
         int rows = (count + perRow - 1) / perRow;
-        double startBack = rows * along; // start this far up-march so the column crosses through
+        double startBack = rows * along;
 
         for (int i = 0; i < count; i++) {
             int row = i / perRow;
@@ -1450,9 +1349,7 @@ public final class CurseCutawayGag extends Effect {
             Vec3 spot = crossCentre
 .add(marchDir.scale(-startBack + row * along))
 .add(forward.scale((col - (perRow - 1) / 2.0) * across));
-            // spawn at the VICTIM's height (NOT the surface heightmap — that put the column on the surface far
-            // above an underground victim, up near the spectator camera, which is what let it hit the spectator).
-            // per-tick gravity in tickGag settles them onto whatever floor is actually there.
+            // at the victim's height, the heightmap put them on the surface when the victim was underground
             m.moveTo(spot.x, victim.getY(), spot.z, marchYaw(marchDir), 0F);
             m.setNoAi(true);
             m.setYBodyRot(marchYaw(marchDir));
@@ -1461,11 +1358,10 @@ public final class CurseCutawayGag extends Effect {
                 m.setPersistenceRequired();
             }
             level.addFreshEntity(m);
-            active.temps.add(m.getId()); // despawns when the cutaway ends
-            active.flock.add(m.getId()); // driven each tick in tickGag
+            active.temps.add(m.getId());
+            active.flock.add(m.getId());
         }
-        // both tracks together (drums + march music) at the parade, at 55% volume (45% quieter), heard by
-        // everyone nearby — cut when the gag ends. Positioned at the marching column so it comes FROM the parade.
+        // both tracks together at 55%
         float vol = 0.55F;
         level.playSound(null, crossCentre.x, crossCentre.y, crossCentre.z,
                 com.oliver.witchmod.data.WitchModSounds.CUTAWAY_PARADE_DRUM.get(), SoundSource.RECORDS, vol, 1.0F);
@@ -1477,13 +1373,11 @@ public final class CurseCutawayGag extends Effect {
         return (float) (net.minecraft.util.Mth.atan2(-dir.x, dir.z) * (180.0 / Math.PI));
     }
 
-    /** ongoing choreography for the few gags that play out over the cutaway. */
     private static void tickGag(ServerLevel level, ServerPlayer watcher, ActiveGag active, long now) {
         LivingEntity victim = level.getEntity(active.victim) instanceof LivingEntity le ? le : null;
         long elapsed = now - active.gagStart;
         switch (active.gag) {
             case WOOLIAM -> {
-                // double the flock rate — two sheep per interval.
                 if (victim != null && elapsed % 15 == 0) {
                     for (int n = 0; n < 2 && active.flock.size() < Config.CUTAWAY_WOOLIAM_CAP.get(); n++) {
                         Vec3 near = victim.position().add((level.random.nextDouble() - 0.5) * 3.0, 0, (level.random.nextDouble() - 0.5) * 3.0);
@@ -1494,7 +1388,7 @@ public final class CurseCutawayGag extends Effect {
             case HOLE -> {
                 if (victim != null && !active.digDone) {
                     if (active.holeWarnTicks < 0) {
-                        active.holeWarnTicks = 30 + level.random.nextInt(11); // 1.5–2s warning
+                        active.holeWarnTicks = 30 + level.random.nextInt(11);
                     }
                     if (elapsed < active.holeWarnTicks && elapsed % 6 == 0) {
                         level.playSound(null, victim.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.6F, 0.5F);
@@ -1506,42 +1400,37 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case ABDUCTION -> {
-                // only while the beam is actively yanking them up — once they're dropped, everything stops
-                // (no particles left hanging in the sky).
+                // only while the beam's yanking them up
                 if (victim != null && elapsed < Config.CUTAWAY_ABDUCTION_LIFT_TICKS.get()) {
                     double cx = victim.getX();
                     double cz = victim.getZ();
-                    double discY = active.anchorY + Config.CUTAWAY_ABDUCTION_HEIGHT.get(); // fixed high UFO
-                    // A fast-spinning saucer rim high above...
+                    double discY = active.anchorY + Config.CUTAWAY_ABDUCTION_HEIGHT.get();
                     int pts = 40;
                     double spin = elapsed * 0.6;
                     for (int i = 0; i < pts; i++) {
                         double a = spin + i * (Math.PI * 2.0 / pts);
                         level.sendParticles(ParticleTypes.END_ROD, cx + Math.cos(a) * 3.0, discY, cz + Math.sin(a) * 3.0, 1, 0.0, 0.0, 0.0, 0.0);
                     }
-                    //...a glowing dome on top...
                     level.sendParticles(ParticleTypes.GLOW, cx, discY + 0.8, cz, 6, 1.0, 0.4, 1.0, 0.0);
                     level.sendParticles(ParticleTypes.END_ROD, cx, discY + 1.4, cz, 3, 0.3, 0.2, 0.3, 0.0);
-                    //...and a tall green tractor beam from the victim right up to the saucer.
                     for (double y = victim.getY() + 0.2; y < discY; y += 0.6) {
                         double frac = (y - active.anchorY) / (discY - active.anchorY);
-                        double r = 0.3 + (1.0 - frac) * 1.6; // widest at the ground, narrowing to the UFO
+                        double r = 0.3 + (1.0 - frac) * 1.6;
                         level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                                 cx + (level.random.nextDouble() - 0.5) * r * 2.0, y,
                                 cz + (level.random.nextDouble() - 0.5) * r * 2.0, 1, 0.0, 0.08, 0.0, 0.0);
                     }
                 } else if (watcher.getData(WitchModAttachments.CUTAWAY_LOOP) == 1) {
-                    watcher.setData(WitchModAttachments.CUTAWAY_LOOP, -1); // lift's over — cut the tractor-beam hum
+                    watcher.setData(WitchModAttachments.CUTAWAY_LOOP, -1);
                 }
             }
             case SNAIL -> {
-                // the immortal snail creeps toward the victim (it's AI-less, so it's slid by hand each tick).
+                // the snail's ai-less, slid by hand each tick
                 if (victim != null && !active.temps.isEmpty()
                         && level.getEntity(active.temps.get(0)) instanceof SnailEntity snail) {
                     moveSnailToward(level, snail, victim, Config.CUTAWAY_SNAIL_SPEED.get());
                     if (snail.distanceToSqr(victim) < 1.3 * 1.3) {
-                        // it caught you — a blast that LOOKS real but only hits the victim (no terrain damage, no
-                        // collateral on the watcher/bystanders), for a fixed amount, then the gag ends.
+                        // looks real, only hits the victim, no terrain damage
                         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, victim.getX(), victim.getY() + 0.4, victim.getZ(), 1, 0, 0, 0, 0);
                         level.sendParticles(ParticleTypes.EXPLOSION, victim.getX(), victim.getY() + 0.5, victim.getZ(), 6, 0.4, 0.4, 0.4, 0.0);
                         level.playSound(null, victim.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 3.0F, 1.0F);
@@ -1554,15 +1443,14 @@ public final class CurseCutawayGag extends Effect {
                 if (victim != null && !active.temps.isEmpty()
                         && level.getEntity(active.temps.get(0)) instanceof net.minecraft.world.entity.vehicle.Boat boat) {
                     if (victim.getVehicle() != boat) {
-                        victim.startRiding(boat, true); // no escape — forced back into the boat each tick
+                        victim.startRiding(boat, true);  // no escape
                     }
                     double speed = Config.CUTAWAY_TOKYO_SPEED.get() * active.speedMult;
-                    double heading = elapsed * 0.16; // slowly curving heading = the "drift"
+                    double heading = elapsed * 0.16;  // slowly curving heading = the drift
                     Vec3 v = new Vec3(Math.cos(heading) * speed, boat.getDeltaMovement().y, Math.sin(heading) * speed);
                     boat.setDeltaMovement(v);
                     boat.setYRot((float) (Mth.atan2(-v.x, v.z) * (180.0 / Math.PI)));
                     boat.hurtMarked = true;
-                    // each drift: the screech at a widely-varied pitch, slightly quieter, at the boat.
                     if (elapsed % 22 == 0) {
                         level.playSound(null, boat.blockPosition(), com.oliver.witchmod.data.WitchModSounds.CUTAWAY_DRIFTING.get(),
                                 SoundSource.HOSTILE, 0.75F, 0.6F + level.random.nextFloat() * 0.9F);
@@ -1571,7 +1459,7 @@ public final class CurseCutawayGag extends Effect {
             }
             case LAUNCH -> {
                 if (!active.secondaryDone && elapsed >= 12) {
-                    active.secondaryDone = true; // the launch pad breaks apart a beat after firing you off it
+                    active.secondaryDone = true;
                     for (BlockPos p : active.placed) {
                         if (!level.getBlockState(p).isAir()) {
                             level.destroyBlock(p, true);
@@ -1591,7 +1479,7 @@ public final class CurseCutawayGag extends Effect {
             }
             case FAKE_TNT -> {
                 if (!active.secondaryDone && elapsed >= 70) {
-                    active.secondaryDone = true; // the fakes reach their moment... and fizzle
+                    active.secondaryDone = true;
                     for (int id : active.flock) {
                         if (level.getEntity(id) instanceof net.minecraft.world.entity.item.PrimedTnt tnt) {
                             level.sendParticles(ParticleTypes.LARGE_SMOKE, tnt.getX(), tnt.getY() + 0.5, tnt.getZ(), 18, 0.3, 0.3, 0.3, 0.01);
@@ -1614,7 +1502,7 @@ public final class CurseCutawayGag extends Effect {
             }
             case I_LIKE_TRAINS -> {
                 if (victim != null) {
-                    // wait for the "I like trains" line to finish, THEN spawn the train (once) and roll it.
+                    // wait for "i like trains" to finish, then the train
                     if (!active.secondaryDone && elapsed >= Config.CUTAWAY_TRAIN_WARNING_TICKS.get()) {
                         active.secondaryDone = true;
                         spawnTrainCarts(level, victim, active);
@@ -1622,15 +1510,14 @@ public final class CurseCutawayGag extends Effect {
                     double trainSpeed = Config.CUTAWAY_TRAIN_SPEED.get();
                     for (int id : new ArrayList<>(active.flock)) {
                         if (level.getEntity(id) instanceof net.minecraft.world.entity.vehicle.Minecart cart) {
-                            // drive by hand + PIN to the rail line (Y + perpendicular coord) so nothing can slow,
-                            // stop, or knock it off the tracks — it just barrels straight down the rails.
+                            // driven by hand and pinned to the rail line so nothing can stop it
                             cart.noPhysics = true;
                             double along = (active.trainAlongX ? cart.getX() : cart.getZ())
                                     + (active.trainAlongX ? active.heliDir.x : active.heliDir.z) * trainSpeed;
                             double nx = active.trainAlongX ? along : active.trainPerp;
                             double nz = active.trainAlongX ? active.trainPerp : along;
                             cart.setPos(nx, active.trainY, nz);
-                            cart.setDeltaMovement(active.heliDir.scale(trainSpeed)); // client lerp + rider follow
+                            cart.setDeltaMovement(active.heliDir.scale(trainSpeed));
                             cart.hurtMarked = true;
                             if (cart.distanceToSqr(victim) < 2.5 * 2.5) {
                                 trainHit(level, victim, cart);
@@ -1641,25 +1528,22 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case BOWLING -> {
-                // A queued subsequent bowl comes due.
                 if (active.nextBowlTick >= 0 && elapsed >= active.nextBowlTick && victim != null) {
                     active.nextBowlTick = -1;
                     throwBowlingBall(level, victim, active);
                 }
                 if (victim != null && !active.flock.isEmpty()
                         && level.getEntity(active.flock.get(0)) instanceof FallingBlockEntity ball) {
-                    // fly STRAIGHT (no homing) at a steady speed along its launch direction, so it's dodgeable —
-                    // step out of the way and it whiffs right past you.
+                    // straight, no homing, so it's dodgeable
                     Vec3 v = ball.getDeltaMovement();
                     if (v.lengthSqr() > 1.0e-4) {
                         ball.setDeltaMovement(v.normalize().scale(1.4));
                     }
                     ball.setNoGravity(true);
-                    ball.noPhysics = true; // never stopped by terrain
+                    ball.noPhysics = true;
                     ball.time = 1;
                     ball.hurtMarked = true;
-                    // PIERCE: bowl over EVERY entity in the ball's path (the victim + whatever cluster it's in),
-                    // like a group of pins. The ball keeps going — it doesn't stop on the first hit.
+                    // pierces, bowls over everything in its path
                     Vec3 dir = ball.getDeltaMovement().lengthSqr() > 1.0e-4 ? ball.getDeltaMovement().normalize() : new Vec3(0, 0, 1);
                     for (LivingEntity pin : level.getEntitiesOfClass(LivingEntity.class, ball.getBoundingBox().inflate(1.4),
                             le -> le.isAlive() && !active.bowledIds.contains(le.getId()))) {
@@ -1668,7 +1552,7 @@ public final class CurseCutawayGag extends Effect {
                     }
                     double d2 = ball.distanceToSqr(victim.position().add(0, 0.5, 0));
                     if (d2 > 26.0 * 26.0) {
-                        ball.discard(); // flown past the whole cluster — that bowl's over
+                        ball.discard();
                         active.flock.clear();
                         active.bowledIds.clear();
                         rollNextBowl(active, elapsed, level.random);
@@ -1676,9 +1560,7 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case PARADE -> {
-                // drive the marchers in a dead-straight line — AI is off, so they're moved BY HAND each tick
-                // (move() + manual gravity + a hop when blocked) so they walk over any terrain instead of
-                // floating or getting stuck. Plus a shower of confetti over the column.
+                // ai off, moved by hand each tick
                 double speed = Config.CUTAWAY_PARADE_SPEED.get();
                 float yaw = marchYaw(active.paradeDir);
                 for (int id : active.flock) {
@@ -1689,15 +1571,14 @@ public final class CurseCutawayGag extends Effect {
                                 new Vec3(active.paradeDir.x * speed, dy, active.paradeDir.z * speed));
                         double storeY = m.onGround() ? 0.0 : dy;
                         if (m.horizontalCollision && m.onGround()) {
-                            storeY = 0.5; // hop the step/obstacle so they keep marching over terrain
+                            storeY = 0.5;  // hop the step so they keep marching
                         }
                         m.setDeltaMovement(0.0, storeY, 0.0);
                         m.setYRot(yaw);
                         m.setYBodyRot(yaw);
                         m.setYHeadRot(yaw);
                         m.hurtMarked = true;
-                        // trample: anything in the column's path is knocked away + hurt (vanilla i-frames stop spam).
-                        // the spectating WATCHER is explicitly excluded — the cutaway must never hurt them.
+                        // trample: anything in the way gets knocked and hurt, vanilla iframes stop spam
                         for (LivingEntity hit : level.getEntitiesOfClass(LivingEntity.class, m.getBoundingBox().inflate(0.5),
                                 le -> le.isAlive() && le != m && le != watcher && !active.flock.contains(le.getId()))) {
                             hit.hurt(com.oliver.witchmod.data.WitchModDamageTypes.parade(level),
@@ -1706,7 +1587,6 @@ public final class CurseCutawayGag extends Effect {
                             hit.setDeltaMovement(hit.getDeltaMovement().add(kb));
                             hit.hurtMarked = true;
                         }
-                        // confetti raining over the marcher.
                         if (level.random.nextInt(2) == 0) {
                             var confetti = new net.minecraft.core.particles.DustParticleOptions(
                                     new org.joml.Vector3f(level.random.nextFloat(), level.random.nextFloat(), level.random.nextFloat()), 1.2F);
@@ -1735,7 +1615,7 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case DRIVEBY -> {
-                // force the skeletons to fire ~3x as fast (33% of the normal ~20t gap) by shooting them by hand.
+                // skeletons fire ~3x as fast, shot by hand
                 if (victim != null && elapsed % 7 == 0) {
                     for (int id : active.flock) {
                         if (level.getEntity(id) instanceof net.minecraft.world.entity.monster.AbstractSkeleton s && s.isAlive()) {
@@ -1745,11 +1625,9 @@ public final class CurseCutawayGag extends Effect {
                 }
             }
             case BOUNCY -> {
-                // actually FLING them so they ping around — a strong random launch every few ticks (the client
-                // bouncy bounce, borrowed via BOUNCY_ACTIVE, then rebounds them off whatever they hit).
                 if (victim != null && elapsed % 8 == 0) {
                     double a = level.random.nextDouble() * Math.PI * 2.0;
-                    // heavy HORIZONTAL launch, only a little pop of height — pinball, not a catapult.
+                    // heavy horizontal launch, a little height. pinball, not a catapult
                     double h = 1.4 + level.random.nextDouble() * 0.6;
                     victim.setDeltaMovement(Math.cos(a) * h, 0.2 + level.random.nextDouble() * 0.15, Math.sin(a) * h);
                     victim.hurtMarked = true;
@@ -1762,11 +1640,9 @@ public final class CurseCutawayGag extends Effect {
                 if (victim != null && !active.flock.isEmpty()
                         && level.getEntity(active.flock.get(0)) instanceof net.minecraft.world.entity.vehicle.Boat boat) {
                     if (victim.getVehicle() != boat) {
-                        victim.startRiding(boat, true); // no escape
+                        victim.startRiding(boat, true);  // no escape
                     }
-                    // spin RAMPS up with the ascent — winds from moderate to a fast blur. Advance the yaw by a
-                    // per-tick delta with yRotO = the PREVIOUS yaw, so the client interpolates FORWARD (the old
-                    // absolute-yaw approach crossed the ±180 wrap and read as a back-and-forth wiggle).
+                    // the spin ramps up with the ascent
                     float spinRate = (float) Math.min(Config.CUTAWAY_HELICOPTER_SPIN.get(), 12.0 + elapsed * 3.0);
                     float prev = boat.getYRot();
                     boat.yRotO = prev;
@@ -1776,7 +1652,7 @@ public final class CurseCutawayGag extends Effect {
                     boat.hurtMarked = true;
                 }
             }
-            default -> { /* fire-and-forget gags need no per-tick work */ }
+            default -> { }
         }
     }
 
@@ -1784,12 +1660,11 @@ public final class CurseCutawayGag extends Effect {
         Sheep sheep = EntityType.SHEEP.spawn(level, BlockPos.containing(pos), MobSpawnType.EVENT);
         if (sheep != null) {
             sheep.moveTo(pos.x, pos.y, pos.z, victim.getYRot(), 0.0F);
-            // just the custom name — NOT setCustomNameVisible(true), which forces the always-on tag that reads
-            // wrong (vanilla named mobs only show the tag when you look at them).
+            // just the name, setcustomnamevisible forces the always-on tag
             sheep.setCustomName(Component.literal("Woolliam"));
-            sheep.addTag("witchmod_character"); // one of the mod's characters (the puppeteer leaves him alone)
+            sheep.addTag("witchmod_character");  // he's a character, the puppeteer leaves him alone
         }
-        return sheep != null ? sheep : new Sheep(EntityType.SHEEP, level); // never null in practice
+        return sheep != null ? sheep : new Sheep(EntityType.SHEEP, level);
     }
 
     private static void digHole(ServerLevel level, BlockPos centre) {
@@ -1807,7 +1682,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** true if the ground under the victim is mainly natural terrain (so the Hole gag fits). */
     private static boolean naturalBelow(ServerLevel level, LivingEntity victim) {
         int natural = 0;
         int solid = 0;
@@ -1826,7 +1700,6 @@ public final class CurseCutawayGag extends Effect {
         return solid >= 3 && natural >= solid - 1;
     }
 
-    /** slides the AI-less snail one step toward the victim, snapped to the ground surface and facing them. */
     private static void moveSnailToward(ServerLevel level, SnailEntity snail, LivingEntity victim, double speed) {
         Vec3 from = snail.position();
         double dx = victim.getX() - from.x;
@@ -1842,14 +1715,13 @@ public final class CurseCutawayGag extends Effect {
                 Mth.floor(nx), Mth.floor(nz));
         double ny = Math.abs(surface - from.y) <= 4.0 ? surface : from.y;
         snail.setPos(nx, ny, nz);
-        float yaw = (float) (Mth.atan2(-dx, dz) * (180.0 / Math.PI)); // model front (eye stalks) is -Z at yaw 0
+        float yaw = (float) (Mth.atan2(-dx, dz) * (180.0 / Math.PI));  // the model's front is -z at yaw 0
         snail.setYRot(yaw);
         snail.setYBodyRot(yaw);
         snail.setYHeadRot(yaw);
         snail.setXRot(0.0F);
     }
 
-    /** A standable spot near the victim (air with solid ground under it), snapped down; victim's block if none. */
     private static BlockPos groundSpotNear(ServerLevel level, LivingEntity victim, double radius, RandomSource rng) {
         double a = rng.nextDouble() * Math.PI * 2.0;
         int x = Mth.floor(victim.getX() + Math.cos(a) * radius);
@@ -1915,7 +1787,6 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** teleport a watcher back to a saved spot and undo the spectate invisibility/gravity, robust to a cross-dimension return. */
     private static void restoreTo(ServerPlayer watcher, ServerLevel level, SavedPos saved, @Nullable net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimKey) {
         ServerLevel dest = level;
         if (dimKey != null) {
@@ -1933,7 +1804,6 @@ public final class CurseCutawayGag extends Effect {
         watcher.onUpdateAbilities();
     }
 
-    /** teleport home from the persisted return tag, if present. Returns true if a recovery happened. */
     private static boolean restoreFromReturnTag(ServerPlayer watcher, ServerLevel level) {
         net.minecraft.nbt.CompoundTag ret = watcher.getData(WitchModAttachments.CUTAWAY_RETURN);
         if (ret == null || !ret.contains("x")) {
@@ -1951,20 +1821,16 @@ public final class CurseCutawayGag extends Effect {
     }
 
     /**
-     * ⚠ FOOLPROOF ANTI-TELEPORT GUARD. Called every server tick (and on login) for any player NOT currently
-     * spectating. If a persisted return position is still stored, the cutaway ended abnormally — a relog,
-     * server restart, death, or the curse being stripped — and the player is sitting at the spectate vantage
-     * (right next to whoever they cut to). We ALWAYS send them back to their real pre-cutaway spot and clear
-     * the state, so the gag can never be abused as a teleport-to-any-player. Cheap: the tag is empty for
-     * everyone not mid-cutaway, so the {@code contains("x")} check short-circuits.
+     * the anti-teleport guard. any player not in a cutaway but still holding a return spot gets sent home. called every
+     * tick and on login, belt and braces
      */
     public static void recoverIfStranded(ServerPlayer watcher) {
         if (watcher.getData(WitchModAttachments.CUTAWAY_TARGET) >= 0) {
-            return; // a genuine active cutaway — driveActiveCutaway owns it
+            return;  // a real cutaway, drive owns it
         }
         net.minecraft.nbt.CompoundTag ret = watcher.getData(WitchModAttachments.CUTAWAY_RETURN);
         if (ret == null || !ret.contains("x")) {
-            return; // not stranded
+            return;
         }
         restoreFromReturnTag(watcher, watcher.serverLevel());
         clearSpectateState(watcher);
@@ -1974,42 +1840,38 @@ public final class CurseCutawayGag extends Effect {
     private static final class ActiveGag {
         final Gag gag;
         final UUID victim;
-        final long gagStart; // tick the gag actually fires (after the 2–6s delay)
+        final long gagStart;  // when the gag actually fires
         boolean started;
-        final List<Integer> flock = new ArrayList<>();   // navigated/managed mobs (pied piper, aquarium, fake tnt…)
-        final List<Integer> temps = new ArrayList<>();   // entities discarded at end (carts, ball, bouncer, spouse…)
-        final List<BlockPos> placed = new ArrayList<>();  // blocks to clear at end (rails, carpet)
+        final List<Integer> flock = new ArrayList<>();
+        final List<Integer> temps = new ArrayList<>();
+        final List<BlockPos> placed = new ArrayList<>();
         boolean digDone;
-        boolean secondaryDone;    // fake-tnt fizzle / launch-block break / one-shot mid-gag steps
-        boolean endNow;           // a gag (e.g. Snail impact) asked to end the cutaway this tick
-        int holeWarnTicks = -1;   // Hole's rolled 1.5–2s warning length
-        int priorBouncy = -2;     // victim's BOUNCY_ACTIVE before the Bouncy gag hijacked it (-2 = untouched)
-        double speedMult = 1.0;   // Tokyo Drifting's 25% "2.5x overall" roll
-        Vec3 heliDir = Vec3.ZERO; // I Like Trains travel direction (reused field)
-        // I Like Trains: the rail line the carts are pinned to (so they stay anchored to the tracks).
+        boolean secondaryDone;     // one-shot mid-gag steps
+        boolean endNow;
+        int holeWarnTicks = -1;
+        int priorBouncy = -2;      // -2 = untouched
+        double speedMult = 1.0;
+        Vec3 heliDir = Vec3.ZERO;
         boolean trainAlongX;
         double trainY;
         double trainPerp;
-        // bowling: sequential bowls (50% chance each to throw another, max 4). The ball PIERCES the cluster,
-        // bowling over everyone in its path like pins — bowledIds stops it re-hitting the same pin each tick.
+        // bowling: up to 4 bowls, each 50% to throw another
         int bowlCount;
         int nextBowlTick = -1;
         final java.util.Set<Integer> bowledIds = new java.util.HashSet<>();
-        // parade: the straight-line march direction the columns walk in.
         Vec3 paradeDir = Vec3.ZERO;
-        // marriage: the randomly-chosen ceremony lines + which of the four paths this wedding takes.
         final List<String> marriageScript = new ArrayList<>();
         int marriageOutcome;
         boolean marriageObjection;
-        int marriagePath = -1;           // 0 normal · 1 objected · 2 explode · 3 "what"
-        int marriageSpouseId = -1;       // the entity being married
-        int marriageObjectorId = -1;     // the player-mimic that bursts in on the objection path
-        int marriageOfficiantId = -1;    // the villager conducting the ceremony
-        final List<Integer> marriageGuests = new ArrayList<>(); // seated guests (for cheering / gasping)
-        Vec3 marriageAisle = Vec3.ZERO;  // horizontal direction from the victim toward the spouse (drives camera framing)
-        Vec3 camTarget;                  // where the spectate camera (the watcher's body) is easing toward
-        double camLerp = 1.0;            // 1 = hard cut this tick, <1 = smooth push
-        double anchorY;           // abduction: the ground Y the UFO towers above (so it doesn't rise with the victim)
+        int marriagePath = -1;            // 0 normal, 1 objected, 2 explode, 3 what
+        int marriageSpouseId = -1;
+        int marriageObjectorId = -1;
+        int marriageOfficiantId = -1;
+        final List<Integer> marriageGuests = new ArrayList<>();
+        Vec3 marriageAisle = Vec3.ZERO;
+        Vec3 camTarget;
+        double camLerp = 1.0;             // 1 = hard cut, < 1 = smooth push
+        double anchorY;            // so the ufo doesnt rise with the victim
 
         ActiveGag(Gag gag, UUID victim, long gagStart) {
             this.gag = gag;
@@ -2018,10 +1880,8 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    // these key off the in-flight cutaway (CUTAWAY_TARGET), not the curse, so a debug-forced cutaway or one whose
-    // curse was removed still behaves
+    // these key off the in-flight cutaway, not the curse, so a debug forced one still behaves
 
-    /** being hit mid-cutaway has a high chance to snap you back (the gag's effects still stick). */
     @SubscribeEvent
     static void onIncomingDamage(LivingIncomingDamageEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -2029,7 +1889,7 @@ public final class CurseCutawayGag extends Effect {
         }
     }
 
-    /** dying mid-cutaway strobes against the respawn screen: snap out of it cleanly. low, so a cheated death is skipped. */
+    /** low priority so a cheated death doesnt count */
     @SubscribeEvent(priority = EventPriority.LOW)
     static void onDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -2044,17 +1904,13 @@ public final class CurseCutawayGag extends Effect {
             if (player.getData(WitchModAttachments.CUTAWAY_TARGET) >= 0) {
                 driveActiveCutaway(player, now);
             } else {
-                // anti-teleport guard: not spectating but still holding a persisted return position (relog,
-                // restart, abnormal end) — send them home so they can't be left at the vantage
+                // anti-teleport guard
                 recoverIfStranded(player);
             }
         }
     }
 
-    /**
-     * a player who logged out mid-cutaway comes back at the vantage (CUTAWAY_TARGET is sync-only, so the tick
-     * driver won't pick them up): send them straight home from the persisted return position.
-     */
+    /** logged out mid-cutaway: put back home */
     @SubscribeEvent
     static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {

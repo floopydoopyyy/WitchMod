@@ -21,18 +21,16 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 import static com.oliver.witchmod.effects.blessings.puppeteer.Possession.*;
 
-/** puppeteer: the skeleton puppet. */
+/**
+ * skeletons (and strays, bogged, wither skeletons). a real bow in every slot so you get every archery blessing, and
+ * whatever you shoot every skeleton nearby shoots too
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class SkeletonBehaviour implements PuppetBehaviour {
     public static final SkeletonBehaviour INSTANCE = new SkeletonBehaviour();
 
     private SkeletonBehaviour() {}
 
-    /**
-     * skeleton: a real bow in every hotbar slot (so scrolling never leaves you empty-handed) plus one arrow. the bows
-     * are unbreakable with Infinity — the arrow is never used up and shots can't be picked up — and every piece is
-     * tagged as a puppet tool, so it can't be dropped or swapped and is simply gone when you leave.
-     */
     private static void giveBowKit(ServerPlayer player) {
         ItemStack bow = new ItemStack(Items.BOW);
         player.level().registryAccess().lookup(net.minecraft.core.registries.Registries.ENCHANTMENT)
@@ -49,7 +47,6 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
         player.inventoryMenu.broadcastChanges();
     }
 
-    /** skeletons: whatever your arrow hits, every skeleton near you turns its bow on too. no mark, no summoning. */
     public static void volley(ServerPlayer shooter, LivingEntity hit) {
         double r = Config.PUPPETEER_ZOMBIE_RALLY_RADIUS.get();
         for (net.minecraft.world.entity.monster.AbstractSkeleton skeleton : shooter.serverLevel().getEntitiesOfClass(
@@ -62,11 +59,10 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         if (type == PuppetType.WITHER_SKELETON && player.hasEffect(MobEffects.WITHER)) {
-            player.removeEffect(MobEffects.WITHER); // wither skeletons shrug off wither
+            player.removeEffect(MobEffects.WITHER);  // wither skeletons shrug off wither
         }
     }
 
-    /** a real bow in every hotbar slot (the wither skeleton has its sword instead). */
     @Override
     public void giveKit(ServerPlayer player, PuppetType type) {
         if (type.move() == PuppetMove.BOW) {
@@ -74,7 +70,7 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** stray / bogged puppets fire the arrows their mob would: a stray's slow, a bogged's poison (vanilla durations). */
+    /** stray arrows slow, bogged ones poison, like vanilla */
     @Override
     public void arrowFired(ServerPlayer player, PuppetType type, Arrow arrow) {
         if (type == PuppetType.STRAY) {
@@ -86,7 +82,6 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
 
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
-        // a wither skeleton's hits inflict wither
         if (type == PuppetType.WITHER_SKELETON && event.getSource().getDirectEntity() == player && event.getEntity() != player
                 && event.getNewDamage() > 0.0F && !Puppets.SPECIAL_DAMAGE.contains(player.getUUID())) {
             int seconds = Config.PUPPETEER_WITHER_SKELETON_WITHER_SECONDS.get();
@@ -94,17 +89,13 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
                 event.getEntity().addEffect(new MobEffectInstance(MobEffects.WITHER, seconds * 20), player);
             }
         }
-        // whatever your arrow hits, the skeletons around you turn their bows on too
         if (type.move() == PuppetMove.BOW && event.getSource().getDirectEntity() instanceof AbstractArrow arrow
                 && !(arrow instanceof ThrownTrident) && arrow.getOwner() == player && event.getEntity() != player) {
             volley(player, event.getEntity());
         }
     }
 
-    /**
-     * a skeleton draws its bow a bit faster than a player — extra charge ticks credited on a fixed cadence, so client
-     * and server agree, and other draw-speed effects (dexterous) stack on top. runs on both sides.
-     */
+    /** draws a bit faster than a player, extra charge ticks on a fixed cadence */
     @SubscribeEvent
     public static void onUseTick(net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent.Tick event) {
         if (!(event.getEntity() instanceof Player player) || !(event.getItem().getItem() instanceof BowItem)
@@ -120,7 +111,7 @@ public final class SkeletonBehaviour implements PuppetBehaviour {
         if (speed <= 1.0) {
             return;
         }
-        // every Nth remaining tick, skip one: 1.25x → every 4th, 1.5x → every 2nd, 2x+ → every tick (more per tick).
+        // every nth tick skip one: 1.25x = every 4th, 1.5x = every 2nd, 2x+ = every tick
         int every = Math.max(1, (int) Math.round(1.0 / (speed - 1.0)));
         int extra = speed >= 2.0 ? (int) Math.round(speed - 1.0) : 1;
         if (event.getDuration() % every == 0) {

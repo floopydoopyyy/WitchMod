@@ -18,21 +18,19 @@ import com.oliver.witchmod.data.EffectUtil;
 import com.oliver.witchmod.data.WitchModMobEffects;
 
 /**
- * the allergic reaction potion effect — amplifier 0..2 = tier 1..3. slows the attack cooldown and takes hearts of
- * max health per tier (always leaving one). nothing cures it but time (no milk, no totem); leaving the allergen's
- * area is the counterplay.
+ * the allergic reaction effect, amp 0..2 = tier 1..3. slower attacks and fewer hearts per tier (always leaves one).
+ * nothing cures it but time, the counterplay is leaving the area
  */
 public final class AllergicReaction extends MobEffect {
     private static final ResourceLocation ATTACK_ID = EffectUtil.modifierId("allergic_attack_cooldown");
     public static final ResourceLocation HEALTH_ID = EffectUtil.modifierId("allergic_heart_loss");
-    /** the hard floor: one heart always survives, whatever else is shrinking your max health. */
+    /** the hard floor, one heart always survives */
     private static final double MIN_HEALTH = 2.0;
 
     public AllergicReaction() {
         super(MobEffectCategory.HARMFUL, 0x5DBB2F);
     }
 
-    /** the reaction tier on this entity right now, 0 if none. */
     public static int tierOf(LivingEntity entity) {
         MobEffectInstance instance = entity.getEffect(WitchModMobEffects.ALLERGIC_REACTION);
         return instance == null ? 0 : Math.min(3, instance.getAmplifier() + 1);
@@ -40,7 +38,7 @@ public final class AllergicReaction extends MobEffect {
 
     @Override
     public void fillEffectCures(Set<EffectCure> cures, MobEffectInstance effectInstance) {
-        // deliberately empty: milk and totems don't touch it.
+        // deliberately empty, milk and totems dont touch it
     }
 
     @Override
@@ -62,11 +60,7 @@ public final class AllergicReaction extends MobEffect {
         }
     }
 
-    /**
-     * sets the tier's attack-speed and heart-loss modifiers. also re-run periodically, since other effects can
-     * change max health underneath us. the heart loss is a final multiplier sized so the result lands exactly
-     * on (max without us − lost hearts), clamped to one heart.
-     */
+    /** rerun now and then since other effects move max health about */
     public static void applyModifiers(AttributeMap attributeMap, int tier) {
         AttributeInstance attack = attributeMap.getInstance(Attributes.ATTACK_SPEED);
         if (attack != null) {
@@ -103,7 +97,7 @@ public final class AllergicReaction extends MobEffect {
         };
     }
 
-    /** fov narrowing for the tier; safe to call before the server config reaches the client. */
+    /** safe before the server config reaches the client */
     public static float fovReduction(int tier) {
         try {
             return switch (tier) {

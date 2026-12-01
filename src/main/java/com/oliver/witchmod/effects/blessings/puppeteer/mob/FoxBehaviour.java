@@ -36,20 +36,21 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SlimeBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the fox puppet. */
+/**
+ * the fox. silent while crouching, picks stuff up in its mouth and eats food, pounces, and mugs people (snatches what
+ * they're holding). a menace
+ */
 public final class FoxBehaviour implements PuppetBehaviour {
     public static final FoxBehaviour INSTANCE = new FoxBehaviour();
 
     private FoxBehaviour() {}
 
-    // --- fox ----------------------------------------------------------------------------------------
-
     private static final ResourceLocation FOX_SPRINT_ID = EffectUtil.modifierId("puppeteer_fox_sprint");
 
-    /** fox puppets → ticks they've held food in their mouth (eaten at puppeteerFoxEatTicks). */
+    /** eaten after a set time in the mouth */
     private static final Map<UUID, Integer> FOX_CHEWING = EffectState.sessionConcurrent("puppeteer/fox/fox_chewing");
 
-    /** what the fox puppet has in its mouth (the real fox's main-hand item, kept in its puppet data). */
+    /** the real fox's main hand item, kept in its puppet data */
     private static ItemStack foxHeld(ServerPlayer player) {
         ListTag hands = player.getData(WitchModAttachments.PUPPET_DATA).getList("HandItems", Tag.TAG_COMPOUND);
         return hands.isEmpty() ? ItemStack.EMPTY : ItemStack.parseOptional(player.registryAccess(), hands.getCompound(0));
@@ -67,10 +68,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         FOX_CHEWING.remove(player.getUUID());
     }
 
-    /**
-     * fox upkeep: a little extra sprint, total silence while crouching, picking things up in its mouth (one item,
-     * like the real fox), eating food it's held a while, and the pounce.
-     */
     private static void tickFox(ServerPlayer player) {
         boolean sprinting = player.isSprinting();
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -83,14 +80,14 @@ public final class FoxBehaviour implements PuppetBehaviour {
             }
         }
         if (player.isSilent() != player.isCrouching()) {
-            player.setSilent(player.isCrouching()); // a fox stalking is a fox you don't hear
+            player.setSilent(player.isCrouching());  // a fox stalking is a fox you dont hear
         }
         ServerLevel level = player.serverLevel();
         ItemStack held = foxHeld(player);
         if (held.isEmpty()) {
             for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(0.8, 0.0, 0.8),
                     i -> i.isAlive() && !i.hasPickUpDelay() && !i.getItem().isEmpty())) {
-                // one in the mouth, the rest left lying — the real fox's pick-up
+                // one in the mouth, the rest left lying, like the real one
                 setFoxHeld(player, item.getItem().split(1));
                 if (item.getItem().isEmpty()) {
                     item.discard();
@@ -106,7 +103,7 @@ public final class FoxBehaviour implements PuppetBehaviour {
             }
             if (chew >= Config.PUPPETEER_FOX_EAT_TICKS.get()) {
                 net.minecraft.world.food.FoodProperties food = held.get(net.minecraft.core.component.DataComponents.FOOD);
-                scaleHeal(player, food.nutrition()); // the fox mends on it, as the real one does
+                scaleHeal(player, food.nutrition());
                 player.getFoodData().eat(food.nutrition(), food.saturation());
                 level.playSound(null, player.blockPosition(), SoundEvents.FOX_EAT, SoundSource.PLAYERS, 1.0F, 1.0F);
                 setFoxHeld(player, ItemStack.EMPTY);
@@ -115,7 +112,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         tickLunge(player, PuppetType.FOX);
     }
 
-    /** fox: let go of what's in your mouth (the drop key), tossed a little way ahead like a dropped item. */
     public static void foxDrop(ServerPlayer player) {
         if (possessed(player) != PuppetType.FOX) {
             return;
@@ -131,7 +127,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         player.level().addFreshEntity(dropped);
     }
 
-    /** fox: Pounce (right-click) — a short rush (the lunge machinery, your client drives it). */
     private static void foxPounce(ServerPlayer player) {
         if (LUNGES.containsKey(player.getUUID())) {
             return;
@@ -143,10 +138,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.FOX_AGGRO, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /**
-     * the pounce reaches someone holding something: it's yours now — snatched from their hand into your mouth (and
-     * whatever you were carrying is dropped for it). no one to rob: it bites the first thing it reaches. the rush stops.
-     */
     private static void tickMug(ServerPlayer player) {
         for (LivingEntity e : player.serverLevel().getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(0.5),
                 e -> e != player && e.isAlive() && !e.isSpectator() && !e.getMainHandItem().isEmpty())) {
@@ -155,7 +146,7 @@ public final class FoxBehaviour implements PuppetBehaviour {
             if (e instanceof ServerPlayer victim) {
                 victim.inventoryMenu.broadcastChanges();
             }
-            foxDrop(player); // swap: what you had falls where you snatched
+            foxDrop(player);  // swap: what you had falls where you snatched
             setFoxHeld(player, loot);
             player.swing(InteractionHand.MAIN_HAND, true);
             player.serverLevel().playSound(null, e.blockPosition(), SoundEvents.FOX_BITE, SoundSource.PLAYERS, 1.0F, 1.2F);
@@ -163,7 +154,7 @@ public final class FoxBehaviour implements PuppetBehaviour {
             endLunge(player);
             return;
         }
-        // nothing to steal: it bites the first thing it reaches instead
+        // nothing to steal, it bites instead
         for (LivingEntity e : player.serverLevel().getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(0.5),
                 e -> e != player && e.isAlive() && !e.isSpectator() && e.isPickable()
                         && !(e instanceof Player p && (p.isCreative() || p.isSpectator())))) {
@@ -180,7 +171,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         tickFox(player);
     }
 
-    /** pounce (sets its own cooldown). */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -201,7 +191,6 @@ public final class FoxBehaviour implements PuppetBehaviour {
         FOX_CHEWING.remove(player.getUUID());
     }
 
-    /** the pounce, and the drop key lets go of what's in your mouth. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);

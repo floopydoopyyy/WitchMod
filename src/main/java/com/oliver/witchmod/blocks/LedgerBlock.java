@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -29,15 +28,9 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.DiscoveryManager;
 import com.oliver.witchmod.network.WitchModNetwork;
 
-/**
- * a lectern-style read-only block — right-click opens a screen of nearby ritual activity (landed or blocked)
- * within {@link Config#LEDGER_RANGE}, newest first. nearby casts pulse particle feedback ({@link LedgerFeedback}).
- *
- * <p>Uses the vanilla lectern MODEL (to be reskinned via its own witchmod textures); it is deliberately NOT a
- * {@code LecternBlock} subclass — that brings book-holding/redstone machinery this doesn't need.
- */
+/** a lectern that tattles. right click to see recent casts nearby, newest first */
 public final class LedgerBlock extends Block implements EntityBlock {
-    /** directional like a lectern, so the 3D book on top faces the reader (matches the lectern's book pose). */
+    /** faces the reader like a lectern does */
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 
     public LedgerBlock(Properties properties) {
@@ -76,7 +69,7 @@ public final class LedgerBlock extends Block implements EntityBlock {
         if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
             return InteractionResult.SUCCESS;
         }
-        LedgerFeedback.register(level, pos); // make sure this Ledger reacts to future hexes this session
+        LedgerFeedback.register(level, pos);  // make sure it reacts to future casts this session
 
         int range = Config.LEDGER_RANGE.get();
         long now = level.getGameTime();
@@ -93,7 +86,6 @@ public final class LedgerBlock extends Block implements EntityBlock {
         return InteractionResult.SUCCESS;
     }
 
-    /** A compact "how long ago" from a tick delta. */
     private static String ago(long ticks) {
         if (ticks < 0) {
             ticks = 0;

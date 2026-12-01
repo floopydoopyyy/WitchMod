@@ -13,12 +13,10 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.WitchModDataComponents;
 import com.oliver.witchmod.data.WitchModRegistries;
 
-/** the stored-effect logic shared by every jar — the variant is derived from contents; holds up to {@link #MAX}. */
+/** the jar logic every jar shares. the variant comes from what's in it, max 3 */
 public final class JarContents {
-    /** max attachments any jar holds. */
     public static final int MAX = 3;
 
-    /** splash-colour kind. */
     public static final int CURSED = 0, BLESSED = 1, MIXED = 2;
 
     private JarContents() {}
@@ -31,21 +29,18 @@ public final class JarContents {
         return contents(jar).size() >= MAX;
     }
 
-    /** A NEW jar stack of the correct variant for {@code list}, keeping {@code count}. */
     public static ItemStack stackFor(List<CapturedEffect> list, int count) {
         ItemStack stack = new ItemStack(itemFor(list), Math.max(1, count));
         stack.set(WitchModDataComponents.CAPTURED_EFFECTS, List.copyOf(list));
         return stack;
     }
 
-    /** {@code jar} with one more effect added, as the (possibly different) correct variant. */
     public static ItemStack withAdded(ItemStack jar, ResourceLocation effectId, int remainingTicks) {
         List<CapturedEffect> list = new ArrayList<>(contents(jar));
         list.add(new CapturedEffect(effectId, remainingTicks));
         return stackFor(list, jar.getCount());
     }
 
-    /** the registered item that matches these contents (empty → the plain Jar). */
     public static Item itemFor(List<CapturedEffect> list) {
         boolean curse = false;
         boolean bless = false;
@@ -69,7 +64,6 @@ public final class JarContents {
         return WitchModItems.JAR.get();
     }
 
-    /** colour kind for splash/lash particles, from the contents. */
     public static int kind(List<CapturedEffect> list) {
         boolean curse = false;
         boolean bless = false;

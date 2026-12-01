@@ -44,22 +44,15 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.IronGolemBehav
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.VillagerBehaviour.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 
-/** puppeteer: possessing, interacting, and every other world event a puppet reacts to. */
+/** every world event a puppet reacts to: possessing, interacting, digging (not), chat, deaths, logins, the lot */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PuppetEvents {
     private PuppetEvents() {}
 
-    /**
-     * a puppet sees from its mob's eyes: your eye height (camera) becomes the mob's — a chicken's view hugs the grass,
-     * a wither skeleton's towers. scaled with you (babies, size effects) and the puppet's own body scale (a slime's
-     * size). a mob taller than you also gets the height to match, so that camera never pokes through a ceiling.
-     * swimming only ever lowers it. runs on both sides; the server refreshes on possess / release, clients when the
-     * synced puppet type changes (PuppeteerClient).
-     */
+    /** you see from the mob's eyes, a chicken's view is low */
     @SubscribeEvent
     public static void onSize(net.neoforged.neoforge.event.entity.EntityEvent.Size event) {
-        // hasData first: this fires inside the player's CONSTRUCTOR, and getData on a missing synced attachment
-        // creates it and tries to sync it — to a player with no connection yet (NPE → "Invalid player data").
+        // hasdata first, this fires inside the player's constructor and getdata would blow up
         if (!(event.getEntity() instanceof Player player) || !player.hasData(WitchModAttachments.PUPPET_TYPE)) {
             return;
         }
@@ -80,13 +73,12 @@ public final class PuppetEvents {
             height = Math.max(height, mob.height() * scale);
         }
         eye = Math.min(eye, height - 0.05F);
-        // the mob's attachment points too (scaled), so a rider sits where it would on the real mob (a horse's saddle).
+        // attachment points too, so riders sit where they would on the real mob
         float width = behaviour.fullWidth(type) ? mob.width() * scale : cur.width();
         event.setNewSize(behaviour.size(player, type,
                 new net.minecraft.world.entity.EntityDimensions(width, height, eye, mob.scale(scale).attachments(), cur.fixed())));
     }
 
-    /** a right-click while possessed: crouching leaves (unless the puppet uses it); otherwise its move. */
     public static void rightClick(ServerPlayer player, @Nullable Entity target) {
         PuppetType type = possessed(player);
         if (type == null) {
@@ -94,7 +86,7 @@ public final class PuppetEvents {
         }
         PuppetBehaviour behaviour = type.behaviour();
         if (behaviour.stunned(player, type)) {
-            return; // no moves, and no stepping out either
+            return;  // no moves, no stepping out either
         }
         if (player.isShiftKeyDown()) {
             if (!behaviour.crouchUse(player, type)) {
@@ -102,17 +94,16 @@ public final class PuppetEvents {
             }
             return;
         }
-        if (!type.move().held()) { // (held moves charge and fire through Holds)
+        if (!type.move().held()) {  // held moves go through holds
             behaviour.rightClick(player, type, target);
         }
     }
 
-    /** a right-click on thin air with an empty hand only happens client-side; it's relayed here by packet. */
+    /** empty hand right click on air is client only, relayed here by packet */
     public static void onRightClickAir(ServerPlayer player) {
         rightClick(player, null);
     }
 
-    /** a left-click swing (the client reports it even at thin air): the puppet's left-click move, if it has one. */
     public static void onSwing(ServerPlayer player) {
         PuppetType type = possessed(player);
         if (type != null) {
@@ -120,12 +111,6 @@ public final class PuppetEvents {
         }
     }
 
-    // --- events --------------------------------------------------------------------------------------
-
-    /**
-     * possess (crouch + right-click a possessable mob); a right-click on anything while inside a puppet; and other
-     * players milking a cow puppet or shearing a sheep puppet.
-     */
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         Player p = event.getEntity();
@@ -136,14 +121,14 @@ public final class PuppetEvents {
             return;
         }
         if (drawsBow(p)) {
-            // a skeleton just draws its bow at whatever it's looking at: no interaction, but the item use goes ahead.
+            // a skeleton just draws its bow, no interaction but the item use goes through
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.PASS);
             return;
         }
         if (isBusy(p)) {
             event.setCanceled(true);
-            event.setCancellationResult(InteractionResult.CONSUME); // (no swing: holding right-click would flail every 4 ticks)
+            event.setCancellationResult(InteractionResult.CONSUME);  // no swing, holding right click would flail every 4 ticks
             if (p instanceof ServerPlayer player && event.getHand() == InteractionHand.MAIN_HAND) {
                 rightClick(player, event.getTarget());
             }
@@ -157,8 +142,7 @@ public final class PuppetEvents {
         if (!(clicked instanceof LivingEntity living) || living instanceof Player) {
             return;
         }
-        // always say WHY a mob can't be possessed, rather than silently doing nothing (the click still does whatever
-        // it normally would).
+        // always say why a mob cant be possessed instead of silently doing nothing
         String refusal = refusalKey(living);
         if (refusal != null || !(living instanceof Mob mob)) {
             player.displayClientMessage(Component.translatable(refusal != null ? refusal : "witchmod.puppeteer.cant_possess",
@@ -177,18 +161,14 @@ public final class PuppetEvents {
         startPossession(player, mob);
     }
 
-    /** vanilla mobs ruled out for good — bosses, and ones that break the gimmick (see docs/PUPPETEER_MOBS.md). */
+    /** ruled out for good, bosses and ones that break the gimmick (see docs/PUPPETEER_MOBS.md) */
     private static final Set<EntityType<?>> DISQUALIFIED = Set.of(EntityType.ENDER_DRAGON, EntityType.WITHER,
             EntityType.GIANT, EntityType.ILLUSIONER);
 
-    /** scoreboard tags marking vanilla mobs that are really this mod's characters (guardian angel, solicitor, ...). */
+    /** tags marking vanilla mobs that are really our characters */
     private static final Set<String> CHARACTER_TAGS = Set.of("witchmod_guardian", "witchmod_solicitor",
             "witchmod_possessed", "witchmod_character");
 
-    /**
-     * why {@code living} can't be possessed, as a lang key — or null if it can. separate messages for this mod's own
-     * creatures, other mods' creatures, ruled-out vanilla mobs, and vanilla mobs that simply aren't in yet.
-     */
     @Nullable
     private static String refusalKey(LivingEntity living) {
         ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
@@ -204,7 +184,6 @@ public final class PuppetEvents {
         return PuppetType.of(living.getType()) == null ? "witchmod.puppeteer.cant_possess" : null;
     }
 
-    /** another player uses an item on a puppet (milking, shearing, feeding, riding, trading...). @return true if handled. */
     private static boolean interactWithPuppet(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet) {
         PuppetType type = possessed(puppet);
         return type != null && type.behaviour().interact(user, hand, stack, puppet, type);
@@ -213,17 +192,16 @@ public final class PuppetEvents {
     @SubscribeEvent
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         if (isBusy(event.getEntity())) {
-            // PASS, not SUCCESS: a consumed interact-at stops the plain interact (onEntityInteract) from ever firing,
-            // and that's where a puppet's move gets its target (convert's pig).
+            // pass not success, a consumed interact-at stops the plain interact firing
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.PASS);
         }
     }
 
-    /** no doors, chests or buttons from inside a puppet — a right-click on a block is the special move instead. */
+    /** no doors or chests from inside a puppet, a right click is the move */
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        // a cat puppet sitting on a chest blocks everyone else from opening it — the classic annoying-cat mechanic.
+        // a cat puppet sat on a chest stops anyone opening it. the classic annoying cat
         if (!event.getLevel().isClientSide && !isBusy(event.getEntity())
                 && event.getLevel().getBlockState(event.getPos()).getBlock() instanceof net.minecraft.world.level.block.ChestBlock
                 && catSittingOnChest(event.getLevel(), event.getPos())) {
@@ -232,7 +210,7 @@ public final class PuppetEvents {
             return;
         }
         if (drawsBow(event.getEntity())) {
-            event.setUseBlock(TriState.FALSE); // no block use, but the bow still draws
+            event.setUseBlock(TriState.FALSE);
             return;
         }
         if (isBusy(event.getEntity())) {
@@ -247,11 +225,11 @@ public final class PuppetEvents {
     @SubscribeEvent
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         if (drawsBow(event.getEntity()) && isPuppetTool(event.getItemStack())) {
-            return; // the skeleton's real bow: vanilla draw, vanilla arrow, every archery blessing
+            return;  // the skeleton's real bow, so every archery blessing works
         }
         if (isBusy(event.getEntity())) {
             event.setCanceled(true);
-            // no swing, no re-equip bob: the client fails it (nothing more to try — the off hand is empty)
+            // no swing, no reequip bob
             event.setCancellationResult(event.getLevel().isClientSide ? InteractionResult.FAIL : InteractionResult.CONSUME);
             if (event.getEntity() instanceof ServerPlayer player && event.getHand() == InteractionHand.MAIN_HAND) {
                 rightClick(player, null);
@@ -259,7 +237,6 @@ public final class PuppetEvents {
         }
     }
 
-    /** puppets can't dig. */
     @SubscribeEvent
     public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
         if (isBusy(event.getEntity())) {
@@ -274,7 +251,7 @@ public final class PuppetEvents {
         }
     }
 
-    /** a puppet tool never becomes an item in the world (a death's drops, a stray toss): it only exists in a puppet's hands. */
+    /** puppet tools never become world items, they only exist while worn */
     @SubscribeEvent
     public static void onToolJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if (!event.getLevel().isClientSide && event.getEntity() instanceof net.minecraft.world.entity.item.ItemEntity item
@@ -283,11 +260,7 @@ public final class PuppetEvents {
         }
     }
 
-    /**
-     * the inventory's backstop, every couple of seconds: out of a puppet, a stash still waiting is handed back (the way a
-     * login does), and any puppet tool still about you is cleared away — so a crash or a missed step can't keep your
-     * things from you, or leave a witch's potions in your hotbar.
-     */
+    /** inventory backstop every couple of seconds, a stash still waiting gets handed back */
     @SubscribeEvent
     public static void onInventoryCheck(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.tickCount % 40 != 0 || isBusy(player) || !player.isAlive()) {
@@ -313,7 +286,6 @@ public final class PuppetEvents {
         }
     }
 
-    /** a puppet tool can't be thrown away — it bounces straight back into your hands. */
     @SubscribeEvent
     public static void onToss(net.neoforged.neoforge.event.entity.item.ItemTossEvent event) {
         ItemStack stack = event.getEntity().getItem();
@@ -323,7 +295,6 @@ public final class PuppetEvents {
         }
     }
 
-    /** and can't be swapped into the offhand. */
     @SubscribeEvent
     public static void onSwapHands(net.neoforged.neoforge.event.entity.living.LivingSwapItemsEvent.Hands event) {
         if (event.getEntity() instanceof Player player && isBusy(player)) {
@@ -331,7 +302,6 @@ public final class PuppetEvents {
         }
     }
 
-    /** nothing goes into the stashed inventory while you're a puppet. */
     @SubscribeEvent
     public static void onPickup(ItemEntityPickupEvent.Pre event) {
         if (isBusy(event.getPlayer())) {
@@ -339,16 +309,21 @@ public final class PuppetEvents {
         }
     }
 
-    /** dazed mobs wake up; puppet tridents vanish quickly. */
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         thawDazed(event.getServer());
+        for (java.util.UUID id : NO_COOLDOWNS) {
+            ServerPlayer player = event.getServer().getPlayerList().getPlayer(id);
+            if (player != null) {
+                refreshCooldowns(player);  // the debug toggle
+            }
+        }
         trailGales();
         if (!ECHOES.isEmpty()) {
             tickEchoes(event.getServer().overworld().getGameTime());
         }
         SHOPS.keySet().removeIf(shop -> !(shop.getTradingPlayer() instanceof ServerPlayer customer)
-                || !(customer.containerMenu instanceof net.minecraft.world.inventory.MerchantMenu)); // closed shop windows
+                || !(customer.containerMenu instanceof net.minecraft.world.inventory.MerchantMenu));
         if (!PENDING_FLING.isEmpty()) {
             PENDING_FLING.forEach((hit, up) -> {
                 if (hit.isAlive()) {
@@ -374,7 +349,7 @@ public final class PuppetEvents {
         });
     }
 
-    /** speaking in chat while possessing something lets out the mob's own call (or nothing, if it has none). */
+    /** talking while possessed lets out the mob's own noise instead */
     @SubscribeEvent
     public static void onChat(net.neoforged.neoforge.event.ServerChatEvent event) {
         ServerPlayer player = event.getPlayer();
@@ -385,7 +360,7 @@ public final class PuppetEvents {
         }
     }
 
-    /** a puppet that dies is stepped out of first (its inventory back before anything drops); a puppet's kills count. */
+    /** a dying puppet is stepped out of first so your inventory's back before anything drops */
     @SubscribeEvent
     public static void onDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -400,7 +375,6 @@ public final class PuppetEvents {
         }
     }
 
-    /** lightning strikes a puppet (a creeper charges). */
     @SubscribeEvent
     public static void onLightning(EntityStruckByLightningEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -419,13 +393,13 @@ public final class PuppetEvents {
         }
     }
 
-    /** a crash mid-possession leaves the puppet (and your inventory) saved on you — put both back on login. */
+    /** a crash mid-possession leaves the puppet and inventory saved on you, put both back on login */
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             player.setData(WitchModAttachments.PUPPET_BINDING_END, 0L);
             release(player, null, false);
-            revokeBatFlight(player); // in case only the flight survived a crash
+            revokeBatFlight(player);  // in case only the flight survived a crash
         }
     }
 }

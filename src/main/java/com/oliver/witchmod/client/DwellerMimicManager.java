@@ -9,7 +9,6 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -21,21 +20,14 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * the Dweller MIMIC — its own event, NOT the Delusions curse. Where Delusions is a wandering hallucination
- * (fake players going about their business, "am I seeing things?"), the mimic is ONE impostor wearing a real
- * player's face that just stands and STARES at you, unnaturally still, and then drops the mask: it dissolves
- * into shadow with the Dweller's scream, implying the thing stalking you was wearing that face all along.
- *
- * <p>It reuses the {@link DelusionPlayer} body only for the skin-mirroring render (pinned into a stare via
- * {@link DelusionPlayer#setStalkerStare}); the whole staging + reveal here is bespoke. Victim-only and
- * client-driven off the single synced {@link WitchModAttachments#DWELLER_MIMIC} session value, like the rest
- * of the curse — nobody else has an entity to see.
+ * the dweller mimic. not delusions, this is one impostor wearing a real face that just stands there staring, then drops
+ * the mask. sometimes it's a jumpscare
  */
 public final class DwellerMimicManager {
     private static long lastSession;
     private static DelusionPlayer impostor;
     private static int ticks;
-    private static int stareTicks;   // consecutive ticks the victim has held it in view
+    private static int stareTicks;
     private static boolean revealed;
 
     private DwellerMimicManager() {}
@@ -56,10 +48,10 @@ public final class DwellerMimicManager {
         }
         if (session != lastSession) {
             lastSession = session;
-            spawn(mc, victim, level, session); // a new impostor is due
+            spawn(mc, victim, level, session);
         }
         if (impostor == null || revealed) {
-            return; // already revealed / nothing to drive; wait for the session to clear
+            return;
         }
         if (impostor.isRemoved() || impostor.level() != level) {
             clear();
@@ -70,14 +62,13 @@ public final class DwellerMimicManager {
         boolean watched = isWatched(victim, impostor);
         stareTicks = watched ? stareTicks + 1 : 0;
 
-        // the reveal is EARNED by catching it staring back for a beat, or simply comes once the window is up.
+        // the reveal is earned by catching it staring, or just comes when the window's up
         int window = Config.DWELLER_MIMIC_BURST_TICKS.get();
         if (stareTicks >= 12 || ticks >= window) {
             reveal(level, victim);
         }
     }
 
-    /** drops the mask: the familiar face dissolves into shadow where it stood, with the Dweller's scream. */
     private static void reveal(ClientLevel level, LocalPlayer victim) {
         revealed = true;
         if (impostor == null) {
@@ -94,9 +85,9 @@ public final class DwellerMimicManager {
             level.addParticle(ParticleTypes.SMOKE, p.x, p.y + 1.0, p.z,
                     (level.random.nextDouble() - 0.5) * 0.3, level.random.nextDouble() * 0.3, (level.random.nextDouble() - 0.5) * 0.3);
         }
-        // the mask drops with the glitchy ENRAGED scream — the impostor was the Dweller all along.
+        // the impostor was the dweller all along, shocker
         level.playLocalSound(p.x, p.y, p.z, com.oliver.witchmod.data.WitchModSounds.DWELLER_ENRAGED.get(), SoundSource.HOSTILE, 1.1F, 1.0F, false);
-        // A dread-scaling chance that the reveal is a full JUMPSCARE — a bright flash into darkness.
+        // dread scaled chance it's a full jumpscare
         float dread = victim.getData(WitchModAttachments.DWELLER_DREAD);
         if (level.random.nextFloat() < net.minecraft.util.Mth.lerp(dread, 0.2F, 0.85F)) {
             ClientCurseHandler.triggerDwellerFlash(8);
@@ -143,7 +134,6 @@ public final class DwellerMimicManager {
         revealed = false;
     }
 
-    /** in the view cone, in line of sight, at a believable distance — you've clocked it looking back. */
     private static boolean isWatched(LocalPlayer victim, DelusionPlayer imp) {
         Vec3 eye = victim.getEyePosition();
         Vec3 theirEye = imp.getEyePosition();
@@ -153,14 +143,13 @@ public final class DwellerMimicManager {
             return false;
         }
         if (victim.getViewVector(1.0F).dot(delta.scale(1.0 / d)) < 0.985) {
-            return false; // must be looking fairly directly at it
+            return false;
         }
         HitResult blocked = victim.level().clip(new ClipContext(
                 eye, theirEye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, victim));
         return blocked.getType() == HitResult.Type.MISS;
     }
 
-    /** A real player on the server (their face is one you'd recognise); yourself only if you're alone. */
     private static PlayerInfo pickPlayerToMirror(Minecraft mc, LocalPlayer victim, long seed) {
         if (mc.getConnection() == null) {
             return null;
@@ -177,10 +166,10 @@ public final class DwellerMimicManager {
         if (!others.isEmpty()) {
             return others.get(Math.floorMod(seed, others.size()));
         }
-        return self; // alone on the server: the face it wears can only be your own
+        return self;  // alone, it can only wear your face
     }
 
-    /** A believable spot at a distance, preferably just out of your current view so you TURN and find it. */
+    /** just out of view so you have to turn and find it */
     private static Vec3 findSpawnSpot(ClientLevel level, LocalPlayer victim, RandomSource rng) {
         Vec3 fallback = null;
         for (int attempt = 0; attempt < 40; attempt++) {
@@ -198,7 +187,7 @@ public final class DwellerMimicManager {
             }
             Vec3 toSpot = spot.add(0.0, 1.0, 0.0).subtract(victim.getEyePosition()).normalize();
             if (victim.getViewVector(1.0F).dot(toSpot) < 0.3) {
-                return spot; // out of view — better
+                return spot;
             }
         }
         return fallback;

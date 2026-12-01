@@ -8,18 +8,18 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 
 /**
- * the immortal snail — an unkillable puppet with no ai; {@code CurseSnail} owns its position and teleports it
- * each tick. only materialises near the victim; far away the curse advances a virtual position instead.
+ * the immortal snail. unkillable, no ai, the curse moves it every tick. only real when close to the victim, the curse
+ * tracks a virtual position otherwise
  */
 public final class SnailEntity extends PathfinderMob {
     public SnailEntity(EntityType<? extends SnailEntity> type, Level level) {
         super(type, level);
         setNoAi(true);
         setNoGravity(true);
-        setSilent(true); // the curse plays its sounds itself
+        setSilent(true);  // the curse plays its sounds itself
         setInvulnerable(true);
         setCustomNameVisible(false);
-        this.noPhysics = true; // slides straight through walls — boxing yourself in won't save you
+        this.noPhysics = true;  // slides straight through walls, boxing yourself in wont save you
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -30,19 +30,19 @@ public final class SnailEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        // none — the curse drives it
+        // none, the curse drives it
     }
 
-    /** transient: never written to disk, so a reload leaves no orphan (the curse re-materialises it). */
+    /** not saved, the curse rematerialises it */
     @Override
     public boolean shouldBeSaved() {
         return false;
     }
 
-    // --- Immortal + inert ---------------------------------------------------------------------------------
+    // immortal + inert
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        return false; // you cannot kill the snail
+        return false;  // you cannot kill the snail
     }
 
     @Override
@@ -57,11 +57,11 @@ public final class SnailEntity extends PathfinderMob {
 
     @Override
     protected void doPush(net.minecraft.world.entity.Entity entity) {
-        // it does not get shoved off course
+        // it doesnt get shoved
     }
 
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false; // the curse manages its lifetime, not vanilla despawn rules
+        return false;  // the curse manages it, not vanilla despawn
     }
 }

@@ -18,10 +18,8 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 /**
- * puppeteer: the strider. no move of its own — it's a lava walker: it stands on lava (LivingEntityFluidMixin, the real
- * strider's canStandOnFluid) and runs quick across it, fire can't touch it, and out of the warm it shivers (the cold,
- * purple look) and slows. water and rain hurt it. ridden like a pig — a saddle, then a rider with a warped fungus on a
- * stick steers and boosts (RideSteering) — the one mount that crosses lava. lured by warped fungus.
+ * the strider. no move, it's a lava walker: stands on lava and runs fast across it, fire cant touch it, and out of the
+ * warm it shivers and slows. water hurts. ridden like a pig with warped fungus
  */
 public final class StriderBehaviour implements PuppetBehaviour {
     public static final StriderBehaviour INSTANCE = new StriderBehaviour();
@@ -30,13 +28,13 @@ public final class StriderBehaviour implements PuppetBehaviour {
 
     private static final ResourceLocation STRIDER_WARMTH_ID = EffectUtil.modifierId("puppeteer_strider_warmth");
 
-    /** shivering out of the warm (PUPPET_DASH_POWER 1, synced for the cold look). */
+    /** dash power 1, synced for the cold look */
     public static boolean cold(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.STRIDER
                 && player.getData(WitchModAttachments.PUPPET_DASH_POWER) == 1;
     }
 
-    /** vanilla's warmth test: on or in a warm block (lava, magma, a lava cauldron...), or wading in lava. */
+    /** vanilla's warmth test */
     private static boolean warm(ServerPlayer player) {
         BlockPos at = player.blockPosition();
         return player.level().getBlockState(at).is(BlockTags.STRIDER_WARM_BLOCKS)
@@ -50,22 +48,20 @@ public final class StriderBehaviour implements PuppetBehaviour {
         if (cold != cold(player)) {
             player.setData(WitchModAttachments.PUPPET_DASH_POWER, cold ? 1 : 0);
         }
-        // quick on lava, sluggish in the cold (vanilla: 0.55 vs 0.35 of its speed)
+        // vanilla: 0.55 vs 0.35 of its speed
         double warmth = cold ? -Config.PUPPETEER_STRIDER_COLD_SLOW.get() : Config.PUPPETEER_STRIDER_LAVA_SPEED.get();
         net.minecraft.world.entity.ai.attributes.AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         AttributeModifier had = speed == null ? null : speed.getModifier(STRIDER_WARMTH_ID);
-        if (had == null || had.amount() != warmth) { // (only on a change, or it'd re-sync every tick)
+        if (had == null || had.amount() != warmth) {  // only on a change, or it'd resync every tick
             EffectUtil.addModifier(player, Attributes.MOVEMENT_SPEED, STRIDER_WARMTH_ID, warmth, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         }
-        // water and rain sting it, as they do a real strider
         if (player.isInWaterRainOrBubble()) {
             player.hurt(player.damageSources().drown(), 1.0F);
         }
-        FarmAnimalBehaviour.lure(player, type); // someone holding warped fungus draws it in
+        FarmAnimalBehaviour.lure(player, type);
         RideSteering.tick(player);
     }
 
-    /** a saddle goes on; saddled, another player climbs aboard. */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         return RideSteering.interact(user, hand, stack, puppet, type);
@@ -77,13 +73,11 @@ public final class StriderBehaviour implements PuppetBehaviour {
         RideSteering.clear(player);
     }
 
-    /** a strider never attacks. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return false;
     }
 
-    /** no move: the hud just shows how it's ridden. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
     }

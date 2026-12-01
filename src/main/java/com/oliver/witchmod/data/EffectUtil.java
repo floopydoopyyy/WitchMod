@@ -12,7 +12,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 
 import com.oliver.witchmod.WitchMod;
 
-/** small shared helpers for {@link Effect} implementations (attribute modifiers, timed effects, interval/chance). */
+/** small shared helpers for effects */
 public final class EffectUtil {
     private EffectUtil() {}
 
@@ -34,7 +34,7 @@ public final class EffectUtil {
         }
     }
 
-    /** applies a vanilla status effect sized to our own {@code durationTicks}, not vanilla's timer. */
+    /** vanilla effect sized to our duration, not vanilla's timer */
     public static void addTimedEffect(ServerPlayer target, Holder<MobEffect> mobEffect, int durationTicks, int amplifier) {
         target.addEffect(new MobEffectInstance(mobEffect, durationTicks, amplifier, false, true));
     }
@@ -43,7 +43,7 @@ public final class EffectUtil {
         target.removeEffect(mobEffect);
     }
 
-    /** true every {@code intervalTicks}, off the effect's own remaining-ticks countdown. */
+    /** true every interval, off the effect's own countdown */
     public static boolean every(int ticksRemaining, int intervalTicks) {
         return ticksRemaining % intervalTicks == 0;
     }

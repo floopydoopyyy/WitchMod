@@ -18,16 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
-/**
- * literally no damage type can apply knockback.
- *
- * <p>Done with the two vanilla knockback-resistance attributes cranked to their maximum: {@code
- * KNOCKBACK_RESISTANCE = 1.0} zeroes attack/melee knockback and {@code EXPLOSION_KNOCKBACK_RESISTANCE = 1.0}
- * zeroes explosion (and wind-charge) knockback. the hook below also cancels
- * {@code LivingKnockBackEvent} outright as a guarantee for any attack path. The modifiers are TRANSIENT, so
- * {@code onTick} re-applies them if a world reload dropped them (the standard trap — {@code onApply} doesn't
- * re-run on reload).
- */
+/** literally no knockback from anything. both knockback resistance attributes cranked to max */
 public final class BlessingAnchor extends Effect {
     private static final ResourceLocation KB_ID = EffectUtil.modifierId("blessing_anchor_kb");
     private static final ResourceLocation EXPLOSION_KB_ID = EffectUtil.modifierId("blessing_anchor_explosion_kb");
@@ -36,7 +27,6 @@ public final class BlessingAnchor extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 24, () -> Items.CHAIN);
     }
 
-    /** you find out the first time */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -49,7 +39,7 @@ public final class BlessingAnchor extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        // self-heal: re-apply if a reload dropped the transient modifiers.
+        // reapply if a reload dropped the transient modifiers
         if (target.getAttribute(Attributes.KNOCKBACK_RESISTANCE) != null
                 && target.getAttribute(Attributes.KNOCKBACK_RESISTANCE).getModifier(KB_ID) == null) {
             applyModifiers(target);
@@ -69,13 +59,11 @@ public final class BlessingAnchor extends Effect {
                 AttributeModifier.Operation.ADD_VALUE);
     }
 
-    /** immovable: no attack or projectile knockback at all. discovered on the first shove resisted. */
     @Override
     public void onKnockback(ServerPlayer self, LivingKnockBackEvent event) {
         event.setCanceled(true);
         markDiscoveredByVictim(self);
-        // a very subtle "braced" cue — a soft chain tink and a few sparks at the feet — so a shove that went
-        // nowhere reads as being planted rather than as nothing happening
+        // a subtle braced cue so you know a shove got eaten
         ServerLevel level = self.serverLevel();
         level.playSound(null, self.blockPosition(), SoundEvents.CHAIN_HIT, SoundSource.PLAYERS, 0.18F, 0.7F);
         level.sendParticles(ParticleTypes.CRIT, self.getX(), self.getY() + 0.1, self.getZ(), 4, 0.22, 0.03, 0.22, 0.0);

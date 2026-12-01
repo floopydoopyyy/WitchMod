@@ -12,7 +12,6 @@ import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -24,9 +23,8 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * tracks placed ledger blocks (so a landed hex reacts without a world scan) and streams glyphs + a chime into
- * each ledger within {@link Config#LEDGER_RANGE} when a cast is logged. the registry is per-session (filled on
- * place/open, cleared on break) — a ledger only glows once placed/opened this session, but its log-reading always works.
+ * keeps track of placed ledgers so casts can find them without scanning the world, and streams glyphs into them when
+ * something lands
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class LedgerFeedback {
@@ -61,8 +59,7 @@ public final class LedgerFeedback {
         }
     }
 
-    // the registry is in-memory, so a restart/reload would lose it — re-register ledgers as their chunks load
-    // (same as the Warding Totem) so a placed ledger keeps recording without needing to be opened first.
+    // the registry is memory only, so ledgers re-register as their chunks load
     @SubscribeEvent
     static void onChunkLoad(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ServerLevel level)) {
@@ -90,7 +87,6 @@ public final class LedgerFeedback {
         }
     }
 
-    /** push a logged cast into every registered Ledger within range of where it happened (event-driven, no scan). */
     public static void record(com.oliver.witchmod.data.LedgerLog.Entry e) {
         if (e.pos().isEmpty()) {
             return;
@@ -121,7 +117,6 @@ public final class LedgerFeedback {
         }
     }
 
-    /** streams particles + a chime into every Ledger within range of a landed hex at {@code from}. */
     public static void pulse(ServerLevel level, Vec3 from, boolean blessing) {
         Set<BlockPos> set = LEDGERS.get(level.dimension());
         if (set == null || set.isEmpty()) {
@@ -133,7 +128,7 @@ public final class LedgerFeedback {
                 continue;
             }
             if (!level.getBlockState(lp).is(WitchModBlocks.LEDGER.get())) {
-                continue; // stale registry entry (removed by piston/explosion) — skip
+                continue;  // stale entry, got pistoned or blown up
             }
             streamInto(level, from, lp, blessing);
         }
@@ -144,21 +139,18 @@ public final class LedgerFeedback {
         Vec3 src = from.add(0.0, 1.0, 0.0);
         DustParticleOptions dust = blessing ? BLESS_DUST : CURSE_DUST;
 
-        // ENCHANT glyphs: spawned AT the ledger with velocity pointing back to the hex, so vanilla flies them
-        // FROM the hex INTO the ledger (the enchanting-table-into-book effect).
+        // spawned at the ledger with velocity back to the cast, vanilla's enchant glyphs fly home on their own
         for (int i = 0; i < 16; i++) {
             double ex = src.x + (level.random.nextDouble() - 0.5) * 0.9;
             double ey = src.y + level.random.nextDouble();
             double ez = src.z + (level.random.nextDouble() - 0.5) * 0.9;
             level.sendParticles(ParticleTypes.ENCHANT, to.x, to.y, to.z, 0, ex - to.x, ey - to.y, ez - to.z, 1.0);
         }
-        // A faint coloured trail down the line + an arrival puff at the block.
         for (int i = 0; i <= 8; i++) {
             Vec3 at = src.lerp(to, i / 8.0);
             level.sendParticles(dust, at.x, at.y, at.z, 1, 0.02, 0.02, 0.02, 0.0);
         }
         level.sendParticles(dust, to.x, to.y, to.z, 12, 0.12, 0.15, 0.12, 0.0);
-        // A subtle pencil-scratch as the entry is written in.
         level.playSound(null, lp, com.oliver.witchmod.data.WitchModSounds.LEDGER_WRITE.get(), SoundSource.BLOCKS, 0.7F, 1.0F);
     }
 }

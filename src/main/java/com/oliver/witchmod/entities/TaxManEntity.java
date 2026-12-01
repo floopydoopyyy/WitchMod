@@ -37,10 +37,9 @@ import com.oliver.witchmod.data.TaxValues;
 import com.oliver.witchmod.data.WitchModTags;
 
 /**
- * the tax man — an unkillable, unpushable humanoid (immovable ≠ motionless) who turns up for the audit curse
- * and physically walks the property: chests → floor items → your inventory, actually opening each container.
- * takes by value ({@link TaxValues}), not item count, up to a small cap. if the {@link TaxBank} is full he
- * stops taking rather than discarding — items are never voided.
+ * the tax man. unkillable, unpushable, turns up for the taxes curse and actually walks your property opening chests and
+ * taking stuff by value. if you've got your stuff in an ender chest he places his own and rifles yours, nice try. also
+ * delivers the bank back for payday
  */
 public final class TaxManEntity extends Mob {
     private enum Phase { ARRIVING, TRAVELLING, RIFLING, LEAVING }
@@ -55,18 +54,18 @@ public final class TaxManEntity extends Mob {
     @Nullable
     private BlockPos enderChestPos;
     @Nullable
-    private BlockPos openContainer;   // the one whose lid we've animated open
+    private BlockPos openContainer;
     @Nullable
     private BlockPos targetContainer;
     @Nullable
     private ItemEntity targetItem;
     private boolean targetingVictim;
-    private boolean enderChestTarget; // the current container target is his placed ender chest (rifles YOUR ender inv)
+    private boolean enderChestTarget;  // his placed ender chest, rifling yours
     @Nullable
     private UUID victimId;
     private final List<BlockPos> searched = new ArrayList<>();
 
-    // --- Delivery mode (the Tax Man BLESSING) — he hands the bank back instead of confiscating ----------
+    // delivery mode, the payday blessing
     private boolean delivering;
     private boolean paidOut;
     private int deliveryTicks;
@@ -83,7 +82,7 @@ public final class TaxManEntity extends Mob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 100.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.3)      // an unhurried but purposeful walk
+                .add(Attributes.MOVEMENT_SPEED, 0.3)       // unhurried but purposeful
                 .add(Attributes.FOLLOW_RANGE, 32.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);
     }
@@ -92,22 +91,20 @@ public final class TaxManEntity extends Mob {
         this.victimId = victim.getUUID();
     }
 
-    /** put him in DELIVERY mode: he'll walk up to {@code recipient}, hand over the bank (or a gift), and go. */
     public void assignDelivery(ServerPlayer recipient) {
         this.victimId = recipient.getUUID();
         this.delivering = true;
     }
 
-    /** true once he's actually handed the goods over (the blessing waits for him to leave, then ends). */
     public boolean hasPaidOut() {
         return paidOut;
     }
 
-    // --- Unkillable and unmovable, but not motionless ---------------------------------------------------
+    // unkillable and unmovable, but not motionless
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        return false; // you cannot fight the taxman
+        return false;  // you cannot fight the taxman
     }
 
     @Override
@@ -117,7 +114,7 @@ public final class TaxManEntity extends Mob {
 
     @Override
     protected void doPush(Entity entity) {
-        // he does not get shoved out of the way
+        // he doesnt get shoved
     }
 
     @Override
@@ -134,17 +131,13 @@ public final class TaxManEntity extends Mob {
         return false;
     }
 
-    /**
-     * A DELIVERY Tax Man (the blessing) is a one-off event, so it isn't written to disk — that way a relog or
-     * restart mid-hand-off leaves no orphan and the blessing simply re-sends him. A CONFISCATING Tax Man (the
-     * curse) still persists, because his visit needs to survive a reload.
-     */
+    /** a delivery one's a one-off, not saved, so a reload cant give a double payday */
     @Override
     public boolean shouldBeSaved() {
         return !delivering && super.shouldBeSaved();
     }
 
-    // --- The visit --------------------------------------------------------------------------------------
+    // the visit
 
     @Override
     public void tick() {
@@ -161,8 +154,7 @@ public final class TaxManEntity extends Mob {
             return;
         }
 
-        // he keeps an eye on you whenever he isn't reading a chest — being watched by a bureaucrat is most
-        // of the effect.
+        // watches you whenever he's not reading a chest, being watched by a bureaucrat is most of it
         if (victim != null && phase != Phase.RIFLING) {
             getLookControl().setLookAt(victim, 30.0F, 30.0F);
         }
@@ -179,9 +171,8 @@ public final class TaxManEntity extends Mob {
         }
     }
 
-    // --- Delivery (the blessing) ------------------------------------------------------------------------
+    // delivery
 
-    /** walk up to the recipient, drop the goods in front of them, linger a beat, then leave for good. */
     private void tickDelivery(ServerLevel level, @Nullable ServerPlayer recipient) {
         if (recipient == null) {
             depart(level);
@@ -191,13 +182,13 @@ public final class TaxManEntity extends Mob {
 
         if (!paidOut) {
             deliveryTicks++;
-            // walk in, but don't path forever if something's in the way — pay out where we stand after a bit.
+            // walk in, but pay out where he stands if something's in the way
             if (distanceToSqr(recipient) > REACH * REACH && deliveryTicks < 300) {
                 getNavigation().moveTo(recipient, 1.0);
                 return;
             }
             payOut(level, recipient);
-            leaveTimer = 40; // stand there a moment so it reads as a hand-off, not a teleport-drop
+            leaveTimer = 40;  // stand a moment so it reads as a hand-off
             return;
         }
 
@@ -207,7 +198,7 @@ public final class TaxManEntity extends Mob {
         }
     }
 
-    /** empty the tax bank onto the floor in front of the recipient — or, if it's empty, a random gift. */
+    /** empty the bank in front of them, or a random gift if it's empty */
     private void payOut(ServerLevel level, ServerPlayer recipient) {
         paidOut = true;
         say(recipient, "refund");
@@ -229,13 +220,12 @@ public final class TaxManEntity extends Mob {
         level.playSound(null, blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL, 0.6F, 1.4F);
     }
 
-    /** the consolation gift when there's nothing banked: uniform emeralds & gold, diamonds biased low. */
     private static List<ItemStack> rollGift(net.minecraft.util.RandomSource random) {
         List<ItemStack> gift = new ArrayList<>();
         gift.add(new ItemStack(Items.EMERALD, 1 + random.nextInt(Config.TAXMAN_GIFT_EMERALDS_MAX.get())));
         gift.add(new ItemStack(Items.GOLD_INGOT, 1 + random.nextInt(Config.TAXMAN_GIFT_GOLD_MAX.get())));
         int diamondMax = Config.TAXMAN_GIFT_DIAMONDS_MAX.get();
-        int diamonds = Math.min(random.nextInt(diamondMax + 1), random.nextInt(diamondMax + 1)); // biased to 0
+        int diamonds = Math.min(random.nextInt(diamondMax + 1), random.nextInt(diamondMax + 1));  // biased to 0
         if (diamonds > 0) {
             gift.add(new ItemStack(Items.DIAMOND, diamonds));
         }
@@ -248,7 +238,7 @@ public final class TaxManEntity extends Mob {
             level.playSound(null, blockPosition(), SoundEvents.ILLUSIONER_PREPARE_MIRROR,
                     SoundSource.NEUTRAL, 0.8F, 1.2F);
         }
-        // walk up to the victim first, so the visit begins with him approaching YOU.
+        // walks up to you first so it starts with him approaching
         if (victim != null && distanceToSqr(victim) > 9.0) {
             getNavigation().moveTo(victim, 1.0);
         }
@@ -258,7 +248,6 @@ public final class TaxManEntity extends Mob {
         }
     }
 
-    /** walking to whatever he's decided to look at next. */
     private void tickTravelling(ServerLevel level, @Nullable ServerPlayer victim) {
         if (takenValue >= Config.TAXES_HAUL_CAP.get()) {
             say(victim, "satisfied");
@@ -294,14 +283,13 @@ public final class TaxManEntity extends Mob {
             return;
         }
 
-        // couldn't get there — give up on this one rather than pathing into a wall forever.
+        // couldnt get there, give up rather than walk into a wall forever
         if (phaseTicks > 60) {
             markSearched(targetContainer);
             chooseNextTarget(level, victim);
         }
     }
 
-    /** standing at an open container, taking a stack every so often. */
     private void tickRifling(ServerLevel level, @Nullable ServerPlayer victim) {
         if (targetContainer == null) {
             enter(Phase.TRAVELLING);
@@ -314,7 +302,7 @@ public final class TaxManEntity extends Mob {
         if (phaseTicks % Config.TAXES_COLLECT_INTERVAL.get() != 0) {
             return;
         }
-        // his placed ender chest shows YOUR ender inventory, not a block container of its own — so rifle that.
+        // his ender chest shows your ender inventory, so rifle that
         boolean took;
         if (enderChestTarget) {
             took = victim != null && takeOneFrom(victim.getEnderChestInventory(), victim);
@@ -327,16 +315,13 @@ public final class TaxManEntity extends Mob {
             level.playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.6F, 0.8F);
             return;
         }
-        // nothing (else) here — shut the lid and move on.
+        // nothing left, shut it and move on
         closeLid(level);
         markSearched(targetContainer);
         chooseNextTarget(level, victim);
     }
 
-    /**
-     * Picks the next thing to walk to, in the fixed priority order: an unsearched container, then a floor
-     * item, then the victim themselves.
-     */
+    /** fixed order: containers, floor items, then you */
     private void chooseNextTarget(ServerLevel level, @Nullable ServerPlayer victim) {
         closeLid(level);
         targetContainer = null;
@@ -360,7 +345,6 @@ public final class TaxManEntity extends Mob {
             return;
         }
 
-        // nothing left worth looking at.
         emptyHandedSweeps++;
         if (emptyHandedSweeps == 1 && takenValue == 0) {
             say(victim, "empty_handed");
@@ -374,7 +358,7 @@ public final class TaxManEntity extends Mob {
             say(victim, takenValue > 0 ? "satisfied" : "gave_up");
             enter(Phase.LEAVING);
         } else {
-            searched.clear(); // another lap, in case something changed
+            searched.clear();  // another lap in case something changed
             enter(Phase.TRAVELLING);
         }
     }
@@ -398,7 +382,7 @@ public final class TaxManEntity extends Mob {
         chooseNextTarget(level, victim);
     }
 
-    // --- Taking -----------------------------------------------------------------------------------------
+    // taking
 
     private boolean takeOneFrom(Container container, @Nullable ServerPlayer victim) {
         for (int slot = 0; slot < container.getContainerSize(); slot++) {
@@ -407,7 +391,7 @@ public final class TaxManEntity extends Mob {
                 continue;
             }
             if (!deposit(stack.copy(), victim)) {
-                return false; // bank full — leave it exactly where it is
+                return false;  // bank full, leave it where it is
             }
             container.setItem(slot, ItemStack.EMPTY);
             container.setChanged();
@@ -416,7 +400,7 @@ public final class TaxManEntity extends Mob {
         return false;
     }
 
-    /** @return false if the bank refused it, in which case the caller must NOT remove the items */
+    /** false = refused, dont remove the items */
     private boolean deposit(ItemStack stack, @Nullable ServerPlayer victim) {
         TaxBank bank = TaxBank.get(level().getServer());
         if (!bank.deposit(stack)) {
@@ -441,7 +425,7 @@ public final class TaxManEntity extends Mob {
         return false;
     }
 
-    // --- Finding things ---------------------------------------------------------------------------------
+    // finding things
 
     @Nullable
     private BlockPos nearestUnsearchedContainer(ServerLevel level) {
@@ -496,13 +480,9 @@ public final class TaxManEntity extends Mob {
         }
     }
 
-    // --- Lids -------------------------------------------------------------------------------------------
+    // lids
 
-    /**
-     * Actually animates the chest. Vanilla drives the lid through a block event ({@code id 1}, viewer count),
-     * which is what {@code ChestBlockEntity.triggerEvent} listens for — so this is the same mechanism a real
-     * player opening it would use, not a fake.
-     */
+    /** the real lid animation, vanilla does it with a block event */
     private void openLid(ServerLevel level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         level.blockEvent(pos, state.getBlock(), 1, 1);
@@ -530,7 +510,7 @@ public final class TaxManEntity extends Mob {
         return opening ? SoundEvents.CHEST_OPEN : SoundEvents.CHEST_CLOSE;
     }
 
-    // --- Ender chest gambit ------------------------------------------------------------------------------
+    // ender chest gambit
 
     private void placeEnderChest(ServerLevel level, @Nullable ServerPlayer victim) {
         placedEnderChest = true;
@@ -540,12 +520,11 @@ public final class TaxManEntity extends Mob {
         if (spot != null) {
             level.setBlockAndUpdate(spot, Blocks.ENDER_CHEST.defaultBlockState());
             enderChestPos = spot;
-            // route it through the SAME walk -> open (real lid) -> rifle -> close flow as any other chest,
-            // so it no longer teleport-grabs. tickRifling reads the victim's ender inventory for it.
+            // same walk, open, rifle, close as any other chest
             targetContainer = spot;
             enderChestTarget = true;
         } else if (victim != null) {
-            // nowhere to set it down (rare) — reach in directly rather than lose the gambit entirely.
+            // nowhere to put it down, reach in directly
             Container ender = victim.getEnderChestInventory();
             while (takeOneFrom(ender, victim)) {
                 swing(InteractionHand.MAIN_HAND);
@@ -553,7 +532,6 @@ public final class TaxManEntity extends Mob {
         }
     }
 
-    /** A replaceable cell with solid ground under it, next to him, to set the ender chest down on. */
     @Nullable
     private BlockPos findEnderChestSpot(ServerLevel level) {
         BlockPos self = blockPosition();
@@ -570,14 +548,13 @@ public final class TaxManEntity extends Mob {
     private void depart(ServerLevel level) {
         closeLid(level);
         if (enderChestPos != null && level.getBlockState(enderChestPos).is(Blocks.ENDER_CHEST)) {
-            level.removeBlock(enderChestPos, false); // he takes it with him
+            level.removeBlock(enderChestPos, false);  // he takes it with him
         }
         level.playSound(null, blockPosition(), SoundEvents.ILLUSIONER_MIRROR_MOVE,
                 SoundSource.NEUTRAL, 0.8F, 1.0F);
         discard();
     }
 
-    /** ends the visit early — used when the curse is cured out from under him. */
     public void dismiss() {
         if (level() instanceof ServerLevel serverLevel) {
             depart(serverLevel);

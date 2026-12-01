@@ -25,9 +25,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * client half of the newer Bedrock Moment bugs, driven off synced windows on the local player: Ghost Item,
- * input Lag, Texture Flicker, Sprint Reset, Language Error, Speed Blitz, Fake Kick and Fake BSOD. Kept
- * separate from {@link ClientCurseHandler} to isolate the pile of new handlers.
+ * client half of the newer bedrock moment bugs, all driven off synced windows on the local player. lag, swimming in
+ * air, fake kicks, fake bsods, you know, the bedrock experience
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class BedrockClientBugs {
@@ -36,8 +35,8 @@ public final class BedrockClientBugs {
     private record InputSnap(float forward, float left, boolean up, boolean down, boolean lft, boolean right,
                              boolean jump, boolean sneak) {}
 
-    private static final Deque<InputSnap> INPUT_BUF = new ArrayDeque<>();   // Input Lag
-    private static final Deque<Vec3> BLITZ_BUF = new ArrayDeque<>();        // Speed Blitz recorded moves
+    private static final Deque<InputSnap> INPUT_BUF = new ArrayDeque<>();
+    private static final Deque<Vec3> BLITZ_BUF = new ArrayDeque<>();
 
     private static final Item[] GHOST_ITEMS = {
         Items.DIRT, Items.DIAMOND, Items.GOLD_INGOT, Items.TNT, Items.EGG, Items.BONE, Items.COOKED_BEEF,
@@ -56,9 +55,7 @@ public final class BedrockClientBugs {
     private static int savedWinX = 0;
     private static int savedWinY = 0;
     private static Boolean savedFullscreen = null;
-    private static final int BSOD_GLITCH_TICKS = 7; // ~0.35s of "the machine is failing" before the blue screen
-
-    // ---- movement bugs (Input Lag + Speed Blitz) ----------------------------------------------------
+    private static final int BSOD_GLITCH_TICKS = 7;  // a bit of "the machine is dying" before the blue screen
 
     @SubscribeEvent
     static void onMovementInput(MovementInputUpdateEvent event) {
@@ -69,8 +66,7 @@ public final class BedrockClientBugs {
         }
         Input in = event.getInput();
 
-        // fake BSOD glitch pre-phase: dampen movement — and cut it out entirely in stutters — so it feels like
-        // the OS is dying under you just before the blue screen appears.
+        // bsod pre-glitch: dampen and stutter movement so it feels like the game's choking
         if (bsodGlitchPhase) {
             in.forwardImpulse *= 0.15F;
             in.leftImpulse *= 0.15F;
@@ -80,7 +76,7 @@ public final class BedrockClientBugs {
             return;
         }
 
-        // speed Blitz: FREEZE (record + zero) then a 3x replay (still zero here; driven by velocity in tick).
+        // speed blitz: freeze and record, then replay at 3x
         long blitzEnd = player.getData(WitchModAttachments.BEDROCK_SPEEDBLITZ_END);
         if (blitzEnd != Long.MIN_VALUE && mc.level.getGameTime() < blitzEnd) {
             long freezeEnd = player.getData(WitchModAttachments.BEDROCK_SPEEDBLITZ_FREEZE);
@@ -94,7 +90,7 @@ public final class BedrockClientBugs {
             return;
         }
 
-        // input Lag: apply the input from `delay` ticks ago.
+        // input lag: use the input from a few ticks ago
         long lagEnd = player.getData(WitchModAttachments.BEDROCK_INPUT_LAG);
         if (lagEnd != Long.MIN_VALUE && mc.level.getGameTime() < lagEnd) {
             INPUT_BUF.addLast(new InputSnap(in.forwardImpulse, in.leftImpulse, in.up, in.down, in.left, in.right, in.jumping, in.shiftKeyDown));
@@ -109,7 +105,7 @@ public final class BedrockClientBugs {
                 in.jumping = s.jump();
                 in.shiftKeyDown = s.sneak();
             } else {
-                zero(in); // buffer still filling — the initial "lag"
+                zero(in);  // buffer still filling
             }
         } else if (!INPUT_BUF.isEmpty()) {
             INPUT_BUF.clear();
@@ -127,8 +123,6 @@ public final class BedrockClientBugs {
         in.shiftKeyDown = false;
     }
 
-    // ---- tick bugs (Sprint Reset, Language, Fake Kick, Fake BSOD, Speed Blitz replay) ----------------
-
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -138,14 +132,13 @@ public final class BedrockClientBugs {
         }
         long now = mc.level.getGameTime();
 
-        // sprint Reset — sprint cuts out for 5 of every 24 ticks.
+        // sprint reset: sprint cuts out for 5 of every 24 ticks
         long sprintEnd = player.getData(WitchModAttachments.BEDROCK_SPRINT_RESET);
         if (sprintEnd != Long.MIN_VALUE && now < sprintEnd && now % 24 < 5) {
             mc.options.keySprint.setDown(false);
             player.setSprinting(false);
         }
 
-        // speed Blitz replay — drain 3 recorded moves per tick as a velocity burst (≈3x).
         long blitzEnd = player.getData(WitchModAttachments.BEDROCK_SPEEDBLITZ_END);
         long freezeEnd = player.getData(WitchModAttachments.BEDROCK_SPEEDBLITZ_FREEZE);
         if (blitzEnd != Long.MIN_VALUE && now >= freezeEnd && now < blitzEnd && !BLITZ_BUF.isEmpty()) {
@@ -160,13 +153,11 @@ public final class BedrockClientBugs {
             BLITZ_BUF.clear();
         }
 
-        // language Error — swap to pirate/welsh, restore after.
         long langEnd = player.getData(WitchModAttachments.BEDROCK_LANGUAGE);
         boolean langActive = langEnd != Long.MIN_VALUE && now < langEnd;
         if (langActive && !languageSwapped) {
             languageSwapped = true;
-            // any of Minecraft's joke/novelty languages (Pirate, LOLCAT, Upside-down, Anglish...) plus Welsh —
-            // but only ones actually present on this build, so it doesn't keep falling back to the same one.
+            // any of the joke languages, plus welsh
             String[] fun = {"en_pt", "lol_us", "en_ud", "cy_gb", "enp", "tok"};
             java.util.List<String> valid = new java.util.ArrayList<>();
             for (String c : fun) {
@@ -179,10 +170,9 @@ public final class BedrockClientBugs {
             setLanguage(mc, pick);
         } else if (!langActive && languageSwapped) {
             languageSwapped = false;
-            setLanguage(mc, null); // restore (no resource reload)
+            setLanguage(mc, null);  // no resource reload
         }
 
-        // fake Kick — a changed nonce pops the (fake) disconnect screen.
         long kickNonce = player.getData(WitchModAttachments.BEDROCK_FAKE_KICK);
         if (kickNonce != 0L && kickNonce != fakeKickSeen) {
             fakeKickSeen = kickNonce;
@@ -197,32 +187,26 @@ public final class BedrockClientBugs {
         tickHungry(mc, player);
     }
 
-    /**
-     * air Swimming: while the window is open and you're OUT of water, you SWIM through the air exactly like
-     * it's water — the swimming/crawling pose, near-neutral buoyancy, and moving forward strokes you along
-     * your look direction (up, down, around). Force-cancelled when the window ends (you drop).
-     */
+    /** air swimming: swim through the air like it's water, outside of water */
     private static void tickAirSwim(Minecraft mc, LocalPlayer player) {
         long end = player.getData(WitchModAttachments.BEDROCK_AIR_SWIM);
         if (mc.level == null || end == Long.MIN_VALUE || mc.level.getGameTime() >= end
                 || player.isInWater() || player.getAbilities().flying) {
             return;
         }
-        // the crawl/swim pose in mid-air (both flags — one drives the pose, one the animation).
+        // both flags, one does the pose and one the animation
         player.setSwimming(true);
         player.setPose(net.minecraft.world.entity.Pose.SWIMMING);
-        player.setSprinting(true); // vanilla ties the swim animation to sprinting
+        player.setSprinting(true);  // vanilla ties the swim animation to sprinting
 
         Vec3 v = player.getDeltaMovement();
         Vec3 nv;
         if (mc.options.keyUp.isDown()) {
-            // swim toward where you're looking — full 3D, like a real swim stroke.
             nv = v.scale(0.55).add(player.getLookAngle().scale(0.11));
         } else {
-            // coast + near-neutral buoyancy (barely sinks) when not stroking.
             nv = new Vec3(v.x * 0.85, v.y * 0.35, v.z * 0.85);
         }
-        double cap = 0.4; // swim speed cap
+        double cap = 0.4;
         if (nv.length() > cap) {
             nv = nv.normalize().scale(cap);
         }
@@ -234,12 +218,7 @@ public final class BedrockClientBugs {
     private static int hungryHold = 0;
     private static int hungrySlot = -1;
 
-    /**
-     * hungry: while the window is open, holding right-click "eats" whatever is in your main hand — eat FX build
-     * over the eat duration and, if you let it finish, the server consumes one (via a C2S packet). Releasing
-     * early cancels it. (For non-food items the exact arm animation can't be forced without item mixins, so
-     * it's sold with the eat sounds + particles.)
-     */
+    /** hungry: holding right click eats whatever you're holding, whether or not it's food */
     private static void tickHungry(Minecraft mc, LocalPlayer player) {
         long end = player.getData(WitchModAttachments.BEDROCK_HUNGRY);
         boolean active = mc.level != null && end != Long.MIN_VALUE && mc.level.getGameTime() < end;
@@ -253,7 +232,7 @@ public final class BedrockClientBugs {
             }
         }
         hungryHold++;
-        player.swinging = true; // wag the arm so it reads as gnawing at it
+        player.swinging = true;
         if (hungryHold % 4 == 0) {
             player.level().playLocalSound(player.getX(), player.getY(), player.getZ(),
                     net.minecraft.sounds.SoundEvents.GENERIC_EAT, net.minecraft.sounds.SoundSource.PLAYERS, 0.5F, 1.0F, false);
@@ -263,19 +242,14 @@ public final class BedrockClientBugs {
                         player.getX(), player.getEyeY() - 0.2, player.getZ(), 0, 0, 0);
             }
         }
-        if (hungryHold >= 32) { // eat duration reached — consume one
+        if (hungryHold >= 32) {
             hungryHold = 0;
             net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                     new com.oliver.witchmod.network.WitchModNetwork.BedrockHungryEatPayload());
         }
     }
 
-    /**
-     * fake BSOD, made believable: a short GLITCH pre-phase where the machine looks like it's "coping" —
-     * MC's own audio cuts out, the window jitters (windowed) and the screen stutter-flickers black while input
-     * is dampened — THEN it forces fullscreen and the chosen blue-screen ROLLS down from the top and holds
-     * (see {@link FakeBsodScreen}). 50% the standard image, 50% one of the three funny ones. Restores on end.
-     */
+    /** fake bsod. a short glitchy phase first so it's believable */
     private static void tickBsod(Minecraft mc, LocalPlayer player, long now) {
         long bsodEnd = player.getData(WitchModAttachments.BEDROCK_BSOD);
         boolean bsod = bsodEnd != Long.MIN_VALUE && now < bsodEnd;
@@ -291,10 +265,9 @@ public final class BedrockClientBugs {
                 savedWinX = wx[0];
                 savedWinY = wy[0];
             }
-            mc.getSoundManager().pause(); // cut MC's own audio from the first glitch tick (never other apps)
+            mc.getSoundManager().pause();  // only mutes minecraft, never other apps
             long elapsed = now - bsodStartTick;
             if (elapsed < BSOD_GLITCH_TICKS) {
-                // "Device coping": jitter the window (if windowed); the flicker + input dampen run off this flag.
                 bsodGlitchPhase = true;
                 if (!mc.getWindow().isFullscreen()) {
                     org.lwjgl.glfw.GLFW.glfwSetWindowPos(mc.getWindow().getWindow(),
@@ -303,7 +276,7 @@ public final class BedrockClientBugs {
             } else {
                 bsodGlitchPhase = false;
                 if (savedFullscreen != null && !savedFullscreen && !mc.getWindow().isFullscreen()) {
-                    org.lwjgl.glfw.GLFW.glfwSetWindowPos(mc.getWindow().getWindow(), savedWinX, savedWinY); // undo jitter
+                    org.lwjgl.glfw.GLFW.glfwSetWindowPos(mc.getWindow().getWindow(), savedWinX, savedWinY);
                     mc.options.fullscreen().set(true);
                 }
                 if (!(mc.screen instanceof FakeBsodScreen)) {
@@ -329,16 +302,10 @@ public final class BedrockClientBugs {
 
     private static net.minecraft.locale.Language savedLangObj = null;
 
-    /**
-     * swaps the client's active translations WITHOUT a resource reload — builds the target language directly
-     * with {@code ClientLanguage.loadFrom} and injects it via {@code Language.inject}, exactly like the
-     * language screen does internally but without touching resource packs. Purely client render — nothing is
-     * sent to the server, and the player's real language setting is never changed. Restore re-injects the
-     * saved language object.
-     */
+    /** swaps translations without a resource reload */
     private static void setLanguage(Minecraft mc, String code) {
         try {
-            if (code == null) { // restore
+            if (code == null) {
                 if (savedLangObj != null) {
                     net.minecraft.locale.Language.inject(savedLangObj);
                     savedLangObj = null;
@@ -350,11 +317,9 @@ public final class BedrockClientBugs {
                     mc.getResourceManager(), java.util.List.of("en_us", code), false);
             net.minecraft.locale.Language.inject(lang);
         } catch (Throwable t) {
-            savedLangObj = null; // swap unavailable on this build — degrade silently
+            savedLangObj = null;  // swap not available on this build, give up quietly
         }
     }
-
-    // ---- render bugs (Ghost Item, Texture Flicker) --------------------------------------------------
 
     @SubscribeEvent
     static void onGhostItem(RenderGuiLayerEvent.Post event) {
@@ -380,26 +345,24 @@ public final class BedrockClientBugs {
         g.renderItem(ghostStack, x, y);
     }
 
-    /** fake BSOD glitch pre-phase: stutter the screen to black (a struggling-device look, NOT a fast strobe). */
     @SubscribeEvent
     static void onBsodGlitch(RenderGuiEvent.Post event) {
         if (!bsodGlitchPhase) {
             return;
         }
-        // photosensitivity: hold a steady dim instead of the stutter so there's no flashing.
+        // photosensitivity: steady dim instead of the stutter
         if (com.oliver.witchmod.ClientConfig.reduceFlashing()) {
             GuiGraphics gg = event.getGuiGraphics();
             gg.fill(0, 0, gg.guiWidth(), gg.guiHeight(), 0x60000000);
             return;
         }
-        // ~90ms buckets, black ~1/3 of the time → reads as freeze/stutter rather than a rapid flash.
+        // 90ms buckets, black a third of the time, reads as stutter not flashing
         if ((System.currentTimeMillis() / 90L) % 3L == 0L) {
             GuiGraphics g = event.getGuiGraphics();
             g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xF0000000);
         }
     }
 
-    // vibrant: the saturation-boost post shader (replaces the old missing-texture checker).
     private static final net.minecraft.resources.ResourceLocation VIBRANT_SHADER =
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "shaders/post/bedrock_vibrant.json");
     private static boolean vibrantActive = false;
@@ -407,7 +370,6 @@ public final class BedrockClientBugs {
 
     private static void tickVibrant(Minecraft mc, LocalPlayer player) {
         long end = player.getData(WitchModAttachments.BEDROCK_TEXTURE_FLICKER);
-        // client preference: the saturation-boost post shader can be hard-disabled.
         boolean want = mc.level != null && end != Long.MIN_VALUE && mc.level.getGameTime() < end
                 && com.oliver.witchmod.ClientConfig.postShadersEnabled();
         if (want && !vibrantActive && !vibrantFailed) {

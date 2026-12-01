@@ -12,19 +12,11 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * speed Demon (client half): a ridden BOAT is client-authoritative (the controlling player simulates it and
- * sends its position), so a server-side speed boost wouldn't stick — this scales the boat's horizontal
- * velocity each client tick while the blessing is active, capped so it doesn't get silly. Living mounts
- * (server-driven) and minecarts (server-authoritative) are handled server-side in {@code BlessingSpeedDemon}.
- *
- * <p>The multiplier is a client constant matching the config default (2.0); the client can't read the server
- * config, and this is only a feel tweak.
- */
+/** speed demon, client half. boats are client authoritative so the boost has to happen here */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class SpeedDemonClient {
     private static final double MULT = 2.0;
-    private static final double CAP = 0.85; // ~2× a normal boat's ~0.4/tick top speed
+    private static final double CAP = 0.85;  // ~2x a normal boat
 
     private SpeedDemonClient() {}
 
@@ -41,7 +33,7 @@ public final class SpeedDemonClient {
         Vec3 v = boat.getDeltaMovement();
         double horiz = Math.hypot(v.x, v.z);
         if (horiz < 0.02) {
-            return; // not moving — nothing to boost
+            return;
         }
         double nx = v.x * MULT;
         double nz = v.z * MULT;
@@ -52,7 +44,6 @@ public final class SpeedDemonClient {
             nz *= s;
         }
         boat.setDeltaMovement(nx, v.y, nz);
-        // A spray behind the speeding boat.
         var level = mc.level;
         if (level != null) {
             for (int i = 0; i < 3; i++) {

@@ -26,16 +26,13 @@ import net.minecraft.world.phys.BlockHitResult;
 import com.oliver.witchmod.ui.BewitchingTableMenu;
 
 /**
- * the ritual table block — right-clicking opens its screen. {@code useItemOn} isn't overridden; vanilla's
- * default falls through to {@code useWithoutItem} regardless of held item, so one method covers both cases.
+ * the ritual table block. right click opens the screen, vanilla falls through to usewithoutitem anyway so one method
+ * does both
  */
 public final class BewitchingTableBlock extends BaseEntityBlock {
     public static final MapCodec<BewitchingTableBlock> CODEC = simpleCodec(BewitchingTableBlock::new);
 
-    /**
-     * {@code false} = nothing above, so the decorative candles on the tabletop are drawn (multipart blockstate).
-     * {@code true} = a block sits directly on top, so the candles are dropped from the model to avoid clipping.
-     */
+    /** false = nothing on top, so the candles get drawn */
     public static final BooleanProperty CAPPED = BooleanProperty.create("capped");
 
     public BewitchingTableBlock(Properties properties) {
@@ -58,7 +55,6 @@ public final class BewitchingTableBlock extends BaseEntityBlock {
         return defaultBlockState().setValue(CAPPED, isCapped(context.getLevel(), context.getClickedPos()));
     }
 
-    /** recompute the candle cap whenever the block directly above changes. */
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                      LevelAccessor level, BlockPos pos, BlockPos neighborPos) {

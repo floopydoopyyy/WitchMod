@@ -3,7 +3,6 @@ package com.oliver.witchmod.data;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
@@ -15,9 +14,11 @@ import net.minecraft.server.level.ServerPlayer;
 
 import com.oliver.witchmod.Config;
 
-/** applies, removes, and ticks down curses/blessings on players. The single entry point into {@link ActiveEffects}. */
+/**
+ * the chokepoint. every curse and blessing gets applied, removed and ticked through here, so caps, stacking, opt-outs,
+ * protection and discovery all live in one place. dont go around it
+ */
 public final class EffectManager {
-    /** called when an active Ward BLOCKS an attachment cast by someone else — for the item's FX + durability. */
     public interface WardBlock {
         void block(ServerPlayer target, ServerPlayer caster, boolean curse);
     }
@@ -27,33 +28,22 @@ public final class EffectManager {
 
     private EffectManager() {}
 
-    /**
-     * Lets the Ward item (items package) hook into effect application without EffectManager depending on it
-     * directly — {@code check} reports whether a player has an active Ward, {@code onBlock} is called (target,
-     * caster, isCurse) once a block actually happens so the item can consume durability and show its
-     * directional lash + block FX.
-     */
+    /** lets the ward item hook in without this depending on it */
     public static void setWardHook(Predicate<ServerPlayer> check, WardBlock onBlock) {
         wardCheck = check;
         onWardBlock = onBlock;
     }
 
-    /**
-     * The single, global magic shield: anyone carrying the {@link WitchModMobEffects#PROTECTED} MobEffect is
-     * protected. Warding Totems and Holy Water simply APPLY that effect; giving it via {@code /effect} works
-     * too. It blocks all magic from OTHERS (self-casts pass) — curses/blessings, jar lashes and voodoo — but
-     * NOT a direct thrown-jar splash ({@link ApplyOptions#directHit}).
-     */
+    /** the one global magic shield, anyone with protected */
     public static boolean isMagicProtected(net.minecraft.world.entity.LivingEntity entity) {
         return entity.hasEffect(WitchModMobEffects.PROTECTED);
     }
 
-    /** whether a cast from {@code caster} would be blocked by {@code target}'s protection — for Ledger logging. */
+    /** for the ledger and the eye of ender's report */
     public static boolean wouldBlock(ServerPlayer target, @Nullable ServerPlayer caster) {
         return caster != target && isMagicProtected(target);
     }
 
-    /** the "your magic fizzles on their shield" feedback shown at a protected target when a cast is blocked. */
     private static void protectedFizzle(ServerPlayer target, boolean curse) {
         if (!(target.level() instanceof net.minecraft.server.level.ServerLevel level)) {
             return;
@@ -69,27 +59,23 @@ public final class EffectManager {
                 net.minecraft.sounds.SoundSource.PLAYERS, 0.8F, 1.0F);
     }
 
-    /**
-     * per-application options: netherite bypasses the ward; ink sac hides the wrapper until discovery; wither
-     * rose disguises it as the opposite category.
-     */
     public record ApplyOptions(boolean bypassWard, int display, boolean directHit, boolean bypassDisabled) {
         public static final ApplyOptions DEFAULT = new ApplyOptions(false, ActiveEffectInstance.DISPLAY_NORMAL, false, false);
 
-        /** existing 2-arg callers (modifier casts) — not a direct hit, so protection still blocks them. */
+        /** 2-arg callers, not a direct hit so protection still blocks */
         public ApplyOptions(boolean bypassWard, int display) {
             this(bypassWard, display, false, false);
         }
 
-        /** existing 3-arg callers — no disabled-attachment bypass (only op commands get that). */
+        /** 3-arg callers, no disabled bypass (only op commands get that) */
         public ApplyOptions(boolean bypassWard, int display, boolean directHit) {
             this(bypassWard, display, directHit, false);
         }
 
-        /** a direct thrown-jar splash — bypasses the Protected shield (a well-aimed bottle still catches you). */
+        /** a direct jar splash gets past protected, good aim deserves it */
         public static final ApplyOptions DIRECT_HIT = new ApplyOptions(false, ActiveEffectInstance.DISPLAY_NORMAL, true, false);
 
-        /** same options but allowed to apply a config-DISABLED attachment (the op-command bypass). */
+        /** lets op commands apply a disabled one */
         public ApplyOptions withBypassDisabled() {
             return new ApplyOptions(bypassWard, display, directHit, true);
         }
@@ -99,11 +85,7 @@ public final class EffectManager {
         return apply(target, effect, durationTicks, caster, ApplyOptions.DEFAULT);
     }
 
-    /**
-     * the single application chokepoint (table, commands, coins, jars, effigy, bell, backfire), so the shared
-     * guarantees live here for free: no-stacking keep-longer, the per-category cap, discovery, protection.
-     * @return true if it actually landed (a ward deflect counts — it landed on the caster).
-     */
+    /** the single apply. table, commands, coins, jars, effigy, bell, backfire, all of it */
     public static boolean apply(ServerPlayer target, Holder<Effect> effect, int durationTicks, @Nullable ServerPlayer caster, ApplyOptions opts) {
         boolean categoryEnabled = effect.value().category() == EffectCategory.CURSE
                 ? Config.CURSES_ENABLED.get()
@@ -115,7 +97,7 @@ public final class EffectManager {
             }
             return false;
         }
-        // a specifically-DISABLED attachment can never be present (any in-world route). op commands may bypass.
+        // disabled ones never land, unless an op says so
         if (!opts.bypassDisabled() && Config.isAttachmentDisabled(idOf(effect))) {
             if (caster != null) {
                 caster.displayClientMessage(Component.translatable("witchmod.disabled.attachment",
@@ -123,8 +105,7 @@ public final class EffectManager {
             }
             return false;
         }
-        // the target opted out of this effect in their client config (unless the server overrides opt-outs). the
-        // caster is quietly told; refund at the ritual is handled by a pre-check there, so nothing is spent.
+        // opted out, unless the server ignores that
         if (ClientOptOut.blocks(target, idOf(effect))) {
             if (caster != null && caster != target) {
                 caster.displayClientMessage(Component.translatable("witchmod.optout.refused",
@@ -136,11 +117,7 @@ public final class EffectManager {
             caster.displayClientMessage(Component.literal(target.getName().getString() + " is still under a new-player grace period."), true);
             return false;
         }
-        // the PROTECTED effect shields against OTHERS' magic — curses/blessings, jar lashes, coins, the dummy
-        // command and voodoo all fizzle. Self-casts pass, and a DIRECT thrown-jar splash punches through
-        // (directHit). Holding a Ward now ALSO grants Protected (so its icon shows), so this is where a ward
-        // block is resolved: if the protection is a WARD's, it does the lash + spends durability (and Netherite's
-        // bypassWard punches through it); a Totem/Holy-Water Protected is the unbypassable dome instead.
+        // protected blocks other people's magic, not your own
         if (caster != target && !opts.directHit() && isMagicProtected(target)) {
             boolean curse = effect.value().category() == EffectCategory.CURSE;
             boolean holdsWard = caster != null && wardCheck.test(target);
@@ -149,27 +126,23 @@ public final class EffectManager {
                     onWardBlock.block(target, caster, curse);
                     return false;
                 }
-                // netherite bypasses the ward — fall through and let it land.
+                // netherite gets through the ward
             } else {
                 protectedFizzle(target, curse);
                 return false;
             }
         }
 
-        // per-effect duration override (e.g. Moonwalker halves its own). Applied here so every cast path
-        // honours it. Clamped to at least 1 tick so a zero multiplier can't make an effect never land.
+        // per-effect duration tweak, here so every path gets it
         durationTicks = Math.max(1, Math.round(durationTicks * effect.value().durationMultiplier()));
 
         ResourceLocation id = idOf(effect);
         ActiveEffects active = target.getData(WitchModAttachments.ACTIVE_EFFECTS);
 
-        // absolute hard cap: at most Limit curses AND Limit blessings, driven by the configurable
-        // `maxActiveEffectsPerPlayer` (the "Limit" gamerule). Refuses a NEW effect over the cap on EVERY path
-        // (table / jar / coin / effigy / command). Reapplying an already-active effect is fine (no new slot),
-        // and Infectious is exempt (modifier). Nothing can push a player past the limit.
+        // hard cap per category
         int cap = Config.MAX_ACTIVE_EFFECTS_PER_PLAYER.get();
         EffectCategory category = effect.value().category();
-        // an effect only held by a pandora's box / cornucopia rotation counts as a NEW slot for a real cast.
+        // something only held by a pandora/cornucopia rotation counts as a fresh slot for a real cast
         boolean rouletteHeld = com.oliver.witchmod.effects.EffectRoulette.owns(target, id);
         if (!isCapExempt(target, id) && (active.get(id).isEmpty() || rouletteHeld)
                 && countActiveOfCategory(target, category) >= cap) {
@@ -183,39 +156,32 @@ public final class EffectManager {
 
         int existingRemaining = active.get(id).map(ActiveEffectInstance::remainingTicks).orElse(0);
         int effectiveDuration = Math.max(existingRemaining, durationTicks);
-        // caster attribution follows the winning duration: a longer (or equal) reapply takes ownership of
-        // the instance; if the existing one was longer, its original caster stands.
+        // whoever cast the longer duration owns it
         Optional<UUID> casterId = durationTicks >= existingRemaining
                 ? Optional.ofNullable(caster).map(ServerPlayer::getUUID)
                 : active.get(id).flatMap(ActiveEffectInstance::caster);
         active.put(id, new ActiveEffectInstance(effectiveDuration, casterId, opts.display()));
         target.setData(WitchModAttachments.ACTIVE_EFFECTS, active);
         if (rouletteHeld) {
-            // struck for real: it's one effect now, owned by the cast — the rotation won't remove it.
+            // a real cast took it over, the rotation wont remove it now
             com.oliver.witchmod.effects.EffectRoulette.release(target, id);
         }
-        // size the effect's own vanilla sub-effects to the kept (never-shortened) duration.
+        // size the vanilla sub-effects to the kept duration
         effect.value().onApply(target, caster, effectiveDuration);
         StatusEffectSync.sync(target);
 
-        // discovery (Rule 2): the caster discovers the instant they successfully send it. The victim
-        // normally discovers here too, EXCEPT for effects that define a real trigger moment
-        // (discoversOnTrigger) — those call markDiscoveredByVictim themselves when they actually fire,
-        // e.g. Allergic's first bad reaction or Backseat Driver's first AI takeover.
+        // caster discovers on a successful cast, the victim at cast or on trigger depending on the effect
         boolean discoversOnTrigger = effect.value().discoversOnTrigger();
-        // ink Sac (hidden) / Wither Rose (disguised) suppress the victim's IMMEDIATE discovery so the wrapper
-        // stays hidden/faked until the effect's real discovery moment reveals it (see revealDisplay).
+        // ink sac / wither rose stop the victim discovering it straight away, or it'd give the game away
         if (!discoversOnTrigger && opts.display() == ActiveEffectInstance.DISPLAY_NORMAL) {
             DiscoveryManager.markEffectDiscovered(target, id);
         }
-        // a self-cast makes you both roles at once. For a trigger-discovered effect the VICTIM half has to
-        // win, or casting one on yourself would spoil the very moment you're meant to find out from.
+        // self cast makes you both. trigger-discovered effects still wait for the trigger
         if (caster != null && !(caster == target && discoversOnTrigger)) {
             DiscoveryManager.markEffectDiscovered(caster, id);
         }
 
-        // the Narrator comments on being blessed/cursed, and on inflicting one on someone else. Skip the
-        // narrator curse itself landing (it would spoil its own reveal) and self-casts of the inflict line.
+        // the narrator comments on it, but not on itself
         if (!(effect.value() instanceof com.oliver.witchmod.effects.curses.CurseNarrator)) {
             boolean curse = effect.value().category() == EffectCategory.CURSE;
             com.oliver.witchmod.effects.curses.CurseNarrator.event(target, curse ? "cursed" : "blessed");
@@ -226,7 +192,6 @@ public final class EffectManager {
         return true;
     }
 
-    /** @return true if {@code effect} was active on {@code target} and has now been removed. */
     public static boolean remove(ServerPlayer target, Holder<Effect> effect) {
         ResourceLocation id = idOf(effect);
         ActiveEffects active = target.getData(WitchModAttachments.ACTIVE_EFFECTS);
@@ -239,11 +204,6 @@ public final class EffectManager {
         return true;
     }
 
-    /**
-     * Removes every active curse/blessing on {@code target}, or only those of {@code category} when given
-     * (null = both). Each removed effect's {@link Effect#onRemove} fires so its vanilla sub-effects/state
-     * are cleaned up. @return how many were removed.
-     */
     public static int removeAll(ServerPlayer target, @Nullable EffectCategory category) {
         ActiveEffects active = target.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null || active.isEmpty()) {
@@ -253,7 +213,7 @@ public final class EffectManager {
         for (ResourceLocation id : active.activeIds()) {
             Optional<Effect> effect = WitchModRegistries.EFFECT_REGISTRY.getOptional(id);
             if (category != null && !effect.map(e -> e.category() == category).orElse(false)) {
-                continue; // category filter: only remove known effects of that category
+                continue;
             }
             if (active.remove(id) != null) {
                 effect.ifPresent(e -> e.onRemove(target));
@@ -267,7 +227,6 @@ public final class EffectManager {
         return removed;
     }
 
-    /** holy water: rapidly burn down active effect timers. */
     public static void reduceAllDurations(ServerPlayer player, int ticksToRemove) {
         ActiveEffects active = player.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null || active.isEmpty()) {
@@ -278,9 +237,7 @@ public final class EffectManager {
         for (ResourceLocation id : expired) {
             WitchModRegistries.EFFECT_REGISTRY.getOptional(id).ifPresent(effect -> effect.onRemove(player));
         }
-        // re-sync EVERY call (not only on expiry) so the visible Cursed/Blessed wrapper's timer shrinks in step
-        // with the internal drain — otherwise the on-screen effect counts down at 1x while the real timer races.
-        // updateWrapper only bursts particles on the onset edge, so a per-tick re-sync doesn't spam anything.
+        // sync every call so the visible timer drops too
         StatusEffectSync.sync(player);
     }
 
@@ -290,7 +247,7 @@ public final class EffectManager {
                 .orElse(false);
     }
 
-    /** total curses+blessings active on {@code target} (not counting a pandora's box / cornucopia's rotation). */
+    /** not counting a rotation's held effects */
     public static int activeCount(ServerPlayer target) {
         ActiveEffects active = target.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null) {
@@ -305,17 +262,13 @@ public final class EffectManager {
         return n;
     }
 
-    /**
-     * exempt from (and uncounted by) the hard cap: infectious (a modifier internally classed as a curse), and
-     * anything a pandora's box / cornucopia is holding — the whole point of those is going past the limit.
-     */
+    /** exempt from the cap: infectious and rotation-held stuff */
     private static boolean isCapExempt(ServerPlayer target, ResourceLocation id) {
         String p = id.getPath();
         return p.equals("infectious") || p.equals("very_infectious")
                 || com.oliver.witchmod.effects.EffectRoulette.owns(target, id);
     }
 
-    /** count active NON-exempt effects of {@code category} (drives the absolute 3-per-category cap). */
     public static int countActiveOfCategory(ServerPlayer target, EffectCategory category) {
         ActiveEffects active = target.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null) {
@@ -331,7 +284,6 @@ public final class EffectManager {
         return n;
     }
 
-    /** whether {@code target} already carries any active effect of {@code category} (Amethyst Shard modifier). */
     public static boolean hasActiveOfCategory(ServerPlayer target, EffectCategory category) {
         ActiveEffects active = target.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null) {
@@ -345,7 +297,6 @@ public final class EffectManager {
         return false;
     }
 
-    /** a snapshot of {@code target}'s active effects → their remaining ticks (for the Infectious spread). */
     public static java.util.Map<ResourceLocation, Integer> activeSnapshot(ServerPlayer target) {
         ActiveEffects active = target.getData(WitchModAttachments.ACTIVE_EFFECTS);
         java.util.Map<ResourceLocation, Integer> out = new java.util.LinkedHashMap<>();
@@ -355,11 +306,6 @@ public final class EffectManager {
         return out;
     }
 
-    /**
-     * Reveals a hidden (Ink Sac) or disguised (Wither Rose) effect on {@code player} — flips its display back to
-     * normal and re-syncs, so the true Cursed/Blessed wrapper appears with its onset sting. Called from
-     * {@link DiscoveryManager#markEffectDiscovered} the first time the effect is discovered. No-op otherwise.
-     */
     public static void revealDisplay(ServerPlayer player, ResourceLocation effectId) {
         ActiveEffects active = player.getData(WitchModAttachments.ACTIVE_EFFECTS);
         active.get(effectId).ifPresent(inst -> {
@@ -371,20 +317,15 @@ public final class EffectManager {
         });
     }
 
-    /** resolves the registry holder for an effect id (used when moving effects between players). */
     public static Optional<Holder.Reference<Effect>> holderOf(ResourceLocation id) {
         return WitchModRegistries.EFFECT_REGISTRY.holders().filter(h -> h.key().location().equals(id)).findFirst();
     }
 
-    /**
-     * Places {@code effect} at an EXACT remaining duration — no {@link Effect#durationMultiplier}, bypassing the
-     * cast-time guards (category-enabled / grace / totem / ward). Used by the Infectious / Very Infectious spread,
-     * which is a physical hit rather than a Table cast, so the timer is preserved verbatim on transfer.
-     */
+    /** exact duration, no multiplier, no rolling */
     public static void applyExact(ServerPlayer target, Holder<Effect> effect, int remainingTicks, @Nullable ServerPlayer caster) {
         ResourceLocation id = idOf(effect);
         if (Config.isAttachmentDisabled(id)) {
-            return; // disabled attachments never spread (infectious) or land via the bell either
+            return;  // disabled ones never spread or land via the bell either
         }
         ActiveEffects active = target.getData(WitchModAttachments.ACTIVE_EFFECTS);
         int existing = active.get(id).map(ActiveEffectInstance::remainingTicks).orElse(0);
@@ -398,10 +339,7 @@ public final class EffectManager {
         }
     }
 
-    /**
-     * recovery compass: effects it tagged don't survive death. stripped as the player dies (before the respawn
-     * copy of ACTIVE_EFFECTS runs, and before any effect's death hook), unless something cheated the death.
-     */
+    /** recovery compass: tagged effects dont survive death */
     public static void stripNonPersistent(ServerPlayer player) {
         java.util.Set<ResourceLocation> nonPersist = player.getData(WitchModAttachments.NON_PERSISTENT_EFFECTS);
         if (nonPersist.isEmpty()) {
@@ -414,7 +352,6 @@ public final class EffectManager {
         player.setData(WitchModAttachments.NON_PERSISTENT_EFFECTS, nonPersist);
     }
 
-    /** called once per player per tick by {@link WitchModEventHandler}. */
     public static void tick(ServerPlayer player) {
         ActiveEffects active = player.getExistingDataOrNull(WitchModAttachments.ACTIVE_EFFECTS);
         if (active == null || active.isEmpty()) {

@@ -28,11 +28,8 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetMovem
 import static com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetSenses.*;
 
 /**
- * client side of puppeteer. a possessed player is drawn as their puppet — a dummy mob loaded from the real mob's
- * synced data (armour, wool, baby, charge...) mirroring their movement, crouch and swings: a zombie only raises its
- * arms while attacking, a drowned raises its trident while charging, a creeper swells with the fuse, a chicken flaps
- * when airborne, a sheep grazes. the first-person hand and inventory screen are blocked, movement is locked while
- * the possession plays out, empty-handed right-clicks are relayed, and held moves report right-click held/released.
+ * client side of puppeteer. possessed players are drawn as their puppet, and your own inputs get reported to the server
+ * since half of them never reach it otherwise
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class PuppeteerClient {
@@ -40,10 +37,8 @@ public final class PuppeteerClient {
 
     static boolean held;
 
-    /** the attack button held (a ghast puppet's volley charge), as last reported. */
     static boolean attackHeld;
 
-    /** crouch+use held last tick (the witch leave-assist edge detector). */
     static boolean witchLeavePrev;
 
     private PuppeteerClient() {}
@@ -52,7 +47,7 @@ public final class PuppeteerClient {
         return player.getData(WitchModAttachments.PUPPET_TYPE);
     }
 
-    /** a swing at thin air never reaches the server — report it for any puppet whose LEFT-click does something. */
+    /** a swing at thin air never reaches the server, report it */
     @SubscribeEvent
     static void onSwingKey(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
         Player player = Minecraft.getInstance().player;
@@ -62,7 +57,7 @@ public final class PuppeteerClient {
         }
     }
 
-    /** a puppet with a belt (an evoker's spells, a warden's abilities) scrolls it instead of the hotbar. */
+    /** a puppet with a belt scrolls it instead of the hotbar */
     @SubscribeEvent
     static void onScroll(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent event) {
         Minecraft mc = Minecraft.getInstance();
@@ -81,7 +76,7 @@ public final class PuppeteerClient {
         return player.getData(WitchModAttachments.PUPPET_BINDING_END) > player.level().getGameTime();
     }
 
-    /** no inventory while you're a puppet — there's nothing in it anyway (it's stashed), and nothing to use. */
+    /** no inventory while you're a puppet, it's all stashed anyway */
     @SubscribeEvent
     static void onScreenOpen(ScreenEvent.Opening event) {
         Player player = Minecraft.getInstance().player;
@@ -91,7 +86,7 @@ public final class PuppeteerClient {
         }
     }
 
-    /** a fox lets go of what's in its mouth with the drop key (its inventory is stashed, so vanilla's drop does nothing). */
+    /** the drop key lets a fox let go, vanilla's drop does nothing with a stashed inventory */
     @SubscribeEvent
     static void onFoxDropKey(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
@@ -119,16 +114,13 @@ public final class PuppeteerClient {
             return;
         }
         PuppetType own = mc.player == null ? null : PuppetType.byId(typeOf(mc.player));
-        // a puppet's left-click is always a puppet action (never real mining), but vanilla's 10-tick miss cooldown eats
-        // the click after a swing at air or an out-of-reach entity — so clear it each tick, or e.g. a wolf only pounced
-        // and a vex only lunged when aimed at a block.
+        // left click is always a puppet action, never mining, but vanilla's 10 tick miss delay still applies so zero it
         if (own != null) {
             ((com.oliver.witchmod.mixin.MinecraftMissTimeAccessor) mc).witchmodSetMissTime(0);
         }
-        // held moves (creeper fuse, drowned trident, chicken egg): report right-click held / let go, on change.
+        // held moves: report right click held / let go on change
         boolean want = own != null && own.move().held() && !own.move().vanillaUse() && mc.screen == null
                 && mc.options.keyUse.isDown() && !mc.player.isShiftKeyDown();
-        // a held LEFT-click move (a ghast's volley, a screaming goat's shriek): report that held / let go too.
         boolean wantAttack = own != null && own.behaviour().holdsAttack(own)
                 && mc.screen == null && mc.options.keyAttack.isDown();
         if (wantAttack != attackHeld) {
@@ -139,23 +131,23 @@ public final class PuppeteerClient {
             held = want;
             WitchModNetwork.sendPuppetFuse(want);
         }
-        // the witch's potions sit on a vanilla cooldown, which suppresses the right-click interaction — so crouch+use
-        // (leave) gets swallowed while they recharge. detect it here and request the leave directly.
+        // the witch's potions sit on a vanilla cooldown that suppresses the right click, so crouch+use is detected here
+        // instead
         boolean witchLeave = own == PuppetType.WITCH && mc.screen == null
                 && mc.options.keyUse.isDown() && mc.player != null && mc.player.isShiftKeyDown();
         if (witchLeave && !witchLeavePrev) {
             WitchModNetwork.sendPuppetAction();
         }
         witchLeavePrev = witchLeave;
-        // the camera follows the puppet's eye height: re-measure anyone whose (synced) puppet changed.
+        // the camera follows the puppet's eye height, re-measure on change
         for (Player p : mc.level.players()) {
             String type = typeOf(p);
             PuppetType puppet = PuppetType.byId(type);
             if (puppet != null && puppet.group() == PuppetGroup.SLIME) {
-                type += "#" + SlimeBehaviour.slimeSize(p); // a slime that split is smaller: re-measure then too
+                type += "#" + SlimeBehaviour.slimeSize(p);  // a split slime is smaller, re-measure
             }
             if (puppet == PuppetType.WARDEN) {
-                // its eyes sink as it digs, sit at the floor below ground, rise as it climbs out
+                // its eyes sink as it digs
                 type += "#" + com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenBehaviour.state(p) + "#"
                         + Math.round(com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenBehaviour.digProgress(p, 0.0F) * 30.0F);
             }

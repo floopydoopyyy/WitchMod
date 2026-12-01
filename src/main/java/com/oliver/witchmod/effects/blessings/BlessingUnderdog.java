@@ -11,9 +11,8 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * cornered and dangerous: at/below half health you get combat buffs (Strength, Speed, Resistance I), and at/
- * below a quarter they step up (level II, plus Regeneration). Nothing while healthy — it only rewards fighting
- * from behind. Effects are re-applied each tick with a short duration so they fall off the instant you heal up.
+ * cornered and dangerous. under half health you get strength, speed and resistance, under a quarter it all steps up.
+ * reapplied short each tick so it drops off the moment you heal
  */
 public final class BlessingUnderdog extends Effect {
     public BlessingUnderdog() {
@@ -35,7 +34,7 @@ public final class BlessingUnderdog extends Effect {
         } else {
             return;
         }
-        int amp = tier - 1; // tier 1 -> level I (amp 0), tier 2 -> level II (amp 1)
+        int amp = tier - 1;
         add(target, MobEffects.DAMAGE_BOOST, amp);
         add(target, MobEffects.MOVEMENT_SPEED, amp);
         add(target, MobEffects.DAMAGE_RESISTANCE, amp);

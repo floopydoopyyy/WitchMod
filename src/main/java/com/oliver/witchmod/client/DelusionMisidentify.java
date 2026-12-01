@@ -18,37 +18,29 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * a second face of the Delusions curse (Oliver's addition): while it's active, REAL players around the victim
- * occasionally render as the WRONG online player — someone else's skin AND nametag — for a while, then look
- * like themselves again. victim-only, purely client-side: nobody else is misled and the server owns nothing.
- *
- * <p>The skin swap rides on {@link UglySkinManager#desiredSkin} (the single owner of the reflective
- * {@code PlayerInfo.skinLookup} override, so this never fights Ugly / player-disguise); the nametag is
- * overridden in {@code DisguiseClient.onNameTag}. This class only holds the schedule + the current
- * real-player → impersonated-player mapping, ticked from {@code ClientCurseHandler}.
+ * the other half of delusions: real players nearby sometimes look like the wrong person (skin and nametag) for a bit.
+ * only the victim sees it
  */
 public final class DelusionMisidentify {
     private record Fake(UUID impersonated, long endTick) {}
-    /** real online player uuid → who they currently look like (from the victim's POV). */
     private static final Map<UUID, Fake> MISID = new HashMap<>();
     private static long nextStartTick;
 
     private DelusionMisidentify() {}
 
-    /** called every client tick, before UglySkinManager reads the mapping. */
+    /** has to run before uglyskinmanager reads the mapping */
     public static void tick(Minecraft mc) {
         LocalPlayer victim = mc.player;
         if (victim == null || mc.getConnection() == null
                 || victim.getData(WitchModAttachments.DELUSIONS_SIGNAL) == 0L
                 || Config.DELUSIONS_MISID_MAX.get() <= 0) {
             if (!MISID.isEmpty()) {
-                MISID.clear(); // curse off / disconnected — everyone looks like themselves again
+                MISID.clear();  // curse off, everyone's themselves again
             }
             nextStartTick = 0;
             return;
         }
         long now = victim.level().getGameTime();
-        // drop the ones whose window has ended, or whose impersonated player has logged off.
         MISID.entrySet().removeIf(e -> now >= e.getValue().endTick()
                 || mc.getConnection().getPlayerInfo(e.getValue().impersonated()) == null);
 
@@ -62,12 +54,10 @@ public final class DelusionMisidentify {
         }
     }
 
-    /** picks a real player to misidentify and a DIFFERENT online player for them to look like. */
     private static void startOne(Minecraft mc, LocalPlayer victim, long now) {
         if (MISID.size() >= Config.DELUSIONS_MISID_MAX.get()) {
             return;
         }
-        // candidates: other real players in the world, not already misidentified.
         List<UUID> present = new ArrayList<>();
         for (Entity e : mc.level.players()) {
             UUID id = e.getUUID();
@@ -78,7 +68,7 @@ public final class DelusionMisidentify {
         if (present.isEmpty()) {
             return;
         }
-        // identities to borrow: any online player except the one being disguised (self is allowed — a doppelganger).
+        // anyone online except who's being disguised, yourself included (a doppelganger, fun)
         List<UUID> online = new ArrayList<>();
         for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
             online.add(info.getProfile().getId());
@@ -87,7 +77,7 @@ public final class DelusionMisidentify {
         UUID real = present.get(rng.nextInt(present.size()));
         online.remove(real);
         if (online.isEmpty()) {
-            return; // nobody else to be
+            return;
         }
         UUID asWho = online.get(rng.nextInt(online.size()));
         MISID.put(real, new Fake(asWho, now + duration(rng)));
@@ -105,7 +95,6 @@ public final class DelusionMisidentify {
         return min + rng.nextInt(max - min + 1);
     }
 
-    /** the online player {@code realPlayerId} currently looks like, or null if not being misidentified. */
     @Nullable
     public static UUID impersonatedBy(UUID realPlayerId) {
         Fake fake = MISID.get(realPlayerId);

@@ -44,18 +44,12 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * your own personal Twitch stream. A fake chat panel reacts
- * to everything you do, sometimes drops genuinely-useful info (nearby structures/players/chests), and runs an
- * internal <b>entertainment score</b> that drives a live <b>viewer count</b>, chains highlights into a
- * <b>hype train</b>, and earns <b>subs</b> — cashed in for rewards at the end (capped).
- *
- * <p>All the brains are here (server-side): the score is fed by the action hooks below
- * via {@link #quiet}/{@link #highlight}; the decay, sub economy, combo/hype-train, and random
- * donation/raid events live in {@link #onTick}; each line is pushed to the owner's overlay
- * ({@code client/ChatOverlayLayer}) through {@link WitchModNetwork#sendChatLine}.
+ * your own personal twitch stream. a fake chat reacts to everything you do, sometimes says genuinely useful stuff
+ * (nearby structures, chests), and runs an entertainment score that drives viewers, hype trains and subs. subs pay out
+ * emeralds, modestly. you start dead and have to earn it, like real streaming
  */
 public final class BlessingChat extends Effect {
-    // kinds understood by the overlay: 0 normal, 1 sub, 2 donation, 3 raid, 4 hype-highlight.
+    // 0 normal, 1 sub, 2 donation, 3 raid, 4 hype highlight
     private static final int KIND_NORMAL = 0, KIND_SUB = 1, KIND_DONATION = 2, KIND_RAID = 3, KIND_HYPE = 4;
 
     private static final Map<UUID, Double> SCORE = EffectState.saved("chat/score", Codec.DOUBLE);
@@ -66,22 +60,20 @@ public final class BlessingChat extends Effect {
     private static final Map<UUID, Integer> COMBO = EffectState.saved("chat/combo", Codec.INT);
     private static final Map<UUID, Long> COMBO_TICK = EffectState.saved("chat/combo_tick", Codec.LONG);
     private static final Map<UUID, Long> LAST_CHUNK = EffectState.saved("chat/last_chunk", Codec.LONG);
-    private static final Map<UUID, Boolean> ALIVE = EffectState.saved("chat/alive", Codec.BOOL); // is the chat currently awake (vs DEAD)?
-    private static final Map<UUID, Double> SHOWN_HYPE = EffectState.saved("chat/shown_hype", Codec.DOUBLE); // eased hype so climbs/drops are gradual, not instant
-    private static final Map<UUID, Long> DEATH_SPAM_UNTIL = EffectState.saved("chat/death_spam_until", Codec.LONG); // window of rapid dealwithit/trolldance spam
-    private static final long ACTION_WINDOW = 80; // ticks a recent action keeps flavouring the chat
+    private static final Map<UUID, Boolean> ALIVE = EffectState.saved("chat/alive", Codec.BOOL);
+    // eased so it ramps not jumps
+    private static final Map<UUID, Double> SHOWN_HYPE = EffectState.saved("chat/shown_hype", Codec.DOUBLE);
+    private static final Map<UUID, Long> DEATH_SPAM_UNTIL = EffectState.saved("chat/death_spam_until", Codec.LONG);
+    private static final long ACTION_WINDOW = 80;
 
-    /** message tokens the overlay recognises: an emote image or an animated gif, by name. */
     public static final String EMOTE_PREFIX = "E";
     public static final String GIF_PREFIX = "G";
     private static final String[] EMOTES = {"kappa", "kekw", "lul", "pog", "sadge"};
     private static final String[] GIFS = {"stevedance", "trolldance", "dealwithit"};
 
-    /** categories that read as GOOD highlights → rendered with the hype background. */
     private static final Set<String> HYPE_CATEGORIES =
             Set.of("pvp_kill", "kill", "clutch", "diamond", "crit", "tame", "hype_train");
 
-    /** stable-ish chatter name colours (twitch-ish). */
     private static final int[] NAME_COLORS = {
             0xFF4A80, 0x9147FF, 0x1DB9C3, 0x2ECC71, 0xE67E22, 0xF1C40F, 0x3498DB, 0xE74C3C, 0x00D1B2, 0xC792EA,
             0xFF7AC6, 0x8AE234, 0x5DA9FF, 0xFFB347, 0xB39DFF
@@ -97,7 +89,7 @@ public final class BlessingChat extends Effect {
         target.setData(WitchModAttachments.CHAT_OVERLAY, 1);
         target.setData(WitchModAttachments.CHAT_SUBS, 0);
         target.setData(WitchModAttachments.CHAT_HYPE, 0);
-        // you start with a DEAD chat and have to earn your way out of it.
+        // you start with a dead chat and earn your way out
         SCORE.put(id, 0.0);
         SUB_ACCUM.put(id, 0.0);
         COMBO.put(id, 0);
@@ -129,7 +121,7 @@ public final class BlessingChat extends Effect {
         DEATH_SPAM_UNTIL.remove(id);
     }
 
-    /** the streamer died — chat tanks (a lot of interest lost) and rapidly spams the mocking gifs. */
+    /** died: chat tanks and spams the mocking gifs */
     public static void onStreamerDeath(ServerPlayer player) {
         UUID id = player.getUUID();
         double score = SCORE.getOrDefault(id, 0.0);
@@ -142,26 +134,25 @@ public final class BlessingChat extends Effect {
         }
     }
 
-    /** the live viewer count for a given hype fraction — exponential from base to max (bottom crawls, top blows up). */
+    /** exponential, the bottom crawls and the top explodes */
     public static double viewersAt(double hype01) {
         double base = Math.max(1.0, Config.CHAT_VIEWER_BASE.get());
         double max = Math.max(base, Config.CHAT_VIEWER_MAX.get());
         return base * Math.pow(max / base, Mth.clamp(hype01, 0.0, 1.0));
     }
 
-    // --- Scoring API (called from the action hooks) --------------------------------------------------------
+    // scoring api, called from the hooks
 
-    /** A small, frequent action: feed the score + remember the category, but don't spam an instant line. */
+    /** a small frequent action: feeds the score but doesnt spam a line */
     public static void quiet(ServerPlayer player, String category, double amount) {
         add(player, category, amount);
     }
 
-    /** A notable moment: feed the score, react instantly with a themed line, and advance the hype combo. */
+    /** a notable moment: instant themed line and the hype combo moves */
     public static void highlight(ServerPlayer player, String category, double amount) {
         add(player, category, amount);
         UUID id = player.getUUID();
         long now = player.serverLevel().getGameTime();
-        // combo streak — chained highlights within the window build a multiplier and eventually a hype train.
         int streak = (now - COMBO_TICK.getOrDefault(id, -100000L) <= Config.CHAT_COMBO_WINDOW_TICKS.get())
                 ? COMBO.getOrDefault(id, 0) + 1 : 1;
         COMBO.put(id, streak);
@@ -204,12 +195,9 @@ public final class BlessingChat extends Effect {
         int subs = Math.min(Config.CHAT_SUBS_CAP.get(),
                 player.getData(WitchModAttachments.CHAT_SUBS) + Config.CHAT_HYPE_TRAIN_SUB_BONUS.get());
         player.setData(WitchModAttachments.CHAT_SUBS, subs);
-        // A hype train also pins the score high for a beat.
         SCORE.put(player.getUUID(), Math.min(Config.CHAT_SCORE_MAX.get(),
                 SCORE.getOrDefault(player.getUUID(), 0.0) + Config.CHAT_SCORE_MAX.get() * 0.35));
     }
-
-    // --- Per-tick loop -------------------------------------------------------------------------------------
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
@@ -218,12 +206,12 @@ public final class BlessingChat extends Effect {
         long now = level.getGameTime();
         double max = Config.CHAT_SCORE_MAX.get();
 
-        // self-heal the overlay flag after a respawn/relog (the blessing persists through death).
+        // self heal the overlay flag after a respawn
         if (target.getData(WitchModAttachments.CHAT_OVERLAY) != 1) {
             target.setData(WitchModAttachments.CHAT_OVERLAY, 1);
         }
 
-        // fresh-chunk exploration bonus (cheap: only when the chunk key changes).
+        // fresh chunk bonus, only when the chunk key changes so it's cheap
         long chunk = target.chunkPosition().toLong();
         if (LAST_CHUNK.getOrDefault(id, Long.MIN_VALUE) != chunk) {
             if (LAST_CHUNK.containsKey(id)) {
@@ -232,8 +220,7 @@ public final class BlessingChat extends Effect {
             LAST_CHUNK.put(id, chunk);
         }
 
-        // score decay — idling loses a lot, drifting about loses a little; a recent action pauses the decay.
-        // sleeping drains it regardless (nobody watches you nap) and chat cracks sleep-stream jokes.
+        // idling loses loads, wandering loses a bit, recent actions pause it
         double score = SCORE.getOrDefault(id, 0.0);
         if (target.isSleeping()) {
             score = Math.max(0.0, score - Config.CHAT_SLEEP_DECAY.get());
@@ -247,7 +234,6 @@ public final class BlessingChat extends Effect {
                 SCORE.put(id, score);
             }
         }
-        // eased hype so climbs (and the death drop) are GRADUAL, not instant — viewers ramp in over a beat.
         double rawHype = score / max;
         double shown = SHOWN_HYPE.getOrDefault(id, 0.0);
         shown += (rawHype - shown) * Config.CHAT_HYPE_EASE.get();
@@ -258,14 +244,13 @@ public final class BlessingChat extends Effect {
         double hype = Mth.clamp(shown, 0.0, 1.0);
         target.setData(WitchModAttachments.CHAT_HYPE, (int) Math.round(hype * 100));
 
-        // death spam: rapid dealwithit / trolldance right after a death.
         long spamUntil = DEATH_SPAM_UNTIL.getOrDefault(id, 0L);
         boolean deathSpam = now < spamUntil;
         if (deathSpam && now % 3 == 0) {
             gifLine(target, target.getRandom().nextBoolean() ? "dealwithit" : "trolldance", KIND_NORMAL);
         }
 
-        // phase: DEAD chat has to be crawled out of. Hysteresis so it doesn't flicker on the boundary.
+        // dead chat has to be crawled out of, hysteresis so it doesnt flicker
         boolean alive = ALIVE.getOrDefault(id, false);
         if (!alive && hype >= Config.CHAT_REVIVE_THRESHOLD.get()) {
             alive = true;
@@ -285,8 +270,7 @@ public final class BlessingChat extends Effect {
 
         double viewers = viewersAt(hype);
 
-        // sub economy — subs are driven by the (exponential) viewer count, so they crawl at the bottom and
-        // pour in at the top. Nothing accrues while the chat is dead.
+        // subs come off the viewer count, so they crawl at the bottom and pour in at the top
         if (alive) {
             double accum = SUB_ACCUM.getOrDefault(id, 0.0) + viewers * Config.CHAT_SUB_PER_VIEWER_TICK.get();
             if (accum >= 1.0) {
@@ -303,32 +287,30 @@ public final class BlessingChat extends Effect {
             SUB_ACCUM.put(id, accum);
         }
 
-        // chat messages — sparse & sad while dead; an escalating flood as hype climbs. Held during death spam.
+        // messages are sparse and sad when dead, a flood when hyped
         if (!deathSpam && now >= NEXT_MESSAGE.getOrDefault(id, 0L)) {
             RandomSource random = target.getRandom();
             int min = Config.CHAT_INTERVAL_MIN.get();
             int maxI = Math.max(min, Config.CHAT_INTERVAL_MAX.get());
             int interval;
             if (!alive) {
-                // dead chat: rare, lonely tumbleweed lines.
                 String d = TwitchChat.pick("dead", random);
                 if (d != null) {
                     line(target, format(d, target, ""), KIND_NORMAL);
                 }
-                interval = maxI + random.nextInt(maxI); // even longer than the ambient max
+                interval = maxI + random.nextInt(maxI);
             } else {
-                // random monetisation events, scaled by hype.
                 if (random.nextDouble() < Config.CHAT_RAID_CHANCE.get() * hype) {
                     sendRaid(target);
                 } else if (random.nextDouble() < Config.CHAT_DONATION_CHANCE.get() * hype) {
                     sendDonation(target);
                 } else {
-                    int burst = 1 + (int) Math.floor(hype * 3.0); // chat floods harder the more hyped it is
+                    int burst = 1 + (int) Math.floor(hype * 3.0);
                     for (int i = 0; i < burst; i++) {
                         sendMessage(target, hype);
                     }
                 }
-                // interval shrinks EXPONENTIALLY with hype (max->min), so the pace ramps hard near the top.
+                // shrinks exponentially with hype so the pace ramps hard at the top
                 interval = (int) Math.round(maxI * Math.pow((double) min / maxI, hype));
                 interval = Math.max(min, interval);
                 interval += random.nextInt(Math.max(1, interval / 3 + 1));
@@ -337,11 +319,8 @@ public final class BlessingChat extends Effect {
         }
     }
 
-    // --- Message picking -----------------------------------------------------------------------------------
-
     private static void sendMessage(ServerPlayer player, double hype) {
         RandomSource random = player.getRandom();
-        // A slice of chat is image spam — gifs (rare) and emotes (common), both scaling with hype.
         if (random.nextDouble() < Config.CHAT_GIF_CHANCE.get() * hype) {
             gifLine(player, GIFS[random.nextInt(GIFS.length)], KIND_NORMAL);
             return;
@@ -370,11 +349,11 @@ public final class BlessingChat extends Effect {
     private static String pickCategory(ServerPlayer player, double hype) {
         UUID id = player.getUUID();
         RandomSource random = player.getRandom();
-        // sleeping? Chat mostly cracks sleep-stream jokes (with the odd emote for flavour).
+        // sleeping? sleep stream jokes
         if (player.isSleeping() && random.nextFloat() < 0.8F) {
             return "sleep";
         }
-        // A slice of chat is always just emote spam / lurkers, for authenticity.
+        // some of chat is always just emotes and lurkers, for authenticity
         double r = random.nextDouble();
         if (r < 0.18) {
             return "emote";
@@ -415,7 +394,6 @@ public final class BlessingChat extends Effect {
         }
         String donor = Usernames.random(player.getRandom());
         line(player, template.replace("{value}", donor).replace("{player}", name(player)), KIND_DONATION);
-        // A donation throws a couple of subs your way.
         int subs = Math.min(Config.CHAT_SUBS_CAP.get(),
                 player.getData(WitchModAttachments.CHAT_SUBS) + 1 + player.getRandom().nextInt(3));
         player.setData(WitchModAttachments.CHAT_SUBS, subs);
@@ -428,7 +406,6 @@ public final class BlessingChat extends Effect {
         }
         String raider = Usernames.random(player.getRandom());
         line(player, template.replace("{value}", raider).replace("{player}", name(player)), KIND_RAID);
-        // A raid surges viewers (score) and drops a handful of subs.
         SCORE.put(player.getUUID(), Math.min(Config.CHAT_SCORE_MAX.get(),
                 SCORE.getOrDefault(player.getUUID(), 0.0) + Config.CHAT_SCORE_MAX.get() * 0.45));
         int subs = Math.min(Config.CHAT_SUBS_CAP.get(),
@@ -436,19 +413,16 @@ public final class BlessingChat extends Effect {
         player.setData(WitchModAttachments.CHAT_SUBS, subs);
     }
 
-    /** send one line with a random chatter name (coloured) + message + a kind for special styling. */
     private static void line(ServerPlayer player, String message, int kind) {
         String user = Usernames.random(player.getRandom());
         int color = NAME_COLORS[Math.floorMod(user.hashCode(), NAME_COLORS.length)];
         WitchModNetwork.sendChatLine(player, user, message, color, kind);
     }
 
-    /** A chatter spamming a static emote image. */
     private static void emoteLine(ServerPlayer player, String emote) {
         line(player, EMOTE_PREFIX + emote, KIND_NORMAL);
     }
 
-    /** A chatter posting an animated gif. */
     private static void gifLine(ServerPlayer player, String gif, int kind) {
         line(player, GIF_PREFIX + gif, kind);
     }
@@ -461,9 +435,6 @@ public final class BlessingChat extends Effect {
         return player.getGameProfile().getName();
     }
 
-    // --- Useful info ---------------------------------------------------------------------------------------
-
-    /** A genuinely-useful nearby detail, or null if nothing resolved this time. */
     @Nullable
     private static String usefulInfo(ServerPlayer self) {
         ServerLevel level = self.serverLevel();
@@ -559,8 +530,6 @@ public final class BlessingChat extends Effect {
                         "{dir}", direction(self, nearest.getX(), nearest.getZ()));
     }
 
-    // --- Rewards -------------------------------------------------------------------------------------------
-
     private static void payoutSubs(ServerPlayer player) {
         int subs = player.getData(WitchModAttachments.CHAT_SUBS);
         if (subs <= 0) {
@@ -570,7 +539,7 @@ public final class BlessingChat extends Effect {
             }
             return;
         }
-        // emeralds are the ONLY reward, and deliberately modest.
+        // emeralds are the only reward and deliberately modest
         int emeralds = subs / Config.CHAT_SUBS_PER_EMERALD.get();
         giveOrDrop(player, new ItemStack(Items.EMERALD, emeralds));
         String emeraldText = TwitchChat.at("stream_end_emeralds", emeralds == 1 ? 0 : 1);
@@ -580,7 +549,7 @@ public final class BlessingChat extends Effect {
         if (template == null) {
             return;
         }
-        // split around {emeralds} so the count keeps its own colour (two-tone kept; text lives in the json).
+        // split around {emeralds} so the count keeps its own colour
         String[] parts = template.replace("{subs}", Integer.toString(subs)).split("\\{emeralds\\}", 2);
         net.minecraft.network.chat.MutableComponent msg = Component.literal(parts[0]).withColor(0x9147FF)
                 .append(Component.literal(emeraldText).withColor(0xE6DCF5));
@@ -599,15 +568,12 @@ public final class BlessingChat extends Effect {
         }
     }
 
-    // --- Helpers -------------------------------------------------------------------------------------------
-
     private static double dist2d(double x1, double z1, double x2, double z2) {
         double dx = x2 - x1;
         double dz = z2 - z1;
         return dx * dx + dz * dz;
     }
 
-    /** 8-point compass fragment from twitch_chat.json (indexed by octant), with a code fallback. */
     private static String direction(ServerPlayer self, double x, double z) {
         double angle = Mth.atan2(x - self.getX(), -(z - self.getZ()));
         int octant = (int) Math.round(angle / (Math.PI / 4.0)) & 7;
@@ -618,7 +584,6 @@ public final class BlessingChat extends Effect {
     private static final String[] DIR_FALLBACK = {"to the north", "to the north-east", "to the east",
             "to the south-east", "to the south", "to the south-west", "to the west", "to the north-west"};
 
-    /** fill a single-entry template from {@code category} with {@code key,value} pairs; null if the template's absent. */
     @Nullable
     private static String fillTemplate(String category, String... keyValues) {
         String template = TwitchChat.at(category, 0);
@@ -630,8 +595,6 @@ public final class BlessingChat extends Effect {
         }
         return template;
     }
-
-    // feeding the entertainment score from everything the streamer does
 
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
@@ -646,7 +609,6 @@ public final class BlessingChat extends Effect {
         }
     }
 
-    /** a kill by the streamer — the biggest highlights there are. */
     @Override
     public void onKill(ServerPlayer self, LivingEntity victim, LivingDeathEvent event) {
         if (victim != self) {
@@ -655,7 +617,6 @@ public final class BlessingChat extends Effect {
         }
     }
 
-    /** the streamer dying: interest tanks and chat spams the mocking gifs. */
     @Override
     public void onDeath(ServerPlayer self, LivingDeathEvent event) {
         onStreamerDeath(self);
@@ -665,7 +626,7 @@ public final class BlessingChat extends Effect {
     public void onDamaged(ServerPlayer self, LivingDamageEvent.Post event) {
         float hp = self.getHealth();
         if (hp <= 0.0F) {
-            return; // that's a death, handled above
+            return;  // that's a death, handled above
         }
         if (event.getNewDamage() >= 2.0F && hp <= (float) (double) Config.CHAT_CLUTCH_HP.get()) {
             highlight(self, "clutch", Config.CHAT_CLUTCH_SCORE.get());

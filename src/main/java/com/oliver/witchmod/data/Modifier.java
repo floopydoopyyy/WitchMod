@@ -3,12 +3,11 @@ package com.oliver.witchmod.data;
 import java.util.OptionalInt;
 
 /**
- * the table modifiers — pure data; {@link ModifierItems} maps a slot item to one of these. percentages are
- * deltas on top of the base cost/success/backfire curves ({@link ModifierCalculator} combines them).
+ * the table modifiers, pure data. modifieritems maps the slot item to one of these, percentages stack on the base
+ * curves
  */
 public enum Modifier {
     CLOCK(0, 0, 0, 0) {
-        // guarantees exactly 45 minutes, overriding the random 35–60 base roll (like Compass's fixed 40).
         @Override
         public OptionalInt fixedDurationTicks() {
             return OptionalInt.of(CLOCK_FIXED_TICKS);
@@ -31,8 +30,6 @@ public enum Modifier {
             return OptionalInt.of(40 * 60 * 20);
         }
     },
-    // desc: significantly reduces the cost, removes the chance of failure, and forces a higher duration roll.
-    // the +100 success delta with a 100% cap is what actually forces success (the base curve tops out at 95%).
     NETHERSTAR(-50, 25, 100, 0) {
         @Override
         public OptionalInt successCapPercent() {
@@ -120,9 +117,7 @@ public enum Modifier {
             return true;
         }
     },
-    // gunpowder, redstone dust, and milk bucket are no longer modifiers — they
-    // are now sacrificial items / table mechanics instead (Gunpowder → Explosive curse, Milk Bucket →
-    // butterfingers curse, Redstone Dust → the random-attachment table mechanic in BewitchingTableRitual).
+    // gunpowder, redstone and milk used to be modifiers, now they're sacrificial items
     RECOVERY_COMPASS(-15, 0, 0, 0) {
         @Override
         public boolean reappliesShortenedEffectOnCure() {
@@ -136,8 +131,7 @@ public enum Modifier {
         }
     };
 
-    // clock forces a fixed 45 minutes; Bell adds a flat 15. (Compile-time constants, so they're
-    // safely usable from the enum constant bodies above.)
+    // compile time constants so they're fine in the enum ctor
     private static final int CLOCK_FIXED_TICKS = 45 * 60 * 20;
     private static final int BELL_BONUS_TICKS = 15 * 60 * 20;
 
@@ -169,100 +163,80 @@ public enum Modifier {
         return backfireDeltaPercent;
     }
 
-    /** compass (fixed 40 min) / Clock (fixed 45 min): overrides the rolled duration outright. */
     public OptionalInt fixedDurationTicks() {
         return OptionalInt.empty();
     }
 
-    /** netherstar only: raises the normal 95% success cap to this value instead. */
     public OptionalInt successCapPercent() {
         return OptionalInt.empty();
     }
 
-    /** quartz only: usable exclusively on effects the caster has already discovered. */
     public boolean discoveredEffectsOnly() {
         return false;
     }
 
-    /** dragon's Breath only: also splashes a shortened dose onto players near the target. */
     public boolean splashToNearby() {
         return false;
     }
 
-    /** netherite Ingot only: ignores Ward/Jar counterplay (Totem still applies). */
+    /** netherite ignores ward and jar, totem still works */
     public boolean bypassesWardAndJar() {
         return false;
     }
 
-    /** ink Sac only: the target gets no "something happened" tell at all when this lands. */
     public boolean hidesStartTell() {
         return false;
     }
 
-    /** glow Ink Sac only: the target is told exactly which effect landed, not just that one did. */
     public boolean revealsEffectToTarget() {
         return false;
     }
 
-    /** echo Shard only: delays the target's tell notification, not the effect's actual onset. */
+    /** delays the tell, not the effect */
     public boolean delaysTell() {
         return false;
     }
 
-    /** goat Horn only: the tell is loud/obvious instead of the normal subtle one. */
     public boolean loudTriggerTell() {
         return false;
     }
 
-    /** honeycomb only: backfire chance is forced to 0% regardless of the base curve. */
     public boolean forcesBackfireZero() {
         return false;
     }
 
-    /** recovery Compass only: on cure, reapplies the effect once more at a shortened duration. */
     public boolean reappliesShortenedEffectOnCure() {
         return false;
     }
 
-    /** paper only: this cast's Ledger entries are scribbled out and unreadable. */
     public boolean scribblesLedger() {
         return false;
     }
 
-    /** clock/Bell: a flat number of bonus ticks ADDED to the rolled duration (Clock 5–15 min, Bell 15 min). */
     public int flatDurationBonusTicks(net.minecraft.util.RandomSource rng) {
         return 0;
     }
 
-    /** bell only: on a successful cast, announce to server chat who inflicted what on whom. */
     public boolean announcesCast() {
         return false;
     }
 
-    /**
-     * Slime Ball (1) / Slime Block (2): on a successful cast the target also gets a hidden Infectious /
-     * Very Infectious attachment, making their attachments contagious (a hot potato / a short-range spread).
-     */
     public int infectiousLevel() {
         return 0;
     }
 
-    /** amethyst Shard: if the target already carries an effect of the SAME category, this cast is cheaper. */
     public boolean discountsSameCategory() {
         return false;
     }
 
-    /** wither Rose: the effect reads as the OPPOSITE category (a fake blessing/curse) until it's discovered. */
     public boolean disguisesCategory() {
         return false;
     }
 
-    /** eye of Ender ("Test the Waters"): when a cast is blocked, report every protection the target has. */
     public boolean reportsBlocks() {
         return false;
     }
 
-    /** stable lowercase id (e.g. {@code dragons_breath}) for lang keys, discovery, and the Compendium. */
     public String id() {
         return name().toLowerCase(java.util.Locale.ROOT);
     }

@@ -14,19 +14,18 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SkeletonBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: held moves — right / left click charge while held and fire on release. */
+/** held moves, right or left click charges while held and fires on release */
 public final class Holds {
     private Holds() {}
 
-    /** a held move needs at least this many ticks of charge to fire (a trident's minimum). */
+    /** a trident's minimum */
     public static final int MIN_CHARGE = 10;
 
     public static final Set<UUID> HELD = EffectState.sessionSet("puppeteer/holds/held");
 
-    /** ghasts holding left-click (their volley charge). */
     public static final Set<UUID> ATTACK_HELD = EffectState.sessionSet("puppeteer/holds/attack_held");
 
-    /** one tick of charge, sped up by the Dexterous blessing (every few ticks it credits an extra one). */
+    /** dexterous speeds it up, credits an extra tick every few */
     public static int chargeStep(Player player) {
         if (player.getData(WitchModAttachments.DEXTEROUS_ACTIVE) < 0) {
             return 1;
@@ -46,7 +45,6 @@ public final class Holds {
         return 1 + whole + (every > 0 && player.tickCount % every == 0 ? 1 : 0);
     }
 
-    /** clients report the attack button held / let go: a puppet with a held left-click move charges, and fires on release. */
     public static void setAttackHeld(ServerPlayer player, boolean held) {
         PuppetType type = possessed(player);
         if (type == null || !type.behaviour().holdsAttack(type)) {
@@ -65,7 +63,6 @@ public final class Holds {
         type.behaviour().releaseAttackHeld(player, type, charge);
     }
 
-    /** clients report right-click being held / let go. held moves charge while held and fire on release. */
     public static void setHeld(ServerPlayer player, boolean held) {
         PuppetType type = possessed(player);
         if (type == null || !type.move().held()) {
@@ -84,7 +81,7 @@ public final class Holds {
         }
     }
 
-    /** while right-click is held, the move builds charge — on the puppet's own terms (PuppetBehaviour.canCharge). */
+    /** charges on the puppet's own terms (cancharge) */
     public static void tickHold(ServerPlayer player, PuppetType type) {
         if (!HELD.contains(player.getUUID())) {
             return;
@@ -100,7 +97,6 @@ public final class Holds {
         player.setData(WitchModAttachments.PUPPET_FUSE, Math.min(hold + chargeStep(player), 1200));
     }
 
-    /** let go of a held move: the puppet does its thing with the charge (PuppetBehaviour.releaseHeld). */
     public static void fireHeld(ServerPlayer player, PuppetType type, int charge) {
         type.behaviour().releaseHeld(player, type, charge);
     }

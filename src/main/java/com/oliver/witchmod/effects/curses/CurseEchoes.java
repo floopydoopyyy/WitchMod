@@ -31,22 +31,11 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you keep hearing things that aren't there. Every so often the victim — and ONLY the
- * victim — hears a completely ordinary game sound, played at a believable spot in the world: footsteps
- * behind them, someone sprinting up, mining below, a creeper going off, a chest opening, a far-off blast.
- *
- * <p><b>Believability is the whole design.</b> Every sound is delivered as a positional
- * {@link ClientboundSoundPacket} sent down that one player's connection, so it's directional and attenuates
- * exactly like a real sound but nobody else can hear it. Placement is checked against the world too —
- * footsteps land on real ground and use that block's own step sound, mining comes from inside solid rock
- * below you, distant explosions are actually distant. Sequences (approaching footsteps, a burst of mining)
- * are queued over several ticks rather than fired at once.
- *
- * <p>Discovery is deliberately delayed by {@code echoesDiscoveryDelayTicks} after the first hallucination,
- * so the penny drops a moment later instead of the alert giving the sound away.
+ * you keep hearing things. every so often only you hear a totally normal game sound at a believable spot: footsteps
+ * behind you, mining below, a chest opening, a creeper. believable is the whole point, so each one checks it makes
+ * sense (water for swimming, ground for footsteps)
  */
 public final class CurseEchoes extends Effect {
-    /** one queued sound, delivered when the game clock reaches {@code dueTick}. */
     private record Echo(long dueTick, Holder<SoundEvent> sound, double x, double y, double z,
                         float volume, float pitch) {}
 
@@ -58,7 +47,6 @@ public final class CurseEchoes extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 15, () -> Items.ECHO_SHARD);
     }
 
-    /** you work it out shortly AFTER the first thing you imagine hearing (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -84,8 +72,7 @@ public final class CurseEchoes extends Effect {
         long now = level.getGameTime();
         UUID id = target.getUUID();
 
-        // self-heal: the schedule is transient, so a curse that persisted across a relog would otherwise
-        // never fire again (the Yap lesson).
+        // self heal, the schedule's transient
         if (!NEXT_ECHO.containsKey(id)) {
             scheduleNext(target, now);
         }
@@ -104,7 +91,7 @@ public final class CurseEchoes extends Effect {
         }
     }
 
-    // --- Scheduling ------------------------------------------------------------------------------------
+    // scheduling
 
     private static void scheduleNext(ServerPlayer target, long now) {
         int min = Config.ECHOES_INTERVAL_MIN_TICKS.get();
@@ -130,27 +117,22 @@ public final class CurseEchoes extends Effect {
         }
     }
 
-    /** queues a sound for a future tick, at a world position, audible to this player alone. */
     private static void queue(ServerPlayer target, long dueTick, Holder<SoundEvent> sound,
                               Vec3 pos, float volume, float pitch) {
         PENDING.computeIfAbsent(target.getUUID(), k -> new ArrayList<>())
 .add(new Echo(dueTick, sound, pos.x, pos.y, pos.z, volume, pitch));
     }
 
-    /**
-     * the delivery itself: a positional sound packet down this one player's connection. Not
-     * {@code level.playSound}, which every nearby player would hear — the illusion only works if nobody
-     * can confirm it wasn't real.
-     */
+    /** sent down this one player's connection, not level.playsound, or everyone would hear it */
     private static void send(ServerPlayer target, Echo echo) {
         float volume = echo.volume() * (float) (double) Config.ECHOES_VOLUME.get();
         target.connection.send(new ClientboundSoundPacket(echo.sound(), SoundSource.MASTER,
                 echo.x(), echo.y(), echo.z(), volume, echo.pitch(), target.getRandom().nextLong()));
     }
 
-    // --- The hallucinations ----------------------------------------------------------------------------
+    // the hallucinations
 
-    /** one kind of hallucination. Returns false if its conditions weren't met, so another can be tried. */
+    /** false = conditions not met, try another */
     @FunctionalInterface
     private interface Hallucination {
         boolean fire(ServerPlayer target, ServerLevel level, long now);
@@ -158,14 +140,10 @@ public final class CurseEchoes extends Effect {
 
     private record Weighted(int weight, Hallucination fire) {}
 
-    /**
-     * the pool, weighted by how ORDINARY each sound is. Mundane background noise comes up constantly;
-     * a creeper priming behind you or a notification chime stay rare, because the ones that make you spin
-     * round lose all their power if they happen every time.
-     */
+    /** weighted by how ordinary it is, background noise is common, the scary stuff is rare */
     private static final Weighted[] POOL = {
             new Weighted(12, (t, l, n) -> footstepsNearby(t, l, n, false)),
-            new Weighted(7, (t, l, n) -> footstepsNearby(t, l, n, true)),   // sprinting, closing in
+            new Weighted(7, (t, l, n) -> footstepsNearby(t, l, n, true)),
             new Weighted(10, CurseEchoes::mining),
             new Weighted(6, CurseEchoes::undeadAmbient),
             new Weighted(6, CurseEchoes::chestOrDoor),
@@ -182,7 +160,7 @@ public final class CurseEchoes extends Effect {
             new Weighted(5, CurseEchoes::swingingAtAir),
             new Weighted(6, CurseEchoes::fighting),
             new Weighted(3, CurseEchoes::miscStartle),
-            new Weighted(2, CurseEchoes::ping),             // the rare one
+            new Weighted(2, CurseEchoes::ping),              // the rare one
     };
 
     private void hallucinate(ServerPlayer target, ServerLevel level, long now) {
@@ -195,8 +173,7 @@ public final class CurseEchoes extends Effect {
             roll -= entry.weight();
             if (roll < 0) {
                 if (!entry.fire().fire(target, level, now)) {
-                    // conditions weren't met (nobody else online, no water nearby, no solid ground) — fall
-                    // back to something that always works rather than wasting the slot in silence.
+                    // conditions not met, fall back to something that always works
                     undeadAmbient(target, level, now);
                 }
                 break;
@@ -205,12 +182,11 @@ public final class CurseEchoes extends Effect {
         DISCOVER_AT.putIfAbsent(target.getUUID(), now + Config.ECHOES_DISCOVERY_DELAY_TICKS.get());
     }
 
-    /** someone swimming — only ever placed in actual water, or it's not believable. */
     private static boolean swimming(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = findWaterNear(level, target, 14.0);
         if (at == null) {
-            return false; // no water in earshot; someone swimming here would make no sense
+            return false;  // no water about, swimming here makes no sense
         }
         queue(target, now, holder(SoundEvents.PLAYER_SPLASH), at, 0.8F, 1.0F);
         int strokes = 4 + rnd.nextInt(5);
@@ -222,7 +198,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** someone having a snack, finished off with a burp. */
     private static boolean eating(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = around(target, 2.5, 7.0);
@@ -235,7 +210,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** an animal taking a hit somewhere nearby — someone's butchering livestock out of sight. */
     private static boolean animalHurt(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         SoundEvent hurt = switch (rnd.nextInt(4)) {
@@ -250,7 +224,7 @@ public final class CurseEchoes extends Effect {
         }
         int hits = 1 + rnd.nextInt(3);
         for (int i = 0; i < hits; i++) {
-            // A swing lands, then the animal cries out — the order sells it.
+            // the swing then the cry, order sells it
             queue(target, now + (long) i * 14, holder(SoundEvents.PLAYER_ATTACK_STRONG), at, 0.7F, 1.0F);
             queue(target, now + (long) i * 14 + 2, holder(hurt), at, 0.9F,
                     0.95F + rnd.nextFloat() * 0.1F);
@@ -258,7 +232,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** someone whiffing at thin air — the flat "no damage" swing, which is unmistakable. */
     private static boolean swingingAtAir(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = around(target, 3.0, 8.0);
@@ -271,7 +244,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** A proper scrap with a zombie: swings landing, the zombie grunting back, sometimes finishing it. */
     private static boolean fighting(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = around(target, 4.0, 11.0);
@@ -296,16 +268,12 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /**
-     * A fake notification chime. Played at the victim's own position so it sits dead centre like a real one
-     * from their headphones, rather than off in the world.
-     */
+    /** at your own position so it sits dead centre like a real one */
     private static boolean ping(ServerPlayer target, ServerLevel level, long now) {
         queue(target, now, holder(WitchModSounds.ECHOES_PING.get()), target.position(), 1.0F, 1.0F);
         return true;
     }
 
-    /** finds standing water within range, so swimming sounds come from somewhere you could actually swim. */
     private static Vec3 findWaterNear(ServerLevel level, ServerPlayer target, double radius) {
         RandomSource rnd = target.getRandom();
         for (int attempt = 0; attempt < 24; attempt++) {
@@ -323,16 +291,15 @@ public final class CurseEchoes extends Effect {
         return null;
     }
 
-    /** footsteps from a random direction, using the real step sound of whatever they'd be walking on. */
     private static boolean footstepsNearby(ServerPlayer target, ServerLevel level, long now, boolean sprinting) {
         RandomSource rnd = target.getRandom();
         double angle = rnd.nextDouble() * Math.PI * 2.0;
         double startDist = sprinting ? 9.0 : 3.5 + rnd.nextDouble() * 2.0;
         int steps = sprinting ? 8 + rnd.nextInt(4) : 3 + rnd.nextInt(3);
-        int gap = sprinting ? 4 : 11; // sprint cadence vs a calm walk
+        int gap = sprinting ? 4 : 11;
 
         for (int i = 0; i < steps; i++) {
-            // sprinters close the distance step by step; a calm walker just wanders past at range.
+            // sprinters close in, walkers wander past
             double dist = sprinting
                     ? startDist * (1.0 - (double) i / steps) + 1.5
                     : startDist + Math.sin(i) * 0.6;
@@ -346,7 +313,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** someone mining below you: a run of hits at a believable pace, then the block breaking. */
     private static boolean mining(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         double angle = rnd.nextDouble() * Math.PI * 2.0;
@@ -359,12 +325,12 @@ public final class CurseEchoes extends Effect {
         BlockPos pos = BlockPos.containing(at);
         var state = level.getBlockState(pos);
         if (state.isAir()) {
-            return false; // sound would be coming from thin air — pick something else
+            return false;  // coming from thin air, pick something else
         }
         Holder<SoundEvent> hit = holder(state.getSoundType().getHitSound());
         Holder<SoundEvent> broke = holder(state.getSoundType().getBreakSound());
 
-        int gap = 4 + rnd.nextInt(6); // "various speeds" — a slow pick vs an efficiency V one
+        int gap = 4 + rnd.nextInt(6);  // a slow pick vs efficiency v
         int hits = 3 + rnd.nextInt(6);
         for (int i = 0; i < hits; i++) {
             queue(target, now + (long) i * gap, hit, at, 0.7F, 0.8F + rnd.nextFloat() * 0.3F);
@@ -386,7 +352,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** A chest or door being opened nearby — the classic "someone's in my base". */
     private static boolean chestOrDoor(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = around(target, 3.0, 10.0);
@@ -406,7 +371,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** someone landing a jump or a fall, on actual ground. */
     private static boolean landing(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = groundedAt(level, target, rnd.nextDouble() * Math.PI * 2.0, 2.5 + rnd.nextDouble() * 4.0);
@@ -416,12 +380,11 @@ public final class CurseEchoes extends Effect {
         boolean heavy = rnd.nextBoolean();
         queue(target, now, holder(heavy ? SoundEvents.PLAYER_BIG_FALL : SoundEvents.PLAYER_SMALL_FALL),
                 at, 0.9F, 1.0F);
-        // A step or two afterwards sells it as a person rather than a noise.
+        // a step or two after sells it as a person
         queue(target, now + 8, stepSoundAt(level, at), at, 0.6F, 1.0F);
         return true;
     }
 
-    /** A chat line from someone genuinely online — shown to the victim alone. */
     private static boolean fakeChat(ServerPlayer target, ServerLevel level) {
         if (level.getServer() == null) {
             return false;
@@ -429,11 +392,11 @@ public final class CurseEchoes extends Effect {
         List<ServerPlayer> others = new ArrayList<>(level.getServer().getPlayerList().getPlayers());
         others.remove(target);
         if (others.isEmpty()) {
-            return false; // nobody to impersonate
+            return false;  // nobody to impersonate
         }
         String line = EchoesChatMessages.pick(target.getRandom());
         if (line == null) {
-            return false; // no lines written
+            return false;  // no lines written
         }
         ServerPlayer speaker = others.get(target.getRandom().nextInt(others.size()));
         target.sendSystemMessage(Component.translatable("chat.type.text",
@@ -454,13 +417,13 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** the cave ambience sting — arguably the most unsettling sound in the game, and totally deniable. */
+    /** arguably the most unsettling sound in the game, and totally deniable */
     private static boolean caveAmbience(ServerPlayer target, ServerLevel level, long now) {
         queue(target, now, holder(SoundEvents.AMBIENT_CAVE.value()), around(target, 6.0, 16.0), 1.0F, 1.0F);
         return true;
     }
 
-    /** A creeper igniting right behind you, then going off. Rare on purpose. */
+    /** rare on purpose */
     private static boolean creeperBehind(ServerPlayer target, ServerLevel level, long now) {
         Vec3 behind = behind(target, 2.0, 4.0);
         queue(target, now, holder(SoundEvents.CREEPER_PRIMED), behind, 1.0F, 1.0F);
@@ -468,7 +431,6 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    /** assorted one-offs that all sound like another player going about their business. */
     private static boolean miscStartle(ServerPlayer target, ServerLevel level, long now) {
         RandomSource rnd = target.getRandom();
         Vec3 at = around(target, 3.0, 12.0);
@@ -484,9 +446,8 @@ public final class CurseEchoes extends Effect {
         return true;
     }
 
-    // --- Placement helpers -----------------------------------------------------------------------------
+    // placement helpers
 
-    /** A point at a random bearing around the player, at their own height. */
     private static Vec3 around(ServerPlayer target, double minDist, double maxDist) {
         RandomSource rnd = target.getRandom();
         double angle = rnd.nextDouble() * Math.PI * 2.0;
@@ -496,7 +457,6 @@ public final class CurseEchoes extends Effect {
                 target.getZ() + Math.sin(angle) * dist);
     }
 
-    /** A point directly behind where the player is facing. */
     private static Vec3 behind(ServerPlayer target, double minDist, double maxDist) {
         RandomSource rnd = target.getRandom();
         Vec3 look = target.getLookAngle();
@@ -508,10 +468,7 @@ public final class CurseEchoes extends Effect {
         return target.position().add(back.normalize().scale(dist));
     }
 
-    /**
-     * A point at the given bearing/distance, snapped DOWN onto real ground — so footsteps and landings come
-     * from a surface something could actually be standing on, not from mid-air.
-     */
+    /** snapped down onto real ground so steps sound right */
     private static Vec3 groundedAt(ServerLevel level, ServerPlayer target, double angle, double dist) {
         double x = target.getX() + Math.cos(angle) * dist;
         double z = target.getZ() + Math.sin(angle) * dist;
@@ -523,16 +480,15 @@ public final class CurseEchoes extends Effect {
             }
             probe = below;
         }
-        return null; // nothing solid underfoot within range — this spot wouldn't be believable
+        return null;  // nothing solid, not believable
     }
 
-    /** the step sound of whatever is actually underfoot at that spot. */
     private static Holder<SoundEvent> stepSoundAt(ServerLevel level, Vec3 pos) {
         BlockPos below = BlockPos.containing(pos).below();
         return holder(level.getBlockState(below).getSoundType().getStepSound());
     }
 
-    /** soundEvents is a mix of raw SoundEvent and Holder fields; the packet needs a Holder either way. */
+    /** soundevents is a mix of raw and holder fields, the packet wants a holder */
     private static Holder<SoundEvent> holder(SoundEvent event) {
         return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(event);
     }

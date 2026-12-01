@@ -34,18 +34,8 @@ import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * build up a head of steam and nothing stands in your way.
- * Charge is built by CONSISTENT sprinting (any direction) — jumping or dropping out of sprint interrupts it:
- * <ul>
- *   <li>An initial quiet <b>windup</b> ({@code bruteWindupTicks}, ~1.5s) with no particles and no speed. Once
- *       completed it's BANKED — a jump then only resets the ramp, not this windup.</li>
- *   <li>Then a <b>speed ramp</b> ({@code bruteRampTimeTicks}) up to {@code bruteMaxSpeedMultiplier}, with
- *       particle feedback.</li>
- * </ul>
- * While charging you <b>tear through light nature</b> (leaves, top snow, grass, plants, vines) for free, no
- * slowdown. At/near top speed you <b>launch</b> entities you plough into and <b>smash through walls</b> up to
- * {@code bruteBlockHardnessMax} hardness — obsidian/bedrock stop you — at {@code bruteHpCostPerBlock} health
- * each, with a zombie-door-break crunch, camera jolt and debris. Custom ramp/smash sounds still pending.
+ * build up a head of steam and nothing stands in your way. sprint consistently to charge, then you plough through mobs
+ * and smash through walls. jumping or stopping kills it
  */
 public final class BlessingBrute extends Effect {
     private static final ResourceLocation SPEED_ID = EffectUtil.modifierId("brute_charge_speed");
@@ -53,20 +43,17 @@ public final class BlessingBrute extends Effect {
     private static final Map<UUID, Integer> CHARGE = EffectState.session("brute/charge");
     private static final Map<UUID, Long> LAST_SPRINT = EffectState.session("brute/last_sprint");
     private static final Map<UUID, Float> LAST_STEP = EffectState.session("brute/last_step");
-    /** last non-trivial horizontal heading — from real position movement, so it survives a wall stop. */
+    /** last heading off real movement so it survives a wall stop */
     private static final Map<UUID, Vec3> LAST_HEADING = EffectState.session("brute/last_heading");
-    /** last tick position, to derive the heading from ACTUAL movement (server deltaMovement is unreliable for players). */
+    /** server deltamovement is unreliable for players, so use position */
     private static final Map<UUID, Vec3> LAST_POS = EffectState.session("brute/last_pos");
-    /** per-player: entity id -> last game-tick it was plough-hit (per-entity cleave cooldown). */
     private static final Map<UUID, Map<Integer, Long>> ENTITY_HITS = EffectState.session("brute/entity_hits");
-    /** how far you travel between amplified footfalls, in blocks. */
     private static final float STEP_DISTANCE = 1.6F;
 
     public BlessingBrute() {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 42, () -> Items.IRON_HELMET);
     }
 
-    /** you find out when you first build up a real head of steam (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -82,7 +69,6 @@ public final class BlessingBrute extends Effect {
         ENTITY_HITS.remove(target.getUUID());
     }
 
-    /** at/above the launch+smash threshold — used for the knockback immunity while barrelling. */
     public static boolean isCharged(ServerPlayer target) {
         int windup = Config.BRUTE_WINDUP_TIME.get();
         int rampTime = Config.BRUTE_RAMP_TIME.get();
@@ -100,8 +86,7 @@ public final class BlessingBrute extends Effect {
         int full = windup + rampTime;
         long now = target.serverLevel().getGameTime();
 
-        // heading from ACTUAL position movement (server deltaMovement is unreliable for players); it persists
-        // through a wall stop, which is the whole reason detection kept failing.
+        // heading from real movement, same reason
         Vec3 pos = target.position();
         Vec3 prevPos = LAST_POS.put(id, pos);
         if (prevPos != null) {
@@ -111,28 +96,26 @@ public final class BlessingBrute extends Effect {
             }
         }
 
-        // speed synergy: a speed blessing makes the whole charge come up quicker and land harder.
+        // speed synergy: charges quicker, hits harder
         boolean speedSynergy = Synergies.SPRINTING.activeFor(target);
         boolean sprinting = target.isSprinting();
         int charge = CHARGE.getOrDefault(id, 0);
-        // build while sprinting; a brief drop (jump/turn) is forgiven by the grace, a sustained stop resets it.
-        // hitting a wall does NOT keep it charged — the smash resets the charge below, so you must re-build (no tunnelling).
+        // a brief drop is forgiven, a real stop resets
         if (sprinting) {
             LAST_SPRINT.put(id, now);
             charge = Math.min(charge + 1 + (speedSynergy ? Config.BRUTE_SPEED_CHARGE_BONUS.get() : 0), full);
         } else if (now - LAST_SPRINT.getOrDefault(id, Long.MIN_VALUE / 2) <= Config.BRUTE_SPRINT_GRACE_TICKS.get()) {
-            charge = Math.min(charge, full); // hold through the brief drop
+            charge = Math.min(charge, full);
         } else {
             charge = 0;
         }
         CHARGE.put(id, charge);
 
-        // tear through light nature the whole time you're moving under charge — no slowdown, no cost.
+        // tear through grass and stuff while moving, free
         boolean moving = target.getDeltaMovement().horizontalDistanceSqr() > 0.03 * 0.03;
         if (charge > 0 && moving) {
             tearLightBlocks(target);
         }
-        // heavy, amplified footfalls the whole time you're building up — audible "something's coming".
         if (charge > 0) {
             stomp(target);
         }
@@ -141,7 +124,7 @@ public final class BlessingBrute extends Effect {
                 : Math.max(0.0F, Math.min(1.0F, (charge - windup) / (float) rampTime));
         applySpeed(target, progress);
         if (progress <= 0.0F) {
-            return; // still in the quiet windup (or not charging) — no particles, no smashing
+            return;  // still in the quiet windup
         }
 
         ServerLevel level = target.serverLevel();
@@ -151,25 +134,22 @@ public final class BlessingBrute extends Effect {
 
         if (progress >= Config.BRUTE_CAP_THRESHOLD.get()) {
             markDiscoveredByVictim(target);
-            // cleave through a crowd: each body hit at most once per cooldown, no momentum bleed (you keep barrelling).
+            // each body gets hit once per cooldown so you cleave a crowd instead of pinning one guy
             if (launchEntities(target, now, speedSynergy) > 0) {
                 impactFeedback(target);
             }
-            // ran into a block: explode it, then RESET the charge — your momentum is spent, you must re-build
-            // before the next smash. This is what stops continuous tunnelling. Only while GROUNDED, so JUMPING
-            // up onto / landing on a block doesn't smash it — only running into one on the ground does.
+            // ran into a block: blow it up and reset, momentum spent
             BlockPos wall = target.onGround() ? blockAhead(target) : null;
             if (wall != null) {
                 smashWall(target, wall);
                 CHARGE.put(id, 0);
                 applySpeed(target, 0.0F);
-                target.setDeltaMovement(target.getDeltaMovement().multiply(0.2, 1.0, 0.2)); // kill forward momentum
+                target.setDeltaMovement(target.getDeltaMovement().multiply(0.2, 1.0, 0.2));
                 target.hurtMarked = true;
             }
         }
     }
 
-    /** sound, camera jolt and particles when you plough into an entity. */
     private static void impactFeedback(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         target.setData(WitchModAttachments.BRUTE_SHAKE_END, level.getGameTime() + Config.BRUTE_SHAKE_TICKS.get());
@@ -177,7 +157,6 @@ public final class BlessingBrute extends Effect {
                 4, 0.4, 0.3, 0.4, 0.0);
         level.sendParticles(ParticleTypes.EXPLOSION, target.getX(), target.getY() + 1.0, target.getZ(),
                 5, 0.3, 0.3, 0.3, 0.0);
-        // the supplied heavy-impact crunch on the hit.
         level.playSound(null, target.blockPosition(), com.oliver.witchmod.data.WitchModSounds.BRUTE_IMPACT.get(),
                 SoundSource.PLAYERS, 1.1F, 1.0F);
     }
@@ -191,7 +170,6 @@ public final class BlessingBrute extends Effect {
         }
     }
 
-    /** brush leaves/snow/grass/plants/vines out of the space you're moving through, free and without slowing. */
     private static void tearLightBlocks(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         Vec3 forward = horizontalHeading(target);
@@ -210,14 +188,13 @@ public final class BlessingBrute extends Effect {
             return false;
         }
         return state.is(BlockTags.LEAVES)
-                || state.is(BlockTags.REPLACEABLE)   // short grass, ferns, dead bush, etc.
+                || state.is(BlockTags.REPLACEABLE)
                 || state.is(BlockTags.FLOWERS)
-                || state.getBlock() instanceof BushBlock       // flowers, saplings, crops, berries, mushrooms
-                || state.getBlock() instanceof SnowLayerBlock  // top snow
+                || state.getBlock() instanceof BushBlock
+                || state.getBlock() instanceof SnowLayerBlock
                 || state.getBlock() instanceof VineBlock;
     }
 
-    /** plough into bodies in your path — each hit at most once per cooldown, so you cleave a crowd cleanly. */
     private static int launchEntities(ServerPlayer target, long now, boolean speedSynergy) {
         ServerLevel level = target.serverLevel();
         Vec3 forward = horizontalHeading(target);
@@ -226,13 +203,13 @@ public final class BlessingBrute extends Effect {
                 + (speedSynergy ? Config.BRUTE_SPEED_BONUS_DAMAGE.get() : 0.0));
         int cooldown = Config.BRUTE_ENTITY_HIT_COOLDOWN.get();
         Map<Integer, Long> hits = ENTITY_HITS.computeIfAbsent(target.getUUID(), k -> new HashMap<>());
-        hits.values().removeIf(t -> now - t > cooldown * 4L); // keep the map small
+        hits.values().removeIf(t -> now - t > cooldown * 4L);
         int launched = 0;
         AABB hitBox = target.getBoundingBox().inflate(0.4).expandTowards(forward.x, 0.0, forward.z);
         for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class,
                 hitBox, e -> e != target && e.isAlive())) {
             if (now - hits.getOrDefault(victim.getId(), Long.MIN_VALUE / 2) < cooldown) {
-                continue; // hit this one recently — skip so you cleave rather than pin it
+                continue;
             }
             hits.put(victim.getId(), now);
             Vec3 push = forward.scale(force).add(0.0, 0.55, 0.0);
@@ -244,11 +221,7 @@ public final class BlessingBrute extends Effect {
         return launched;
     }
 
-    /**
-     * the nearest solid, non-nature block the player has run into — scans the player's own bounding box extended
-     * FORWARD in their heading, so it catches any block in the way (leg-height to head, and slightly to the
-     * side) rather than a fragile single ray. Null if the path is clear.
-     */
+    /** scans your own bounding box ahead, not just the block at your feet */
     private static BlockPos blockAhead(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         Vec3 h = horizontalHeading(target);
@@ -272,14 +245,13 @@ public final class BlessingBrute extends Effect {
         return best;
     }
 
-    /** blast the blocking block in a real explosion. You take only the small HP cost; others take the blast. */
     private static void smashWall(ServerPlayer target, BlockPos wall) {
         ServerLevel level = target.serverLevel();
         double hpCost = Config.BRUTE_SMASH_HP_COST.get();
         if (target.getHealth() > hpCost + 1.0) {
             target.setHealth((float) (target.getHealth() - hpCost));
         }
-        // source=target EXCLUDES the brute from the blast; block-breaking follows blast resistance + mobGriefing.
+        // source = you, so you're excluded from your own blast
         level.explode(target, wall.getX() + 0.5, wall.getY() + 0.5, wall.getZ() + 0.5,
                 (float) (double) Config.BRUTE_SMASH_POWER.get(), Level.ExplosionInteraction.MOB);
         target.setData(WitchModAttachments.BRUTE_SHAKE_END, level.getGameTime() + Config.BRUTE_SHAKE_TICKS.get());
@@ -287,13 +259,12 @@ public final class BlessingBrute extends Effect {
                 SoundSource.PLAYERS, 1.2F, 0.9F);
     }
 
-    /** amplified footfalls while charging, so the wind-up is audible — the block's own step sound, but big. */
     private static void stomp(ServerPlayer target) {
         UUID id = target.getUUID();
         float now = target.walkDist;
         float last = LAST_STEP.getOrDefault(id, now);
         if (now < last) {
-            last = now; // walkDist restarts on respawn/relog
+            last = now;  // walkdist restarts on respawn
         }
         if (!target.onGround() || target.isPassenger() || now - last < STEP_DISTANCE) {
             LAST_STEP.put(id, Math.min(now, last + STEP_DISTANCE));
@@ -311,8 +282,6 @@ public final class BlessingBrute extends Effect {
                 Config.BRUTE_FOOTSTEP_VOLUME.get().floatValue(), st.getPitch() * 0.8F);
     }
 
-    /** horizontal heading: current movement, else the last one recorded while moving (survives a collision
-     *  stop), else look direction. */
     private static Vec3 horizontalHeading(ServerPlayer target) {
         Vec3 move = target.getDeltaMovement();
         Vec3 flat = new Vec3(move.x, 0.0, move.z);
@@ -328,7 +297,6 @@ public final class BlessingBrute extends Effect {
         return lookFlat.lengthSqr() < 1.0E-4 ? new Vec3(0, 0, 1) : lookFlat.normalize();
     }
 
-    /** nothing shoves a fully-charged brute. */
     @Override
     public void onKnockback(ServerPlayer self, LivingKnockBackEvent event) {
         if (isCharged(self)) {

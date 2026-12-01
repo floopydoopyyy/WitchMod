@@ -40,21 +40,19 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.VillagerBehaviour.*;
 
-/** puppeteer: the zombie puppet. */
+/**
+ * the zombie family (zombie, husk, drowned, zombie villager). right click groans and marks whoever you're looking at
+ * for the horde. drowned throw tridents, husks make people hungry, kills spread the infection
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class ZombieBehaviour implements PuppetBehaviour {
     public static final ZombieBehaviour INSTANCE = new ZombieBehaviour();
 
     private ZombieBehaviour() {}
 
-    /** live drowned-puppet tridents → their thrower; they vanish quickly and rally drowned onto what they hit. */
+    /** live drowned tridents -> thrower, they vanish quickly */
     public static final Map<ThrownTrident, UUID> TRIDENTS = new ConcurrentHashMap<>();
 
-    /**
-     * zombies: a groan that MARKS whoever you're looking at (within puppeteerZombieRallyRange) — it glows, and every
-     * zombie variant near you goes after it with a speed boost. with none around and dark enough, 1-2 of your own
-     * kind claw up to help.
-     */
     public static void rally(ServerPlayer player, PuppetType type) {
         ServerLevel level = player.serverLevel();
         player.swing(InteractionHand.MAIN_HAND, true);
@@ -64,14 +62,13 @@ public final class ZombieBehaviour implements PuppetBehaviour {
         answerCall(level, player, prey, player.position(), Zombie.class, type.entityType(), dark, false);
     }
 
-    /** a drowned's trident: whatever it hits is marked for nearby drowned, who rise from dark or water if none are around. */
     private static void tridentRally(ServerPlayer thrower, LivingEntity hit) {
         ServerLevel level = thrower.serverLevel();
         BlockPos leaderAt = thrower.blockPosition();
         boolean dark = level.getMaxLocalRawBrightness(leaderAt) <= Config.PUPPETEER_ZOMBIE_RALLY_SPAWN_LIGHT.get();
         boolean wet = thrower.isInWater() || BlockPos.betweenClosedStream(leaderAt.offset(-3, -2, -3), leaderAt.offset(3, 1, 3))
                 .anyMatch(p -> level.getFluidState(p).is(FluidTags.WATER));
-        // raised near YOU (the leader), not the target — like the other undead rallies.
+        // raised near you (the leader), not the target
         answerCall(level, thrower, hit, thrower.position(), Drowned.class, EntityType.DROWNED, dark || wet, true);
     }
 
@@ -97,7 +94,7 @@ public final class ZombieBehaviour implements PuppetBehaviour {
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         if (type == PuppetType.DROWNED) {
             Holds.tickHold(player, type);
-            player.setAirSupply(player.getMaxAirSupply()); // drowned don't drown
+            player.setAirSupply(player.getMaxAirSupply());  // drowned dont drown
         }
     }
 
@@ -118,7 +115,6 @@ public final class ZombieBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a drowned's held right-click: the trident throw. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (type == PuppetType.DROWNED) {
@@ -141,11 +137,10 @@ public final class ZombieBehaviour implements PuppetBehaviour {
     @Override
     public float meleeDamage(ServerPlayer player, PuppetType type, @Nullable Float swingStrength) {
         return type == PuppetType.DROWNED
-                ? Config.PUPPETEER_DROWNED_MELEE_DAMAGE.get().floatValue() // its trident jab, not a bare zombie slap
+                ? Config.PUPPETEER_DROWNED_MELEE_DAMAGE.get().floatValue()  // its trident jab, not a zombie slap
                 : type.attackDamage();
     }
 
-    /** husk hits leave the victim hungry, like a real husk's. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (type == PuppetType.HUSK && event.getSource().getDirectEntity() == player && event.getNewDamage() > 0.0F) {
@@ -156,7 +151,6 @@ public final class ZombieBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a zombie puppet's kills spread the infection: a villager it kills rises as a zombie villager. */
     @Override
     public void killed(ServerPlayer player, PuppetType type, LivingEntity victim) {
         if (victim instanceof Villager villager && player.level() instanceof ServerLevel level) {
@@ -164,7 +158,6 @@ public final class ZombieBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a drowned's trident: whatever it hits, the drowned around rally onto (even if its thrower's stepped out since). */
     @SubscribeEvent
     public static void onTridentHit(LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() instanceof ThrownTrident trident) {

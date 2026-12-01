@@ -9,14 +9,14 @@ import net.neoforged.neoforge.event.AddReloadListenerEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/** hooks the mod's datapack text lists into the server resource reload, so {@code /reload} picks them up. */
+/** hooks our text lists into /reload */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class WitchModDataReload {
     private WitchModDataReload() {}
 
     @SubscribeEvent
     static void onAddReloadListeners(AddReloadListenerEvent event) {
-        // power-levels lives in config/, not a datapack — piggy-back on /reload to re-read it
+        // power levels live in config not a datapack, piggyback on /reload anyway
         event.addListener(new SimplePreparableReloadListener<Void>() {
             @Override
             protected Void prepare(ResourceManager rm, ProfilerFiller profiler) {

@@ -9,12 +9,11 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * the small button hung just outside a book panel's top-right corner (on the dimmed backdrop, so it never covers
- * the page): a close X, or a back arrow. each texture is a 12x24 editable sheet — top half normal, bottom half hovered.
+ * the small close x or back arrow hung outside a book panel's top right, on the backdrop so it never covers the page.
+ * 12x24 sheets, top normal, bottom hovered
  */
 public final class PanelCornerButton extends Button {
     public static final int SIZE = 12;
-    /** gap between the panel's outer frame and the button. */
     private static final int GAP = 2;
 
     public static final ResourceLocation CLOSE =
@@ -30,10 +29,7 @@ public final class PanelCornerButton extends Button {
         setTooltip(Tooltip.create(label));
     }
 
-    /**
-     * placed beside the top-right of a panel whose outer frame is {@code frame} px thick. kept on-screen when the
-     * window is too narrow (it then tucks just above the frame instead).
-     */
+    /** kept on screen */
     public static PanelCornerButton at(int screenWidth, int panelLeft, int panelTop, int panelWidth, int frame,
                                        ResourceLocation texture, Component label, OnPress onPress) {
         int x = panelLeft + panelWidth + frame + GAP;

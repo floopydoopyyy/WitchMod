@@ -40,11 +40,9 @@ import com.oliver.witchmod.data.WitchModSounds;
 import com.oliver.witchmod.items.JarEffects;
 
 /**
- * the holy hand grenade: an invisible, gravity-bound projectile that arcs + bounces like a real grenade,
- * rolls where it lands, sits as a shimmer of glowing motes, then is blessed from the skies and detonates —
- * a slightly-under-TNT blast that cleanses + protects everyone inside and a wide amethyst-bell-style
- * shockwave (an expanding ring + gradual cleanse) that shields everyone it reaches. kills jar lashes while
- * live. all the shimmer/charge/ring fx are client-rendered from the entity's own tick.
+ * the holy hand grenade. an invisible projectile that arcs and bounces like a real one, charges up with a halleluiah,
+ * then a visual-only lightning strike and a blast that cleanses everyone nearby. smites undead and always kills the
+ * killer bunny, as is tradition
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class HolyHandGrenadeEntity extends Projectile {
@@ -58,14 +56,12 @@ public final class HolyHandGrenadeEntity extends Projectile {
         super(type, level);
     }
 
-    /** thrown by a player — spawns at their eyes, owned by them (attribution + risk-to-thrower). */
     public HolyHandGrenadeEntity(Level level, LivingEntity thrower) {
         this(WitchModEntities.HOLY_HAND_GRENADE.get(), level);
         setOwner(thrower);
         setPos(thrower.getX(), thrower.getEyeY() - 0.1, thrower.getZ());
     }
 
-    /** placed by a dispenser. */
     public HolyHandGrenadeEntity(Level level, double x, double y, double z) {
         this(WitchModEntities.HOLY_HAND_GRENADE.get(), level);
         setPos(x, y, z);
@@ -80,12 +76,12 @@ public final class HolyHandGrenadeEntity extends Projectile {
         int shimmer = shimmerTicks();
         int detonateAt = shimmer + chargeTicks();
 
-        // charge start: it mostly settles, gathers a chime + burst.
+        // charge start, it mostly settles
         if (tickCount == shimmer) {
             setDeltaMovement(getDeltaMovement().scale(Config.GRENADE_CHARGE_MOMENTUM_KEEP.get()));
             if (!level().isClientSide()) {
                 boolean rare = random.nextInt(Config.GRENADE_HALLELUJAH_RARE_ONE_IN.get()) == 0;
-                // the rare variant is a much louder track, so it plays quieter.
+                // the rare variant's much louder so it plays quieter
                 level().playSound(null, getX(), getY(), getZ(),
                         rare ? WitchModSounds.GRENADE_HALLELUJAH_RARE.get() : WitchModSounds.GRENADE_HALLELUJAH.get(),
                         SoundSource.PLAYERS, rare ? 0.5F : 1.1F, 1.0F);
@@ -104,13 +100,13 @@ public final class HolyHandGrenadeEntity extends Projectile {
             return;
         }
 
-        // detonation moment — then the entity lingers to render the expanding ring.
+        // detonation, then it lingers to render the ring
         if (!detonated) {
             detonated = true;
             if (!level().isClientSide()) {
                 detonate((ServerLevel) level());
             } else {
-                // remember the blast so the client can mute the (unconditional) lightning thunder near it.
+                // remember it so the client can mute the lightning's thunder nearby
                 CLIENT_BLASTS.add(new ClientBlast(getX(), getY(), getZ(), level().getGameTime() + 40));
             }
         }
@@ -121,14 +117,12 @@ public final class HolyHandGrenadeEntity extends Projectile {
         }
     }
 
-    /** dropped-grenade physics: gravity, a bounce off floors + walls, then roll with ground friction. */
     private void physics() {
         Vec3 vel = getDeltaMovement();
         if (!isNoGravity()) {
             vel = vel.subtract(0, Config.GRENADE_GRAVITY.get(), 0);
         }
-        // persist the gravity into deltaMovement BEFORE moving, so downward speed accumulates each tick and it
-        // actually arcs down (the ItemEntity pattern) — moving by a local vector alone never accelerates.
+        // persist gravity before moving so fall speed builds up
         setDeltaMovement(vel);
         Vec3 pre = vel;
         move(MoverType.SELF, getDeltaMovement());
@@ -137,8 +131,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
         boolean bounced = false;
 
         if (verticalCollision && pre.y < 0) {
-            // only a real fall bounces, and the rebound is capped so a fast impact never launches it; a soft
-            // landing just settles.
+            // only real falls bounce, rebound's capped so it never launches
             double up = Math.min(-pre.y * Config.GRENADE_BOUNCE.get(), Config.GRENADE_MAX_BOUNCE.get());
             if (pre.y < -0.2 && up >= 0.06) {
                 ny = up;
@@ -147,7 +140,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
                 ny = 0.0;
             }
             if (!landed && !level().isClientSide()) {
-                landed = true; // first ground contact — a second pin clink
+                landed = true;  // first ground contact, a second pin clink
                 level().playSound(null, getX(), getY(), getZ(), WitchModSounds.GRENADE_PIN.get(),
                         SoundSource.PLAYERS, 0.7F, 1.15F);
             }
@@ -169,7 +162,6 @@ public final class HolyHandGrenadeEntity extends Projectile {
         setDeltaMovement(nx * hf, ny * 0.98, nz * hf);
     }
 
-    /** recent client-side detonation points, so the client can mute the vanilla lightning thunder near them. */
     public record ClientBlast(double x, double y, double z, long expiry) {}
     public static final List<ClientBlast> CLIENT_BLASTS = new ArrayList<>();
 
@@ -177,7 +169,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
         double x = getX(), y = getY(), z = getZ();
         level.playSound(null, x, y, z, WitchModSounds.GRENADE_EXPLODE.get(), SoundSource.PLAYERS, 1.2F, 1.0F);
 
-        // a visual-only bolt from the heavens (its thunder is muted client-side near the blast).
+        // visual only, thunder muted client side
         net.minecraft.world.entity.LightningBolt bolt = net.minecraft.world.entity.EntityType.LIGHTNING_BOLT.create(level);
         if (bolt != null) {
             bolt.moveTo(x, y, z);
@@ -185,7 +177,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
             level.addFreshEntity(bolt);
         }
 
-        // one-shot shimmer burst + an upward "blessed" column (single packets — cheap); the ring animates client-side.
+        // single packets, cheap. the ring animates client side
         level.sendParticles(ParticleTypes.FLASH, x, y + 0.4, z, 1, 0, 0, 0, 0);
         level.sendParticles(ParticleTypes.END_ROD, x, y + 0.4, z, 100, 0.6, 0.6, 0.6, 0.4);
         level.sendParticles(GOLD, x, y + 0.4, z, 90, 0.7, 0.7, 0.7, 0.3);
@@ -196,12 +188,10 @@ public final class HolyHandGrenadeEntity extends Projectile {
 
         boolean grief = Config.GRENADE_BLOCK_DAMAGE.get() && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
         Level.ExplosionInteraction interaction = grief ? Level.ExplosionInteraction.MOB : Level.ExplosionInteraction.NONE;
-        // pass THIS as the source entity (it's discarded shortly) so nobody else is excluded from the blast; the
-        // custom holy damage source credits the thrower for kill attribution + a themed death message.
+        // this as the source (it's discarded soon) so nobody else gets excluded from the blast
         level.explode(this, WitchModDamageTypes.holy(level, getOwner()), null,
                 x, y, z, (float) (double) Config.GRENADE_EXPLOSION_POWER.get(), false, interaction);
 
-        // impact camera-shake for everyone nearby.
         double shakeR = Config.GRENADE_SHAKE_RADIUS.get();
         long shakeEnd = level.getGameTime() + Config.GRENADE_SHAKE_TICKS.get();
         for (ServerPlayer p : level.getEntitiesOfClass(ServerPlayer.class,
@@ -210,7 +200,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
             p.setData(WitchModAttachments.GRENADE_SHAKE_END, shakeEnd);
         }
 
-        // inner blast: instant full cleanse + long protection for anyone caught in it.
+        // inner blast: full cleanse and long protection
         double cleanseR = Config.GRENADE_EXPLOSION_CLEANSE_RADIUS.get();
         int protectTicks = Config.GRENADE_EXPLOSION_PROTECT_TICKS.get();
         for (ServerPlayer p : level.getEntitiesOfClass(ServerPlayer.class,
@@ -220,7 +210,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
             p.addEffect(new MobEffectInstance(WitchModMobEffects.PROTECTED, protectTicks, 0, true, false, true));
         }
 
-        // shockwave: a wider, gradual cleanse (the amethyst-bell overtake) + regen + protection.
+        // shockwave: a wider gradual cleanse plus regen and protection
         double waveR = Config.GRENADE_SHOCKWAVE_RADIUS.get();
         for (ServerPlayer p : level.getEntitiesOfClass(ServerPlayer.class,
                 AABB.ofSize(position(), waveR * 2, waveR * 2, waveR * 2),
@@ -228,8 +218,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
             beginShockwave(level, p);
         }
 
-        // the shockwave also smites undead mobs + one-shots the Killer Bunny anywhere in its reach. the undead
-        // damage is pre-divided so the shared holy ×undead hook lands it at exactly the configured amount.
+        // also smites undead and one-shots the killer bunny
         float undeadHit = (float) (Config.GRENADE_SHOCKWAVE_UNDEAD_DAMAGE.get() / Config.GRENADE_UNDEAD_DAMAGE_MULTIPLIER.get());
         for (LivingEntity mob : level.getEntitiesOfClass(LivingEntity.class,
                 AABB.ofSize(position(), waveR * 2, waveR * 2, waveR * 2),
@@ -243,23 +232,21 @@ public final class HolyHandGrenadeEntity extends Projectile {
         }
     }
 
-    // --- shockwave: per-player gradual cleanse, ticked server-side (like jar lashes) ---
+    // shockwave: per-player gradual cleanse, ticked server side
     private record Cleansing(ServerPlayer player, long end) {}
     private static final List<Cleansing> CLEANSING = new ArrayList<>();
 
-    /** hit by the shockwave: shielded + Regen II now, timers race down over the overtake, then a pulse + full cleanse. */
     private static void beginShockwave(ServerLevel level, ServerPlayer p) {
         long now = level.getGameTime();
         int wave = Config.GRENADE_SHOCKWAVE_TICKS.get();
         p.addEffect(new MobEffectInstance(MobEffects.REGENERATION, Config.GRENADE_SHOCKWAVE_REGEN_TICKS.get(), 1, true, true, true));
-        // protected during the overtake itself as well as after (the final pulse re-applies the full duration).
+        // protected during the overtake too
         p.addEffect(new MobEffectInstance(WitchModMobEffects.PROTECTED, wave + 5, 0, true, false, true));
         p.setData(WitchModAttachments.GRENADE_CLEANSE_END, now + wave);
         CLEANSING.removeIf(c -> c.player == p);
         CLEANSING.add(new Cleansing(p, now + wave));
     }
 
-    /** holy damage smites the undead harder and always one-shots the Killer Bunny. */
     @SubscribeEvent
     static void onHolyDamage(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if (!event.getSource().is(WitchModDamageTypes.HOLY)) {
@@ -268,13 +255,13 @@ public final class HolyHandGrenadeEntity extends Projectile {
         LivingEntity target = event.getEntity();
         if (target instanceof net.minecraft.world.entity.animal.Rabbit rabbit
                 && rabbit.getVariant() == net.minecraft.world.entity.animal.Rabbit.Variant.EVIL) {
-            event.setAmount(target.getMaxHealth() * 1000F); // the Killer Bunny dies no matter what
+            event.setAmount(target.getMaxHealth() * 1000F);  // the killer bunny dies no matter what
         } else if (target.isInvertedHealAndHarm()) {
             event.setAmount(event.getAmount() * (float) (double) Config.GRENADE_UNDEAD_DAMAGE_MULTIPLIER.get());
         }
     }
 
-    /** the Monty Python payoff: grenade the Killer Bunny and the thrower mutters the line (quiet if no owner). */
+    /** the monty python payoff */
     @SubscribeEvent
     static void onKilledEntity(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
         if (!event.getSource().is(WitchModDamageTypes.HOLY)
@@ -304,18 +291,18 @@ public final class HolyHandGrenadeEntity extends Projectile {
                 continue;
             }
             long now = sl.getGameTime();
-            EffectManager.reduceAllDurations(p, drain); // timers tick down QUICK
-            // a gentle rattle during the overtake — but never stomp a bigger impact jolt still playing.
+            EffectManager.reduceAllDurations(p, drain);
+            // a gentle rattle, never stomping a bigger jolt
             if (now + 2 > p.getData(WitchModAttachments.GRENADE_SHAKE_END)) {
                 p.setData(WitchModAttachments.GRENADE_SHAKE_END, now + 2);
             }
             if (now >= c.end) {
-                EffectManager.removeAll(p, null); // the final pulse: fully cleansed (the mod's attachments)
-                p.removeAllEffects();             // ...and every vanilla potion effect too
+                EffectManager.removeAll(p, null);  // the final pulse: fully cleansed
+                p.removeAllEffects();              // and every vanilla effect too
                 p.addEffect(new MobEffectInstance(WitchModMobEffects.PROTECTED,
                         Config.GRENADE_SHOCKWAVE_PROTECT_TICKS.get(), 0, true, false, true));
                 p.addEffect(new MobEffectInstance(MobEffects.REGENERATION,
-                        Config.GRENADE_SHOCKWAVE_REGEN_TICKS.get(), 1, true, true, true)); // fresh, since the purge cleared it
+                        Config.GRENADE_SHOCKWAVE_REGEN_TICKS.get(), 1, true, true, true));  // fresh, since the purge cleared it
                 double x = p.getX(), y = p.getY() + 1.0, z = p.getZ();
                 sl.sendParticles(ParticleTypes.FLASH, x, y, z, 1, 0, 0, 0, 0);
                 sl.sendParticles(ParticleTypes.END_ROD, x, y, z, 30, 0.4, 0.6, 0.4, 0.08);
@@ -326,8 +313,7 @@ public final class HolyHandGrenadeEntity extends Projectile {
         }
     }
 
-    // --- client fx ------------------------------------------------------------------------------------
-    /** the shimmer, and then the pronounced pull-in from around + from the skies as it charges. */
+    // client fx
     private void renderChargeFx(int shimmerEnd) {
         RandomSource r = random;
         double cx = getX(), cy = getY() + 0.15, cz = getZ();
@@ -363,7 +349,6 @@ public final class HolyHandGrenadeEntity extends Projectile {
         }
     }
 
-    /** the expanding ground ring, just like the amethyst bell — but gold/holy, out to the shockwave radius. */
     private void renderShockwaveRing(int t) {
         int visual = Config.GRENADE_SHOCKWAVE_VISUAL_TICKS.get();
         if (t > visual) {
@@ -404,6 +389,6 @@ public final class HolyHandGrenadeEntity extends Projectile {
 
     @Override
     protected boolean canHitEntity(Entity target) {
-        return false; // it rolls THROUGH things — no projectile hit, the detonation does the work
+        return false;  // it rolls through things, the detonation does the work
     }
 }

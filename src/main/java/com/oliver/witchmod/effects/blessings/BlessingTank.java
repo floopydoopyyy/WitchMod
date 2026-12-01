@@ -17,12 +17,8 @@ import com.oliver.witchmod.data.EffectUtil;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 
 /**
- * A walking wall (sacrificial item COBBLED DEEPSLATE): a whole extra health bar, with the trade that natural
- * regeneration is significantly slower (the heal hook).
- *
- * <p>The extra HP is a {@code MAX_HEALTH} attribute modifier — NOT a Health Boost effect — so it never shows
- * as a status effect anywhere; it just reads as more hearts on the bar. The modifier is transient and
- * re-applied in {@link #onTick} so it survives a death/reload while the blessing persists.
+ * a walking wall. a whole extra health bar, but natural regen's slower. a max health modifier, not health boost, so no
+ * status icon
  */
 public final class BlessingTank extends Effect {
     public static final ResourceLocation HEALTH_ID = EffectUtil.modifierId("blessing_tank_health");
@@ -38,13 +34,13 @@ public final class BlessingTank extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        applyHealth(target); // self-heal after a death/reload dropped the transient modifier
+        applyHealth(target);  // self heal after death/reload
     }
 
     @Override
     public void onRemove(ServerPlayer target) {
         EffectUtil.removeModifier(target, Attributes.MAX_HEALTH, HEALTH_ID);
-        // max health drops; vanilla clamps current HP on the next tick.
+        // max health drops, vanilla clamps current hp next tick
     }
 
     private static void applyHealth(ServerPlayer target) {
@@ -55,7 +51,7 @@ public final class BlessingTank extends Effect {
         }
     }
 
-    /** small heals are natural regen ticks — slow those slightly. potions and food (bigger heals) are untouched. */
+    /** small heals are regen ticks, slow those. potions and food are left alone */
     @Override
     public void onHeal(ServerPlayer self, LivingHealEvent event) {
         if (event.getAmount() <= 1.0F) {

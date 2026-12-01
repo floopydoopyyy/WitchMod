@@ -88,39 +88,25 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * A statement blessing (sacrificial item ELYTRA): a managed guardian {@link Allay} that looks after you with a
- * broad, layered behaviour set — REACTIVE saves always take priority, then playful INTERACTIONS driven by what
- * you're doing, then a slow trickle of beneficial AMBIENT gifts. It's {@code noAi} and driven entirely from
- * {@link #onTick}; it CAN be killed and returns after {@code guardianRespawnTicks}.
- *
- * <p>Reactive (any time): put out your fire, catch you from a fatal fall, keep you breathing underwater, purge
- * phantoms, lift a random curse, hover your fishing bobber, fetch your missed arrows, and Haste you through a
- * hard dig. Interactions (movement/mood): watch you sleep, perch when you idle, hang low + go quiet while you
- * sneak, dance if you spam-sneak, get curious about flowers/bees/villagers, panic when you're hit. Ambient
- * gifts: XP bottles, a torch in the dark, marking a nearby entity as glowing, mending your tools, tending pets.
- *
- * <p>Everything discrete is debug-forcible: {@code /bewitch debug force witchmod:guardian_angel @s <event>}.
+ * your own guardian allay. it follows you about and does helpful stuff: heals, catches falls, zaps things that hit you,
+ * kidnaps attackers and drops them in lava, lights dark spots, finds ore, the lot. it's a lot of code for a little guy
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingGuardianAngel extends Effect {
-    /** movement/animation mode — computed each tick, highest applicable wins (see {@link #computeMode}). */
+    /** movement/mood mode, recomputed each tick, highest wins */
     private enum Mode { FOLLOW, FLYTO, CARRY, KIDNAP, LIFT, BLINDING, PINGPONG, HEAL, GATHER, FIREWORKS,
         BED_GUARD, FRANTIC, FISHING, MINING, SLEEP, DANCE, STEALTH, CURIOSITY, BOREDOM }
 
-    /** windup for an on-you gift (buffs/xp/durability): the allay visibly gathers first, so it never feels random. */
+    /** on-you gifts wind up visibly first so they never just appear */
     private static final int GIFT_WINDUP = 44;
 
-    /** soft golden halo dust. */
     private static final DustParticleOptions HALO = new DustParticleOptions(new Vector3f(1.0F, 0.92F, 0.55F), 0.7F);
-    /** subtle pink self-heal dust. */
     private static final DustParticleOptions PINK = new DustParticleOptions(new Vector3f(1.0F, 0.65F, 0.85F), 0.7F);
-    /** bright blue zap dust. */
     private static final DustParticleOptions BLUE = new DustParticleOptions(new Vector3f(0.25F, 0.6F, 1.0F), 1.0F);
 
-    /** minimum horizontal clearance the allay keeps from you, so it never sits inside/on your body. */
+    /** how far it keeps from you so it never sits inside your head */
     private static final double ROOM = 1.9;
 
-    /** push a goal outward so it stays at least {@code room} blocks horizontally from the player (keeps your space). */
     private static Vec3 keepClear(Vec3 goal, ServerPlayer owner, double room) {
         double dx = goal.x - owner.getX();
         double dz = goal.z - owner.getZ();
@@ -137,7 +123,6 @@ public final class BlessingGuardianAngel extends Effect {
         return new Vec3(owner.getX() + dx * f, goal.y, owner.getZ() + dz * f);
     }
 
-    /** beneficial effects the Buffs gift draws 1-3 from. */
     private static final List<Holder<MobEffect>> GOOD_EFFECTS = List.of(
             MobEffects.MOVEMENT_SPEED, MobEffects.JUMP, MobEffects.REGENERATION, MobEffects.DAMAGE_BOOST,
             MobEffects.DAMAGE_RESISTANCE, MobEffects.FIRE_RESISTANCE, MobEffects.WATER_BREATHING,
@@ -151,49 +136,47 @@ public final class BlessingGuardianAngel extends Effect {
         Vec3 lastPos;
         long idleSince;
         Mode mode = Mode.FOLLOW;
-        double followSide = 1.0;   // which side it prefers to hover (flips occasionally)
+        double followSide = 1.0;
         long followFlip;
 
-        // a short "fly to something" animation for an instant reactive/ambient act
+        // a short fly-to for a reactive act
         @Nullable UUID flyTarget;
         @Nullable Vec3 flyPoint;
-        boolean flyOrbit;          // true = circle the owner (a beneficial act on YOU), false = fly to the point
+        boolean flyOrbit;           // true = circle you, false = fly to the point
         long flyUntil;
 
-        // catch: physically carry the owner to a safe landing
         boolean carrying;
         @Nullable Vec3 carryDest;
         long carryUntil;
 
-        // lift: fly at an attacker and levitate them (the non-desperate deterrent; kidnap's healthier sibling)
+        // lift: kidnap's healthier sibling
         @Nullable UUID liftTarget;
         long liftUntil;
 
-        // kidnap: fly to the attacker, THEN haul them up and drop them (into lava if handy)
+        // kidnap: fly over, haul them up, drop them (into lava if handy)
         @Nullable UUID kidnapTarget;
-        boolean kidnapGrabbed;       // false = still flying toward them; true = carrying
-        @Nullable Vec3 kidnapDest;   // null = straight up over the grab point
-        double kidnapCeiling;        // y to release at
+        boolean kidnapGrabbed;
+        @Nullable Vec3 kidnapDest;
+        double kidnapCeiling;
         boolean kidnapIntoLava;
         long kidnapUntil;
 
-        long allayLastHurt;          // last time the allay took a hit (for its own fast regen)
-        @Nullable UUID guidingTarget; // the highlighted highest-health foe (bonus damage)
-        @Nullable BlockPos lastOrePos; // last valuable ore it celebrated (dedupe)
-        @Nullable BlockPos pendingTorch; // a torch spot the allay is flying to before placing
+        long allayLastHurt;
+        @Nullable UUID guidingTarget;
+        @Nullable BlockPos lastOrePos;
+        @Nullable BlockPos pendingTorch;
         long pendingTorchUntil;
-        // blinding light: charge, launch, impact
         @Nullable UUID blindingTarget;
-        @Nullable Vec3 blindingSpot;  // where it freezes during the 3s windup
+        @Nullable Vec3 blindingSpot;
         long blindingChargeEnd;
         boolean blindingLaunched;
 
         long franticUntil;
-        long healBlockedUntil;       // a hit stops the healing star for a moment
-        long lastHurt;               // last time you took a hit (for the out-of-combat aura)
-        long combatUntil;            // you're actively fighting → the guardian will zap enemies
-        long pingpongUntil;          // knockback pinball while surrounded
-        long fireworksUntil;         // celebration after a clean kill
+        long healBlockedUntil;
+        long lastHurt;
+        long combatUntil;
+        long pingpongUntil;
+        long fireworksUntil;
         long miningWatchUntil;
         @Nullable BlockPos watchedBlock;
         int recentBreaks;
@@ -210,9 +193,9 @@ public final class BlessingGuardianAngel extends Effect {
         long curiosityUntil;
 
         long nextAmbient;
-        int pendingGift;             // a scheduled on-you gift building up: 1=buffs 2=xp 3=durability
+        int pendingGift;
         long pendingGiftAt;
-        long solicitorStrikeAt = -1; // angel's grudge: when the hidden irritation timer fires on the solicitor's trader
+        long solicitorStrikeAt = -1;
         final Map<String, Long> cd = new HashMap<>();
     }
 
@@ -222,14 +205,13 @@ public final class BlessingGuardianAngel extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 45, () -> Items.GOLDEN_APPLE);
     }
 
-    // ---- Lifecycle -----------------------------------------------------------------------------------------
+    // lifecycle
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
         State s = STATES.computeIfAbsent(target.getUUID(), k -> new State());
         s.nextAmbient = target.level().getGameTime() + eventGap(target.getRandom());
         summon(target, s);
-        // arrival flourish: a rising golden spiral gathers around you as your guardian descends.
         if (target.level() instanceof ServerLevel level) {
             for (int i = 0; i < 48; i++) {
                 double a = i * 0.5;
@@ -247,7 +229,6 @@ public final class BlessingGuardianAngel extends Effect {
         State s = STATES.remove(target.getUUID());
         if (s != null && target.level() instanceof ServerLevel level) {
             Allay allay = allay(level, s);
-            // farewell flourish: the guardian gathers into light and winks out.
             Vec3 at = allay != null ? allay.position() : target.position().add(0, 1.5, 0);
             level.sendParticles(ParticleTypes.END_ROD, at.x, at.y, at.z, 40, 0.3, 0.3, 0.3, 0.08);
             level.sendParticles(HALO, at.x, at.y, at.z, 30, 0.25, 0.25, 0.25, 0.06);
@@ -260,7 +241,7 @@ public final class BlessingGuardianAngel extends Effect {
                 endKidnap(level, s);
             }
         }
-        target.setData(WitchModAttachments.GUARDIAN_GIFT_USED, 0); // a fresh cast gets a fresh gift
+        target.setData(WitchModAttachments.GUARDIAN_GIFT_USED, 0);
     }
 
     private static long eventGap(RandomSource rng) {
@@ -273,8 +254,7 @@ public final class BlessingGuardianAngel extends Effect {
         if (!(owner.level() instanceof ServerLevel level)) {
             return;
         }
-        // reuse an existing guardian for this owner (e.g. after a relog / re-login) instead of spawning a
-        // duplicate, and clean up any extras that accumulated. This is the fix for orphaned AI-less allays.
+        // reuse an existing guardian after a relog instead of spawning a second one
         Allay existing = adoptExisting(level, owner);
         if (existing != null) {
             s.allayId = existing.getUUID();
@@ -292,11 +272,10 @@ public final class BlessingGuardianAngel extends Effect {
         level.playSound(null, owner.blockPosition(), SoundEvents.ALLAY_ITEM_GIVEN, SoundSource.PLAYERS, 0.7F, 1.2F);
     }
 
-    /** stamp the managed-guardian flags/tags onto an allay. */
     private static void prep(Allay allay, ServerPlayer owner) {
         allay.setNoAi(true);
         allay.setNoGravity(true);
-        allay.noPhysics = true; // driven by setPos — passes through walls, never collides with/shoves you
+        allay.noPhysics = true;  // driven by setpos, goes through walls, never shoves you
         allay.setPersistenceRequired();
         var maxHp = allay.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
         if (maxHp != null) {
@@ -314,7 +293,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** find a still-loaded guardian belonging to {@code owner}; adopt the first, discard any duplicates. */
     @Nullable
     private static Allay adoptExisting(ServerLevel level, ServerPlayer owner) {
         String ownerTag = "guardian_" + owner.getUUID();
@@ -326,7 +304,7 @@ public final class BlessingGuardianAngel extends Effect {
         Allay keep = owned.get(0);
         prep(keep, owner);
         for (int i = 1; i < owned.size(); i++) {
-            owned.get(i).discard(); // clear out any orphans left by earlier relogs
+            owned.get(i).discard();  // clear out orphans from old relogs
         }
         return keep;
     }
@@ -348,7 +326,6 @@ public final class BlessingGuardianAngel extends Effect {
         return false;
     }
 
-    /** fly to another entity (an act ON something else — mark, phantom, pet…). */
     private static void flyTo(State s, Entity subject, long now, int ticks) {
         s.flyTarget = subject.getUUID();
         s.flyPoint = null;
@@ -356,7 +333,6 @@ public final class BlessingGuardianAngel extends Effect {
         s.flyUntil = now + ticks;
     }
 
-    /** fly to a world point. */
     private static void flyTo(State s, Vec3 point, long now, int ticks) {
         s.flyTarget = null;
         s.flyPoint = point;
@@ -364,7 +340,6 @@ public final class BlessingGuardianAngel extends Effect {
         s.flyUntil = now + ticks;
     }
 
-    /** A beneficial act on the OWNER — circle them for emphasis (buffs/purge/mend/xp…). */
     private static void flyOrbitOwner(State s, long now, int ticks) {
         s.flyTarget = null;
         s.flyPoint = null;
@@ -372,7 +347,7 @@ public final class BlessingGuardianAngel extends Effect {
         s.flyUntil = now + ticks;
     }
 
-    // ---- Tick ----------------------------------------------------------------------------------------------
+    // tick
 
     @Override
     public void onTick(ServerPlayer owner, int ticksRemaining) {
@@ -397,7 +372,7 @@ public final class BlessingGuardianAngel extends Effect {
             return;
         }
         allay.noPhysics = true;
-        // periodically discard any DUPLICATE guardians of ours (an orphan whose chunk loaded late after a relog).
+        // now and then bin any duplicates whose chunk loaded late
         if ((now + owner.getId()) % 100 == 0) {
             String ownerTag = "guardian_" + owner.getUUID();
             for (Allay a : level.getEntitiesOfClass(Allay.class, owner.getBoundingBox().inflate(160.0),
@@ -408,41 +383,34 @@ public final class BlessingGuardianAngel extends Effect {
 
         allayRegen(allay, level, s, now);
 
-        // grace aura: a steady, always-on benefit so the blessing is felt even when nothing else is happening.
+        // grace aura: an always-on perk so it's felt even when nothing's happening
         graceAura(owner, s, now);
-        // guiding light: in a crowd, highlight the toughest foe (you deal bonus damage to it).
         if ((now + owner.getId()) % 20 == 0) {
             refreshGuidingLight(owner, level, s);
         }
-        // light-keeper: fly a torch out to a dark spot and place it there (not instant).
         lightKeeperTick(owner, level, allay, s, now);
-        // ore highlight: fly to a valuable ore nearby and set off fireworks.
         if ((now + owner.getId()) % 30 == 0) {
             oreHighlight(owner, level, s, now);
         }
 
-        // blinding light charge/launch takes over the allay until it strikes (driveBlinding moves it).
         if (s.blindingTarget != null && driveBlinding(owner, level, allay, s, now)) {
             s.mode = Mode.BLINDING;
             allay.setData(WitchModAttachments.GUARDIAN_RENDER, renderKind(Mode.BLINDING));
             return;
         }
 
-        // lift: fly at an attacker and levitate them, then done (driveLift moves the allay).
         if (s.liftTarget != null && driveLift(owner, level, allay, s, now)) {
             s.mode = Mode.LIFT;
             allay.setData(WitchModAttachments.GUARDIAN_RENDER, renderKind(Mode.LIFT));
             return;
         }
 
-        // kidnapping an attacker takes over the allay entirely until they're dropped (driveKidnap moves it).
         if (s.kidnapTarget != null && driveKidnap(owner, level, allay, s, now)) {
             s.mode = Mode.KIDNAP;
             allay.setData(WitchModAttachments.GUARDIAN_RENDER, renderKind(Mode.KIDNAP));
             return;
         }
 
-        // carrying you to safety takes over everything until it's set you down.
         if (s.carrying) {
             boolean arrived = s.carryDest != null && allay.position().distanceToSqr(s.carryDest.x, s.carryDest.y + 1.2, s.carryDest.z) < 2.0;
             if (!owner.isPassenger() || now >= s.carryUntil || arrived) {
@@ -456,32 +424,28 @@ public final class BlessingGuardianAngel extends Effect {
 
         trackIdleAndCrouch(owner, s, now);
 
-        // 1) REACTIVE — always allowed, highest priority.
+        // reactive first, always allowed
         reactiveTick(owner, level, s, now);
 
-        // 2) INTERACTIONS — resolve the movement/mood mode from what you're doing.
+        // then the mode from what you're doing
         s.mode = computeMode(owner, s, now);
 
-        // 3) AMBIENT gifts — a slow trickle, hushed while you sneak or sleep.
+        // then ambient gifts, hushed while sneaking or sleeping
         if (s.mode != Mode.STEALTH && s.mode != Mode.SLEEP && s.pendingGift == 0 && now >= s.flyUntil && now >= s.nextAmbient) {
             s.nextAmbient = now + eventGap(owner.getRandom());
             ambientTick(owner, level, s, now);
         }
-        // A gathered on-you gift lands once its windup completes.
         if (s.mode == Mode.GATHER && now >= s.pendingGiftAt) {
             executeGift(owner, level, s, now);
         }
 
-        // per-mode continuous effects (heal / pinball / gather / fireworks / bed defence).
         driveModeEffects(owner, level, allay, s, now);
         moveAndTrail(owner, level, allay, s, now);
     }
 
-    /** continuous effects for the "active" movement modes, applied each tick they're in force. */
     private static void driveModeEffects(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         switch (s.mode) {
             case GATHER -> {
-                // light streams from the allay to you, thickening as the gift charges — a clear "here it comes".
                 double frac = Mth.clamp((s.pendingGiftAt - now) / (double) GIFT_WINDUP, 0.0, 1.0);
                 int n = 1 + (int) ((1.0 - frac) * 3);
                 Vec3 a = allay.position();
@@ -532,7 +496,7 @@ public final class BlessingGuardianAngel extends Effect {
     private static void shootFirework(ServerLevel level, Allay allay) {
         ItemStack rocket = new ItemStack(Items.FIREWORK_ROCKET);
         FireworkExplosion boom = new FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL,
-                IntList.of(0x2E6BFF, 0xFFE23D), IntList.of(0xFFFFFF), true, true); // blue + yellow, white fade
+                IntList.of(0x2E6BFF, 0xFFE23D), IntList.of(0xFFFFFF), true, true);
         rocket.set(DataComponents.FIREWORKS, new Fireworks(1, java.util.List.of(boom)));
         FireworkRocketEntity fw = new FireworkRocketEntity(level, allay.getX(), allay.getY() + 0.3, allay.getZ(), rocket);
         level.addFreshEntity(fw);
@@ -558,12 +522,12 @@ public final class BlessingGuardianAngel extends Effect {
         s.crouchSince = crouch ? (s.crouchSince == 0 ? now : s.crouchSince) : 0;
     }
 
-    // ---- Grace aura + Sacrifice (the always-on strength) ---------------------------------------------------
+    // grace aura + sacrifice
 
-    /** A steady, always-on benefit: out-of-combat it keeps a few Absorption hearts topped up and speeds regen. */
+    /** out of combat: keeps a few absorption hearts topped up */
     private static void graceAura(ServerPlayer owner, State s, long now) {
         if (now % Config.GUARDIAN_AURA_INTERVAL.get() != 0 || now - s.lastHurt <= 100) {
-            return; // only out of combat (no hit in the last 5s)
+            return;
         }
         int hearts = Config.GUARDIAN_ABSORPTION_HEARTS.get();
         if (hearts > 0 && owner.getAbsorptionAmount() < hearts * 2 - 0.5F) {
@@ -573,7 +537,6 @@ public final class BlessingGuardianAngel extends Effect {
         if (owner.getHealth() < owner.getMaxHealth()) {
             owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 0, false, false, true));
         }
-        // subtle indicator: a few soft golden motes rising around your feet (no sound), so the aura reads.
         for (int i = 0; i < 3; i++) {
             double a = owner.getRandom().nextDouble() * Math.PI * 2;
             owner.serverLevel().sendParticles(HALO, owner.getX() + Math.cos(a) * 0.6, owner.getY() + 0.1,
@@ -581,11 +544,7 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /**
-     * the guardian throws itself in the way of a killing blow: the hit is survived (you're left at 1 HP with a
-     * strong recovery buff) and the allay dies in your place, returning after the respawn cooldown. Only works
-     * while a guardian is actually alive — so it's a real second life, gated by the 5-min return.
-     */
+    /** the guardian dives in front of a killing blow and dies instead, leaving you at 1hp */
     public static boolean tryGuardianSacrifice(ServerPlayer owner) {
         if (!Config.GUARDIAN_SACRIFICE.get()) {
             return false;
@@ -596,7 +555,7 @@ public final class BlessingGuardianAngel extends Effect {
         }
         Allay allay = allay(level, s);
         if (allay == null) {
-            return false; // no guardian present to give its life
+            return false;
         }
         Vec3 at = allay.position();
         level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, at.x, at.y, at.z, 80, 0.5, 0.7, 0.5, 0.5);
@@ -620,14 +579,12 @@ public final class BlessingGuardianAngel extends Effect {
         return true;
     }
 
-    /** A little personality burst above the allay's head. */
     private static void emote(ServerLevel level, State s, ParticleOptions p, int count) {
         if (level.getEntity(s.allayId) instanceof Allay a) {
             level.sendParticles(p, a.getX(), a.getY() + 0.9, a.getZ(), count, 0.18, 0.12, 0.18, 0.01);
         }
     }
 
-    /** the allay heals itself fast once it's gone un-hit for a few seconds (subtle pink dust while it does). */
     private static void allayRegen(Allay allay, ServerLevel level, State s, long now) {
         if (allay.hurtTime > 0) {
             s.allayLastHurt = now;
@@ -640,7 +597,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** guiding light: in a crowd, glow the highest-health foe and remember it (you deal bonus damage to it). */
     private static void refreshGuidingLight(ServerPlayer owner, ServerLevel level, State s) {
         List<LivingEntity> foes = level.getEntitiesOfClass(LivingEntity.class, owner.getBoundingBox().inflate(16.0),
                 e -> e != owner && !(e instanceof Allay) && (e instanceof Enemy || (e instanceof Player p && p != owner)));
@@ -655,17 +611,16 @@ public final class BlessingGuardianAngel extends Effect {
             toughest.addEffect(new MobEffectInstance(MobEffects.GLOWING, 30, 0, false, false, true));
             level.sendParticles(HALO, toughest.getX(), toughest.getY() + toughest.getBbHeight() + 0.3, toughest.getZ(), 2, 0.2, 0.1, 0.2, 0.0);
             if (changed) {
-                holyChime(level, toughest.blockPosition(), 0.3F); // the "lock changed" cue
+                holyChime(level, toughest.blockPosition(), 0.3F);
             }
         }
     }
 
-    /** the holy-water consecration chime — reused for events that lacked a sound. */
+    /** reuses the holy water chime, cheaper than a new sound */
     private static void holyChime(ServerLevel level, BlockPos pos, float volume) {
         level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, volume, 1.5F);
     }
 
-    /** bonus damage the owner deals to the highlighted Guiding-light foe (0 otherwise) — with a gold hit-burst. */
     public static float guidingBonus(ServerPlayer owner, LivingEntity victim) {
         State s = STATES.get(owner.getUUID());
         if (s != null && victim.getUUID().equals(s.guidingTarget)) {
@@ -680,16 +635,15 @@ public final class BlessingGuardianAngel extends Effect {
         return 0.0F;
     }
 
-    // ---- Blinding light: charge, launch, impact ------------------------------------------------------------
+    // blinding light: charge, launch, impact
 
     private void beginBlinding(State s, LivingEntity foe, long now) {
         s.blindingTarget = foe.getUUID();
-        s.blindingChargeEnd = now + 60; // 3s charge
+        s.blindingChargeEnd = now + 60;
         s.blindingLaunched = false;
         s.blindingSpot = null;
     }
 
-    /** @return true while the strike is still in progress (drives the allay this tick). */
     private boolean driveBlinding(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         if (!(level.getEntity(s.blindingTarget) instanceof LivingEntity foe) || !foe.isAlive()) {
             s.blindingTarget = null;
@@ -697,14 +651,14 @@ public final class BlessingGuardianAngel extends Effect {
             return false;
         }
         if (!s.blindingLaunched && now < s.blindingChargeEnd) {
-            // CHARGE: freeze in the air above you and build an intensifying swirl of light for 3 seconds.
+            // charge: freeze above you and build light for 3s
             if (s.blindingSpot == null) {
                 s.blindingSpot = owner.getEyePosition().add(0, 1.6, 0);
                 level.playSound(null, allay.blockPosition(), SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.7F, 1.3F);
             }
             allay.setPos(s.blindingSpot.x, s.blindingSpot.y, s.blindingSpot.z);
             allay.setDeltaMovement(Vec3.ZERO);
-            double prog = 1.0 - (s.blindingChargeEnd - now) / 60.0; // 0 → 1
+            double prog = 1.0 - (s.blindingChargeEnd - now) / 60.0;
             int spokes = 6;
             double r = 0.3 + prog * 1.0;
             for (int i = 0; i < spokes; i++) {
@@ -721,7 +675,6 @@ public final class BlessingGuardianAngel extends Effect {
             }
             return true;
         }
-        // LAUNCH: streak at the foe like a projectile.
         s.blindingLaunched = true;
         Vec3 target = foe.position().add(0, foe.getBbHeight() * 0.5, 0);
         Vec3 cur = allay.position();
@@ -738,7 +691,7 @@ public final class BlessingGuardianAngel extends Effect {
         allay.setPos(cur.x + dir.x, cur.y + dir.y, cur.z + dir.z);
         level.sendParticles(BLUE, cur.x, cur.y, cur.z, 4, 0.05, 0.05, 0.05, 0.0);
         level.sendParticles(ParticleTypes.END_ROD, cur.x, cur.y, cur.z, 2, 0.05, 0.05, 0.05, 0.0);
-        if (now > s.blindingChargeEnd + 60) { // safety timeout
+        if (now > s.blindingChargeEnd + 60) {  // safety timeout
             s.blindingTarget = null;
             s.blindingSpot = null;
             return false;
@@ -760,14 +713,14 @@ public final class BlessingGuardianAngel extends Effect {
             p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 12 * 20, 0, false, true, true));
             p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 2 * 20, 1, false, true, true));
         } else {
-            foe.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 4, false, true, true)); // stun
+            foe.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 4, false, true, true));
             if (foe instanceof Mob mob) {
-                mob.setTarget(null); // break aggro
+                mob.setTarget(null);
             }
         }
     }
 
-    /** zap: while you're fighting, a CHAIN bolt arcs through a group — small damage each, so it whittles a crowd. */
+    /** zap: while fighting, a chain bolt through a group */
     private void zapTick(ServerPlayer owner, ServerLevel level, State s, long now) {
         if (now >= s.combatUntil || !ready(s, "zap", now, Config.GUARDIAN_ZAP_COOLDOWN.get())) {
             return;
@@ -792,7 +745,7 @@ public final class BlessingGuardianAngel extends Effect {
             if (dmg > 0) {
                 cur.hurt(WitchModDamageTypes.guardianZap(level, owner), (float) dmg);
             }
-            cur.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 12, 4, false, true, true)); // brief stun
+            cur.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 12, 4, false, true, true));
             level.sendParticles(BLUE, pt.x, pt.y, pt.z, 8, 0.2, 0.25, 0.2, 0.06);
             level.sendParticles(ParticleTypes.FLASH, pt.x, pt.y, pt.z, 1, 0, 0, 0, 0);
             dmg *= falloff;
@@ -815,7 +768,7 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** proactive protection: a hostile that has just LOCKED ONTO you is grabbed (kidnap) or shoved back at once. */
+    /** a hostile that just locked onto you gets grabbed or shoved */
     private void lockOnProtect(ServerPlayer owner, ServerLevel level, State s, long now) {
         if (s.kidnapTarget != null || s.liftTarget != null || s.carrying) {
             return;
@@ -839,23 +792,21 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    // ---- Reactive layer ------------------------------------------------------------------------------------
+    // reactive layer
 
     private void reactiveTick(ServerPlayer owner, ServerLevel level, State s, long now) {
-        // heavy world/entity scans run on a per-player-staggered 5-tick beat, so a server full of guardians
-        // isn't scanning every one every tick. The cheap, time-critical checks below still run every tick.
+        // heavy scans run on a staggered 5 tick beat so a server full of guardians doesnt die
         boolean scan = (now + owner.getId()) % 5 == 0;
         if (scan) {
             lockOnProtect(owner, level, s, now);
             zapTick(owner, level, s, now);
         }
-        // escort: badly hurt with danger near → it lifts you and flies you to safety (Catch's low-health cousin).
+        // escort: badly hurt with danger near, it flies you somewhere safe
         if (!s.carrying && s.kidnapTarget == null && s.blindingTarget == null
                 && owner.getHealth() <= owner.getMaxHealth() * (Config.GUARDIAN_ESCORT_HEALTH_PERCENT.get() / 100.0F)
                 && countHostilesNear(owner) > 0 && ready(s, "escort", now, 400)) {
             beginCarry(owner, level, s, now);
         }
-        // blinding light: charge up and launch at the nearest foe (near enemies, long cooldown).
         if (scan && s.blindingTarget == null && s.kidnapTarget == null && !s.carrying
                 && ready(s, "blinding", now, Config.GUARDIAN_BLINDING_COOLDOWN.get())) {
             LivingEntity foe = level.getEntitiesOfClass(LivingEntity.class, owner.getBoundingBox().inflate(12.0),
@@ -865,25 +816,23 @@ public final class BlessingGuardianAngel extends Effect {
                 beginBlinding(s, foe, now);
             }
         }
-        // fishing: hover the bobber and hurry the bite along (stacks with Angler).
+        // hovers the bobber and hurries the bite (stacks with angler)
         if (owner.fishing != null) {
             BlessingAngler.hurry(owner.fishing, Config.GUARDIAN_FISHING_HURRY.get());
         }
-        // anti-grief: a lit creeper / primed TNT close by is grabbed and flung away (high priority).
+        // anti-grief: lit creepers and primed tnt get flung away
         if (scan && s.kidnapTarget == null && !s.carrying && ready(s, "antigrief", now, 40)) {
             LivingEntity hazard = nearbyHazardEntity(owner, level);
             if (hazard != null) {
                 beginKidnap(level, s, hazard, now);
             }
         }
-        // dampen: put out your fire.
         if (owner.isOnFire() && ready(s, "dampen", now, 20)) {
             owner.clearFire();
             flyOrbitOwner(s, now, 24);
             level.sendParticles(ParticleTypes.SPLASH, owner.getX(), owner.getY() + 1.0, owner.getZ(), 30, 0.4, 0.7, 0.4, 0.1);
             level.playSound(null, owner.blockPosition(), SoundEvents.GENERIC_EXTINGUISH_FIRE, SoundSource.PLAYERS, 0.7F, 1.4F);
         }
-        // anti-fire: a fire block near you gets splashed out.
         if (scan && ready(s, "antifire", now, 25)) {
             BlockPos fire = nearbyFire(owner, level);
             if (fire != null) {
@@ -893,11 +842,9 @@ public final class BlessingGuardianAngel extends Effect {
                 level.playSound(null, fire, SoundEvents.GENERIC_EXTINGUISH_FIRE, SoundSource.PLAYERS, 0.6F, 1.3F);
             }
         }
-        // cleanse: purge 1-2 harmful potion effects.
         if (ready(s, "cleanse", now, 200) && hasHarmfulEffect(owner)) {
             cleanse(owner, level, s, now);
         }
-        // hunger: below 40% food, fly in and top you up a little.
         if (owner.getFoodData().getFoodLevel() < 8 && ready(s, "hunger", now, 200)) {
             FoodData fd = owner.getFoodData();
             fd.setFoodLevel(Math.min(20, fd.getFoodLevel() + 4));
@@ -906,20 +853,17 @@ public final class BlessingGuardianAngel extends Effect {
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, owner.getX(), owner.getY() + 1.0, owner.getZ(), 8, 0.3, 0.5, 0.3, 0.0);
             level.playSound(null, owner.blockPosition(), SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 0.3F, 1.6F);
         }
-        // air save: brief water breathing when you'd start drowning.
         if (owner.isUnderWater() && owner.getAirSupply() <= 0 && ready(s, "air", now, 100)) {
             owner.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING, 300, 0, false, true, true));
             owner.setAirSupply(owner.getMaxAirSupply());
             flyOrbitOwner(s, now, 24);
             level.sendParticles(ParticleTypes.BUBBLE, owner.getX(), owner.getEyeY(), owner.getZ(), 20, 0.3, 0.3, 0.3, 0.02);
         }
-        // catch: a dangerous fall — physically scoop you up and fly you to a safe landing. Skipped entirely if
-        // you already handle falls yourself (Twinkletoes / Flight), so it doesn't hijack a controlled descent.
+        // catch: a dangerous fall gets you scooped up, skipped if you'd survive it anyway
         if (!s.carrying && !owner.onGround() && !owner.getAbilities().flying && owner.fallDistance > 6.0F
                 && owner.getDeltaMovement().y < -0.55 && !fallSafe(owner) && ready(s, "catch", now, 60)) {
             beginCarry(owner, level, s, now);
         }
-        // phantom purge: fly up and vaporise phantoms in a flash.
         if (scan) {
             List<Phantom> phantoms = level.getEntitiesOfClass(Phantom.class, owner.getBoundingBox().inflate(Config.GUARDIAN_PHANTOM_RADIUS.get()));
             if (!phantoms.isEmpty() && ready(s, "phantom", now, 60)) {
@@ -932,13 +876,11 @@ public final class BlessingGuardianAngel extends Effect {
                 level.playSound(null, owner.blockPosition(), SoundEvents.ALLAY_ITEM_GIVEN, SoundSource.PLAYERS, 1.0F, 1.7F);
             }
         }
-        // curse purge: a chance to lift one random curse.
         if (EffectManager.hasActiveOfCategory(owner, EffectCategory.CURSE) && ready(s, "purge", now, 600)
                 && owner.getRandom().nextInt(100) < Config.GUARDIAN_CURSE_PURGE_CHANCE.get()) {
             purgeOneCurse(owner, level, s, now);
         }
-        // angel's grudge: a hidden irritation timer fills while the solicitor's trader is around, then the
-        // angel hunts it down, kidnaps + kills it, and forces the solicitor onto a long cooldown.
+        // angel's grudge: an irritation timer fills while the solicitor's trader is around, then it snaps
         if (Synergies.ANGELS_GRUDGE.activeFor(owner)) {
             if (s.solicitorStrikeAt < 0) {
                 s.solicitorStrikeAt = now + rollIrritation(owner);
@@ -948,15 +890,14 @@ public final class BlessingGuardianAngel extends Effect {
         } else {
             s.solicitorStrikeAt = -1;
         }
-        // arrow retrieval: fetch your missed arrows.
         if (scan && ready(s, "arrows", now, 40)) {
             retrieveArrows(owner, level, s, now);
         }
-        // restock: fetch floor items you ALREADY carry, so a dropped stack you own drifts back to you.
+        // restock: fetches floor items you already carry
         if (scan && ready(s, "restock", now, 30)) {
             collectKnownItems(owner, level);
         }
-        // knockback: surrounded by a crowd → pinball off them to clear some space.
+        // surrounded: pinball off them to make space
         if (now >= s.pingpongUntil && ready(s, "pingpong", now, 120)
                 && countSurrounding(owner, level) >= Config.GUARDIAN_SURROUND_COUNT.get()
                 && owner.getRandom().nextInt(100) < 70) {
@@ -992,7 +933,7 @@ public final class BlessingGuardianAngel extends Effect {
         if (best != null) {
             return best;
         }
-        // primed TNT isn't a LivingEntity — grab it by re-using the kidnap grab on the nearest one.
+        // tnt isnt a livingentity, reuse the kidnap grab
         PrimedTnt tnt = level.getEntitiesOfClass(PrimedTnt.class, owner.getBoundingBox().inflate(r)).stream()
 .min(java.util.Comparator.comparingDouble(t -> t.distanceToSqr(owner))).orElse(null);
         if (tnt != null) {
@@ -1001,7 +942,6 @@ public final class BlessingGuardianAngel extends Effect {
         return null;
     }
 
-    /** fling a non-living hazard (TNT) up and away from you (a lightweight cousin of kidnap). */
     private static void grabAndFling(ServerPlayer owner, ServerLevel level, Entity hazard) {
         Vec3 away = hazard.position().subtract(owner.position());
         away = (away.lengthSqr() < 1.0e-3 ? new Vec3(1, 0, 0) : away.normalize()).scale(1.4).add(0, 0.9, 0);
@@ -1031,8 +971,7 @@ public final class BlessingGuardianAngel extends Effect {
         return owner.getActiveEffects().stream().anyMatch(BlessingGuardianAngel::cleansable);
     }
 
-    /** a harmful potion effect the angel may wipe — but never the mod's own mechanic markers (thirst's dehydration,
-     * the cursed status wrapper), which drive their own systems/HUD and only flicker if cleansed. */
+    /** never the mod's own marker effects */
     private static boolean cleansable(MobEffectInstance e) {
         if (e.getEffect().value().getCategory() != MobEffectCategory.HARMFUL) {
             return false;
@@ -1057,7 +996,6 @@ public final class BlessingGuardianAngel extends Effect {
         level.playSound(null, owner.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.6F, 1.4F);
     }
 
-    /** pull nearby floor items whose type you already hold to you (vanilla pickup then grabs them). */
     private static void collectKnownItems(ServerPlayer owner, ServerLevel level) {
         double r = Config.GUARDIAN_DETECT_RADIUS.get();
         for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, owner.getBoundingBox().inflate(r))) {
@@ -1066,7 +1004,7 @@ public final class BlessingGuardianAngel extends Effect {
             }
             ItemStack stack = item.getItem();
             if (stack.isEmpty() || !owner.getInventory().contains(stack)) {
-                continue; // only fetch what you already own
+                continue;
             }
             item.setNoPickUpDelay();
             item.setPos(owner.getX(), owner.getY() + 0.2, owner.getZ());
@@ -1075,7 +1013,7 @@ public final class BlessingGuardianAngel extends Effect {
     }
 
     private static void purgeOneCurse(ServerPlayer owner, ServerLevel level, State s, long now) {
-        // angel's grudge: the solicitor is exempt from a plain purge — the angel hunts its trader down instead.
+        // the solicitor's exempt from a normal purge, the angel hunts the trader instead
         boolean grudge = Synergies.ANGELS_GRUDGE.activeFor(owner);
         List<ResourceLocation> curses = new ArrayList<>();
         for (ResourceLocation id : EffectManager.activeSnapshot(owner).keySet()) {
@@ -1103,14 +1041,13 @@ public final class BlessingGuardianAngel extends Effect {
         return min + owner.getRandom().nextInt(max - min + 1);
     }
 
-    /** angel's grudge: hunt down the solicitor's trader, haul it up + kill it, forcing a long cooldown. */
     private static boolean strikeSolicitor(ServerPlayer owner, ServerLevel level, State s, long now) {
         WanderingTrader trader = CurseSolicitor.getTrader(owner);
         if (trader == null) {
-            return false; // hiding already — try again shortly
+            return false;  // hiding, try again shortly
         }
         flyTo(s, trader, now, 30);
-        trader.setDeltaMovement(0, 0.6, 0); // a comic little abduction pop
+        trader.setDeltaMovement(0, 0.6, 0);  // a comic little abduction pop
         trader.hurtMarked = true;
         level.sendParticles(ParticleTypes.CLOUD, trader.getX(), trader.getY() + trader.getBbHeight(), trader.getZ(), 20, 0.3, 0.4, 0.3, 0.05);
         level.sendParticles(ParticleTypes.END_ROD, trader.getX(), trader.getY() + 1.0, trader.getZ(), 24, 0.3, 0.6, 0.3, 0.1);
@@ -1129,7 +1066,7 @@ public final class BlessingGuardianAngel extends Effect {
             }
             ItemStack stack = new ItemStack(arrow instanceof SpectralArrow ? Items.SPECTRAL_ARROW : Items.ARROW);
             if (!owner.getInventory().add(stack)) {
-                continue; // inventory full — leave it lying there
+                continue;
             }
             level.sendParticles(ParticleTypes.END_ROD, arrow.getX(), arrow.getY(), arrow.getZ(), 4, 0.05, 0.05, 0.05, 0.02);
             arrow.discard();
@@ -1140,9 +1077,9 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    // ---- Catch: physically carry you to safety -------------------------------------------------------------
+    // catch: carry you to safety
 
-    /** you already survive falls (Twinkletoes / Flight / Spider / Slow Falling) → the Catch save is pointless. */
+    /** you already survive falls, so catch is pointless */
     private static boolean fallSafe(ServerPlayer owner) {
         return owner.hasEffect(MobEffects.SLOW_FALLING)
                 || EffectManager.isActive(owner, Blessings.TWINKLETOES)
@@ -1153,7 +1090,8 @@ public final class BlessingGuardianAngel extends Effect {
     private void beginCarry(ServerPlayer owner, ServerLevel level, State s, long now) {
         Allay allay = allay(level, s);
         if (allay == null) {
-            owner.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 160, 0, false, true, true)); // no allay — at least soften it
+            // no allay, at least soften it
+            owner.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 160, 0, false, true, true));
             return;
         }
         Vec3 grab = owner.position().add(0, owner.getBbHeight() + 0.2, 0);
@@ -1162,7 +1100,7 @@ public final class BlessingGuardianAngel extends Effect {
         owner.fallDistance = 0;
         s.carrying = true;
         s.carryDest = findSafeLanding(owner, level);
-        s.carryUntil = now + 200; // 10s hard cap
+        s.carryUntil = now + 200;  // 10s hard cap
         level.sendParticles(ParticleTypes.CLOUD, owner.getX(), owner.getY(), owner.getZ(), 18, 0.3, 0.3, 0.3, 0.02);
         level.playSound(null, owner.blockPosition(), SoundEvents.ALLAY_ITEM_TAKEN, SoundSource.PLAYERS, 0.8F, 1.4F);
     }
@@ -1182,7 +1120,6 @@ public final class BlessingGuardianAngel extends Effect {
         s.carryDest = null;
     }
 
-    /** nearest safe solid top (2 air above, no hazard) from the owner's column outward; falls back to their spot. */
     private static Vec3 findSafeLanding(ServerPlayer owner, ServerLevel level) {
         int[] dx = {0, 2, -2, 0, 0, 4, -4, 0, 0, 3, -3};
         int[] dz = {0, 0, 0, 2, -2, 0, 0, 4, -4, 3, -3};
@@ -1220,20 +1157,19 @@ public final class BlessingGuardianAngel extends Effect {
                 || st.is(Blocks.CAMPFIRE) || st.is(Blocks.SOUL_CAMPFIRE);
     }
 
-    // ---- Kidnap: haul an attacker up and drop them ---------------------------------------------------------
+    // kidnap: haul an attacker up and drop them
 
     private void beginKidnap(ServerLevel level, State st, LivingEntity attacker, long now) {
         Allay allay = allay(level, st);
         if (allay == null || st.carrying) {
             return;
         }
-        // just MARK the target — the allay flies over to it first (driveKidnap), and only grabs on arrival.
+        // just mark it, the allay flies over first and grabs on arrival
         st.kidnapTarget = attacker.getUUID();
         st.kidnapGrabbed = false;
-        st.kidnapUntil = now + 400; // includes the fly-over + haul
+        st.kidnapUntil = now + 400;
     }
 
-    /** snap the grab details + take hold of the captive once the allay has reached it. */
     private void grabKidnap(ServerLevel level, State st, LivingEntity captive, long now) {
         Vec3 lava = nearbyLava(level, captive.blockPosition(), Config.GUARDIAN_KIDNAP_LAVA_RADIUS.get());
         st.kidnapGrabbed = true;
@@ -1241,20 +1177,20 @@ public final class BlessingGuardianAngel extends Effect {
         st.kidnapDest = lava;
         st.kidnapCeiling = captive.getY() + Config.GUARDIAN_KIDNAP_DROP_HEIGHT.get();
         if (captive instanceof Player p) {
-            p.startRiding(allay(level, st), true); // forced to stay with the allay
+            p.startRiding(allay(level, st), true);
         }
         captive.fallDistance = 0;
         level.playSound(null, captive.blockPosition(), SoundEvents.ALLAY_ITEM_TAKEN, SoundSource.PLAYERS, 1.0F, 0.7F);
     }
 
-    /** @return true while the kidnap is still in progress (drives the allay + captive this tick). */
+    /** true while still going */
     private boolean driveKidnap(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         Entity captive = level.getEntity(s.kidnapTarget);
         if (!(captive instanceof LivingEntity le) || !le.isAlive() || now >= s.kidnapUntil) {
             endKidnap(level, s);
             return false;
         }
-        // phase 1: fly OVER to the target before grabbing (no teleport).
+        // fly over first, no teleporting
         if (!s.kidnapGrabbed) {
             Vec3 grab = captive.position().add(0, captive.getBbHeight() + 0.3, 0);
             Vec3 cur = allay.position();
@@ -1272,19 +1208,19 @@ public final class BlessingGuardianAngel extends Effect {
             return true;
         }
         boolean climbing = allay.getY() < s.kidnapCeiling;
-        // fly up (or over the hazard) carrying the captive — deliberately SLOW for comedy.
+        // deliberately slow, for comedy
         Vec3 goal;
         if (s.kidnapIntoLava && s.kidnapDest != null && !climbing) {
-            // release a good bit ABOVE the hazard, so the victim gets a moment of counterplay on the way down.
+            // release a bit above the hazard so they get a moment of counterplay
             goal = new Vec3(s.kidnapDest.x, s.kidnapDest.y + Config.GUARDIAN_KIDNAP_HAZARD_HEIGHT.get(), s.kidnapDest.z);
             if (allay.position().multiply(1, 0, 1).distanceToSqr(s.kidnapDest.x, 0, s.kidnapDest.z) < 1.5) {
-                endKidnap(level, s); // over the hazard — let them drop in
+                endKidnap(level, s);
                 return false;
             }
         } else if (climbing) {
             goal = new Vec3(captive.getX(), s.kidnapCeiling, captive.getZ());
         } else {
-            endKidnap(level, s); // at the ceiling with no hazard — drop from height
+            endKidnap(level, s);
             return false;
         }
         Vec3 cur = allay.position();
@@ -1296,10 +1232,9 @@ public final class BlessingGuardianAngel extends Effect {
         }
         if (captive instanceof Player p) {
             if (!p.isPassenger()) {
-                p.startRiding(allay, true); // re-grab if they wriggled loose (dismount is also cancelled)
+                p.startRiding(allay, true);  // re-grab if they wriggled loose
             }
         } else {
-            // drag a non-player captive along under the allay.
             captive.setPos(allay.getX(), allay.getY() - captive.getBbHeight() - 0.1, allay.getZ());
             captive.setDeltaMovement(Vec3.ZERO);
             captive.fallDistance = 0;
@@ -1315,7 +1250,7 @@ public final class BlessingGuardianAngel extends Effect {
 
     private void endKidnap(ServerLevel level, State s) {
         Entity captive = s.kidnapTarget == null ? null : level.getEntity(s.kidnapTarget);
-        // clear the kidnap state FIRST — otherwise the dismount-cancel (isKidnapVictim) would trap the rider.
+        // clear state first or the dismount cancel traps the rider forever
         s.kidnapTarget = null;
         s.kidnapGrabbed = false;
         s.kidnapDest = null;
@@ -1323,19 +1258,18 @@ public final class BlessingGuardianAngel extends Effect {
             p.stopRiding();
         }
         if (captive != null) {
-            captive.fallDistance = 0; // the fall itself does the damage
+            captive.fallDistance = 0;  // the fall does the damage
             level.sendParticles(ParticleTypes.CLOUD, captive.getX(), captive.getY() + 0.5, captive.getZ(), 8, 0.2, 0.2, 0.2, 0.02);
         }
     }
 
-    // ---- Lift: fly at an attacker and levitate them (kidnap's non-desperate sibling) ----------------------
+    // lift: kidnap's non-desperate sibling
 
     private void beginLift(State s, LivingEntity attacker, long now) {
         s.liftTarget = attacker.getUUID();
         s.liftUntil = now + 60;
     }
 
-    /** @return true while flying to the target; applies Levitation 10 (3s) on arrival, then ends. */
     private boolean driveLift(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         if (!(level.getEntity(s.liftTarget) instanceof LivingEntity foe) || !foe.isAlive() || now >= s.liftUntil) {
             s.liftTarget = null;
@@ -1346,7 +1280,7 @@ public final class BlessingGuardianAngel extends Effect {
         Vec3 d = target.subtract(cur);
         double dist = d.length();
         if (dist <= 1.4) {
-            foe.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 60, 9, false, true, true)); // Levitation 10, 3s
+            foe.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 60, 9, false, true, true));
             foe.hurtMarked = true;
             level.sendParticles(ParticleTypes.END_ROD, target.x, target.y, target.z, 20, 0.3, 0.4, 0.3, 0.05);
             level.sendParticles(HALO, target.x, target.y, target.z, 10, 0.2, 0.3, 0.2, 0.02);
@@ -1362,7 +1296,7 @@ public final class BlessingGuardianAngel extends Effect {
         return true;
     }
 
-    /** true if {@code player} is currently being carried by a guardian kidnap (so they can't dismount to escape). */
+    /** so they cant dismount to escape */
     public static boolean isKidnapVictim(Player player) {
         for (State st : STATES.values()) {
             if (st.kidnapGrabbed && player.getUUID().equals(st.kidnapTarget)) {
@@ -1372,7 +1306,6 @@ public final class BlessingGuardianAngel extends Effect {
         return false;
     }
 
-    /** nearest lava OR fire hazard with open air above, to drop a kidnap victim into. */
     @Nullable
     private static Vec3 nearbyLava(ServerLevel level, BlockPos around, double radius) {
         if (radius <= 0) {
@@ -1403,10 +1336,10 @@ public final class BlessingGuardianAngel extends Effect {
         return best;
     }
 
-    // ---- Interaction mode resolution -----------------------------------------------------------------------
+    // mode resolution
 
     private Mode computeMode(ServerPlayer owner, State s, long now) {
-        // urgent, self-defence modes win outright.
+        // urgent self-defence wins outright
         if (now < s.pingpongUntil) {
             return Mode.PINGPONG;
         }
@@ -1432,7 +1365,6 @@ public final class BlessingGuardianAngel extends Effect {
             return Mode.MINING;
         }
         if (owner.isSleeping()) {
-            // bed guardian: if hostiles are near, actively shove them off; otherwise a calm watch.
             return countHostilesNear(owner) > 0 ? Mode.BED_GUARD : Mode.SLEEP;
         }
         if (now < s.danceUntil) {
@@ -1441,7 +1373,6 @@ public final class BlessingGuardianAngel extends Effect {
         if (owner.isCrouching() && s.crouchSince > 0 && now - s.crouchSince > 20) {
             return Mode.STEALTH;
         }
-        // curiosity: acquire, or follow the current subject.
         if (s.curiosityTarget != null || s.curiosityPoint != null) {
             if (now < s.curiosityUntil && refreshCuriosity(owner, s)) {
                 return Mode.CURIOSITY;
@@ -1467,7 +1398,6 @@ public final class BlessingGuardianAngel extends Effect {
                 m -> m instanceof Enemy && m.isAlive()).size();
     }
 
-    /** nearest living entity to the OWNER, excluding the owner and the allay (for pinball / bed defence). */
     @Nullable
     private static LivingEntity nearestOther(ServerPlayer owner, ServerLevel level, Allay allay) {
         LivingEntity best = null;
@@ -1499,7 +1429,6 @@ public final class BlessingGuardianAngel extends Effect {
 
     private static boolean acquireCuriosity(ServerPlayer owner, State s, long now) {
         ServerLevel level = owner.serverLevel();
-        // prefer a nearby bee or villager to circle; else a flower block.
         Entity best = null;
         double bestSq = 64.0;
         for (Entity e : level.getEntitiesOfClass(Entity.class, owner.getBoundingBox().inflate(8.0),
@@ -1539,18 +1468,15 @@ public final class BlessingGuardianAngel extends Effect {
         return null;
     }
 
-    // ---- Ambient gifts -------------------------------------------------------------------------------------
+    // ambient gifts
 
     private void ambientTick(ServerPlayer owner, ServerLevel level, State s, long now) {
-        // the rare once-per-blessing gift: bestow a random low-power blessing.
+        // the rare once-per-blessing gift
         if (owner.getData(WitchModAttachments.GUARDIAN_GIFT_USED) == 0
                 && owner.getRandom().nextInt(100) < Config.GUARDIAN_RARE_GIFT_CHANCE.get()
                 && bestowRandomBlessing(owner, s, now)) {
             return;
         }
-        // pick a gift whose precondition holds (a couple of tries). The three "on-you" gifts (buffs/xp/
-        // durability) are SCHEDULED with a gather windup so they don't feel like they land out of nowhere;
-        // the fly-to-a-target gifts already read as deliberate.
         for (int attempt = 0; attempt < 3; attempt++) {
             switch (owner.getRandom().nextInt(8)) {
                 case 0 -> { scheduleGift(s, 2, now); return; }
@@ -1584,7 +1510,6 @@ public final class BlessingGuardianAngel extends Effect {
         return owner.getOffhandItem().isDamageableItem() && owner.getOffhandItem().getDamageValue() > 0;
     }
 
-    /** run a scheduled on-you gift once its windup completes. */
     private void executeGift(ServerPlayer owner, ServerLevel level, State s, long now) {
         int g = s.pendingGift;
         s.pendingGift = 0;
@@ -1596,7 +1521,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** planter: bonemeal a nearby growable plant straight to maturity. */
     private boolean planter(ServerPlayer owner, ServerLevel level, State s, long now) {
         BlockPos base = owner.blockPosition();
         for (int i = 0; i < 30; i++) {
@@ -1619,7 +1543,6 @@ public final class BlessingGuardianAngel extends Effect {
         return false;
     }
 
-    /** push: gently fling nearby passive animals about, as if playing with them. */
     private boolean playWithAnimals(ServerPlayer owner, ServerLevel level, State s, long now) {
         List<Animal> animals = level.getEntitiesOfClass(Animal.class, owner.getBoundingBox().inflate(6.0), Animal::isAlive);
         if (animals.isEmpty()) {
@@ -1640,16 +1563,15 @@ public final class BlessingGuardianAngel extends Effect {
         return true;
     }
 
-    // ---- Light-keeper + ore highlight ----------------------------------------------------------------------
+    // light keeper + ore highlight
 
     private static final java.util.Set<net.minecraft.world.level.block.Block> VALUABLE_ORES = java.util.Set.of(
             Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE, Blocks.ANCIENT_DEBRIS,
             Blocks.EMERALD_ORE, Blocks.DEEPSLATE_EMERALD_ORE);
 
-    /** keep the dark lit: the allay flies a torch OUT to a spot, then places it there (one at a time). */
+    /** flies a torch out to a dark spot and places it, one at a time */
     private static void lightKeeperTick(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         if (s.pendingTorch != null) {
-            // delivering: place once the allay reaches the spot; give up if it can't get there.
             if (allay.position().distanceToSqr(Vec3.atCenterOf(s.pendingTorch)) < 2.0) {
                 BlockState st = level.getBlockState(s.pendingTorch);
                 if ((st.isAir() || st.canBeReplaced()) && Blocks.TORCH.defaultBlockState().canSurvive(level, s.pendingTorch)) {
@@ -1659,9 +1581,9 @@ public final class BlessingGuardianAngel extends Effect {
                 }
                 s.pendingTorch = null;
             } else if (now >= s.pendingTorchUntil) {
-                s.pendingTorch = null; // couldn't reach it — drop the errand
+                s.pendingTorch = null;  // couldnt reach it, give up
             } else {
-                flyTo(s, Vec3.atCenterOf(s.pendingTorch), now, 5); // keep steering toward it
+                flyTo(s, Vec3.atCenterOf(s.pendingTorch), now, 5);
             }
             return;
         }
@@ -1680,7 +1602,7 @@ public final class BlessingGuardianAngel extends Effect {
                 continue;
             }
             s.pendingTorch = spot;
-            s.pendingTorchUntil = now + 100; // 5s to get there
+            s.pendingTorchUntil = now + 100;
             flyTo(s, Vec3.atCenterOf(spot), now, 100);
             return;
         }
@@ -1716,7 +1638,6 @@ public final class BlessingGuardianAngel extends Effect {
         return false;
     }
 
-    /** fly to a nearby diamond / ancient-debris / emerald ore and set off a couple of fireworks. */
     private void oreHighlight(ServerPlayer owner, ServerLevel level, State s, long now) {
         if (!ready(s, "ore", now, 120)) {
             return;
@@ -1773,7 +1694,7 @@ public final class BlessingGuardianAngel extends Effect {
         level.playSound(null, owner.blockPosition(), SoundEvents.ALLAY_ITEM_GIVEN, SoundSource.PLAYERS, 0.6F, 1.5F);
     }
 
-    /** once per blessing: bestow one random blessing, weighted heavily toward LOW power levels. */
+    /** once per blessing, weighted heavily toward low power */
     private boolean bestowRandomBlessing(ServerPlayer owner, State s, long now) {
         List<Holder.Reference<Effect>> pool = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
@@ -1784,8 +1705,8 @@ public final class BlessingGuardianAngel extends Effect {
                     || !com.oliver.witchmod.data.SpecialAttachments.inRandomPools(e)) {
                 continue;
             }
-            int w = Math.max(1, 101 - e.powerLevel()); // low power → high weight
-            w = w * w; // sharpen the bias
+            int w = Math.max(1, 101 - e.powerLevel());
+            w = w * w;  // sharpen the bias
             pool.add(h);
             weights.add(w);
             total += w;
@@ -1918,7 +1839,7 @@ public final class BlessingGuardianAngel extends Effect {
         return true;
     }
 
-    // ---- Movement + trails ---------------------------------------------------------------------------------
+    // movement + trails
 
     private static void moveAndTrail(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         Vec3 goal = goalFor(owner, level, allay, s, now);
@@ -1930,14 +1851,14 @@ public final class BlessingGuardianAngel extends Effect {
             case FRANTIC, FIREWORKS -> 1.6;
             default -> 1.0;
         };
-        // once perched it settles and holds still rather than jittering against your shoulder.
+        // once perched it settles instead of jittering on your shoulder
         boolean settle = s.mode == Mode.BOREDOM && dist < 0.35;
         if (settle) {
             allay.setDeltaMovement(Vec3.ZERO);
             allay.setYRot(owner.getYRot());
             allay.yBodyRot = owner.getYRot();
         } else if (dist > 1.0e-3) {
-            // ease toward the goal (fraction of the remaining distance), capped by the speed — smooth, not robotic.
+            // eased, capped by speed
             double step = Mth.clamp(dist * 0.28, Math.min(dist, 0.05), speed);
             Vec3 dir = delta.scale(step / dist);
             allay.setPos(cur.x + dir.x, cur.y + dir.y, cur.z + dir.z);
@@ -1946,27 +1867,25 @@ public final class BlessingGuardianAngel extends Effect {
             allay.setYRot(yaw);
             allay.yBodyRot = yaw;
         }
-        // the halo + movement trail are rendered CLIENT-side from this marker (no per-tick particle packets) —
-        // see ClientCurseHandler.tickGuardianFx. The client uses the allay's own rendered position (no lag).
+        // halo and trail are drawn client side off this marker, no particle packets
         allay.setData(WitchModAttachments.GUARDIAN_RENDER, renderKind(s.mode));
     }
 
-    /** stable render code synced to the client (decoupled from Mode's ordinal): trail colour + halo/none. */
+    /** decoupled from the mode ordinal on purpose */
     static int renderKind(Mode mode) {
         return switch (mode) {
-            case FRANTIC, PINGPONG -> 2;   // angry
-            case CURIOSITY -> 3;           // happy
-            case FISHING -> 4;             // splash
-            case DANCE -> 5;               // note
-            case HEAL -> 6;                // heart
-            case FIREWORKS, BLINDING -> 7; // firework
-            case BOREDOM, SLEEP -> 8;      // halo only, no trail
-            case STEALTH -> 9;             // nothing
-            default -> 1;                  // end_rod + halo
+            case FRANTIC, PINGPONG -> 2;
+            case CURIOSITY -> 3;
+            case FISHING -> 4;
+            case DANCE -> 5;
+            case HEAL -> 6;
+            case FIREWORKS, BLINDING -> 7;
+            case BOREDOM, SLEEP -> 8;
+            case STEALTH -> 9;
+            default -> 1;
         };
     }
 
-    /** where the allay wants to be this tick, by mode. */
     private static Vec3 goalFor(ServerPlayer owner, ServerLevel level, Allay allay, State s, long now) {
         switch (s.mode) {
             case CARRY -> {
@@ -1974,7 +1893,6 @@ public final class BlessingGuardianAngel extends Effect {
                 return d.add(0, 1.2, 0);
             }
             case PINGPONG, BED_GUARD -> {
-                // dart to the nearest entity to bounce off it; if none, weave around you fast (kept clear of you).
                 LivingEntity near = nearestOther(owner, level, allay);
                 if (near != null) {
                     return near.position().add(0, near.getBbHeight() * 0.5, 0);
@@ -1983,15 +1901,13 @@ public final class BlessingGuardianAngel extends Effect {
                 return keepClear(owner.position().add(Math.cos(s.orbit) * 2.4, 1.5, Math.sin(s.orbit) * 2.4), owner, ROOM);
             }
             case GATHER -> {
-                // wind up an on-you gift: a fast circle that spirals INWARD and rises as it nears completion.
                 s.orbit += 0.7F;
-                double frac = Mth.clamp((s.pendingGiftAt - now) / (double) GIFT_WINDUP, 0.0, 1.0); // 1 → 0
+                double frac = Mth.clamp((s.pendingGiftAt - now) / (double) GIFT_WINDUP, 0.0, 1.0);
                 double r = 1.3 + 1.6 * frac;
                 double h = 1.0 + (1.0 - frac) * 0.9;
                 return keepClear(owner.position().add(Math.cos(s.orbit) * r, h, Math.sin(s.orbit) * r), owner, 1.1);
             }
             case HEAL -> {
-                // trace a WIDE five-point star around you (5/2 turning ratio), rising and falling as it goes.
                 s.orbit += 0.42F;
                 double star = s.orbit * 2.0;
                 double r = 2.8;
@@ -2004,7 +1920,6 @@ public final class BlessingGuardianAngel extends Effect {
             }
             case FLYTO -> {
                 if (s.flyOrbit) {
-                    // A beneficial act on YOU — sweep a WIDE circle around you for emphasis.
                     s.orbit += 0.4F;
                     double bob = Math.sin(now * 0.25) * 0.3;
                     return keepClear(owner.position().add(Math.cos(s.orbit) * 2.4, 1.4 + bob, Math.sin(s.orbit) * 2.4), owner, ROOM);
@@ -2025,7 +1940,6 @@ public final class BlessingGuardianAngel extends Effect {
                 return b.add(0, 0.8, 0);
             }
             case SLEEP -> {
-                // A wide, slow, watchful circle high above you.
                 s.orbit += 0.05F;
                 return keepClear(owner.position().add(Math.cos(s.orbit) * 2.2, 2.1, Math.sin(s.orbit) * 2.2), owner, ROOM);
             }
@@ -2039,7 +1953,6 @@ public final class BlessingGuardianAngel extends Effect {
                 return keepClear(owner.position().add(Math.cos(s.orbit) * 1.9, 1.2 + bob, Math.sin(s.orbit) * 1.9), owner, ROOM);
             }
             case BOREDOM -> {
-                // hover off to one side at shoulder height (kept clear of you) and settle there.
                 float yaw = owner.getYRot() * Mth.DEG_TO_RAD;
                 double bob = Math.sin(now * 0.08) * 0.03;
                 return keepClear(owner.position().add(Math.cos(yaw) * ROOM * s.followSide,
@@ -2058,8 +1971,6 @@ public final class BlessingGuardianAngel extends Effect {
                 return keepClear(owner.position().add(Math.cos(s.orbit) * 2.3 + jx, 1.6 + bob, Math.sin(s.orbit) * 2.3 + jz), owner, ROOM);
             }
             default -> {
-                // FOLLOW: a wide, dynamic 3-D wander that TRAVELS around you (never a rigid orbit, never inside
-                // your body). Layered sines give a lazy drifting figure; it favours one side, flipping now and then.
                 if (now >= s.followFlip) {
                     s.followFlip = now + 120 + owner.getRandom().nextInt(180);
                     s.followSide = owner.getRandom().nextBoolean() ? 1.0 : -1.0;
@@ -2075,18 +1986,17 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    // ---- Hooks from event handlers -------------------------------------------------------------------------
+    // hooks from event handlers
 
-    /** the owner took a hit: kidnap the attacker if it can, otherwise just panic around them. */
     public static void onOwnerAttacked(ServerPlayer owner, LivingEntity attacker) {
         State s = STATES.get(owner.getUUID());
         if (s == null || !(owner.level() instanceof ServerLevel level)) {
             return;
         }
         long now = level.getGameTime();
-        s.healBlockedUntil = now + 40; // a hit interrupts the healing star
+        s.healBlockedUntil = now + 40;
         s.lastHurt = now;
-        // guarded_ally: under attack, super-buff the bodyguard so it frenzies alongside the angel.
+        // guarded ally: super buffs the bodyguard while you're attacked
         if (Synergies.GUARDED_ALLY.activeFor(owner)) {
             frenzyBodyguard(owner, true);
         }
@@ -2103,7 +2013,7 @@ public final class BlessingGuardianAngel extends Effect {
         return (BlessingGuardianAngel) Blessings.GUARDIAN_ANGEL.get();
     }
 
-    /** grab an attacker: below 40% health it's a full KIDNAP (haul away/into hazard); otherwise a quick LIFT. */
+    /** under 40% health it's a full kidnap, otherwise a quick lift */
     private void grabAttacker(ServerLevel level, State s, ServerPlayer owner, LivingEntity target, long now) {
         if (owner.getHealth() <= owner.getMaxHealth() * 0.4F) {
             beginKidnap(level, s, target, now);
@@ -2112,20 +2022,19 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** the owner attacked something: enter combat (enables the zap), and sulk if it was a villager or your pet. */
+    /** enters combat, and sulks if you hit a villager or pet */
     public static void onOwnerAttack(ServerPlayer owner, Entity victim) {
         State s = STATES.get(owner.getUUID());
         if (s == null || !(owner.level() instanceof ServerLevel level)) {
             return;
         }
-        s.combatUntil = level.getGameTime() + 60; // ~3s of "in combat"
+        s.combatUntil = level.getGameTime() + 60;
         boolean pet = victim instanceof OwnableEntity oe && owner.getUUID().equals(oe.getOwnerUUID());
         if (victim instanceof Villager || pet) {
-            emote(level, s, ParticleTypes.ANGRY_VILLAGER, 5); // disapproval
+            emote(level, s, ParticleTypes.ANGRY_VILLAGER, 5);
         }
     }
 
-    /** the owner broke a block: a hard block, or a run of them, earns Haste + a watchful hover. */
     public static void onOwnerMined(ServerPlayer owner, BlockPos pos, float hardness) {
         State s = STATES.get(owner.getUUID());
         if (s == null || !(owner.level() instanceof ServerLevel level)) {
@@ -2145,11 +2054,10 @@ public final class BlessingGuardianAngel extends Effect {
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, owner.getX(), owner.getY() + 1.0, owner.getZ(), 8, 0.3, 0.5, 0.3, 0.0);
         }
         if (now < s.miningWatchUntil) {
-            s.watchedBlock = pos; // keep watching whatever you're currently mining
+            s.watchedBlock = pos;
         }
     }
 
-    /** the owner killed a hostile: if that was the last one nearby, a chance for a celebratory firework display. */
     public static void onOwnerKill(ServerPlayer owner) {
         State s = STATES.get(owner.getUUID());
         if (s == null || !(owner.level() instanceof ServerLevel level) || allay(level, s) == null) {
@@ -2163,7 +2071,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** A guardian allay died: put its owner on the respawn cooldown. */
     public static void onAllayKilled(Allay allay) {
         for (String tag : allay.getTags()) {
             if (tag.startsWith("guardian_")) {
@@ -2174,7 +2081,7 @@ public final class BlessingGuardianAngel extends Effect {
                         s.respawnAt = allay.level().getGameTime() + Config.GUARDIAN_RESPAWN_TICKS.get();
                         s.allayId = null;
                     }
-                    // guarded_ally: the angel's death leaves a softer frenzy in the bodyguard.
+                    // guarded ally: a softer frenzy when the angel dies
                     if (allay.level() instanceof ServerLevel level) {
                         ServerPlayer p = level.getServer().getPlayerList().getPlayer(owner);
                         if (p != null && Synergies.GUARDED_ALLY.activeFor(p)) {
@@ -2189,7 +2096,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** guarded_ally: whip the owner's bodyguard into a frenzy alongside the angel, if it's around. */
     private static void frenzyBodyguard(ServerPlayer owner, boolean strong) {
         if (!(owner.level() instanceof ServerLevel level)) {
             return;
@@ -2200,7 +2106,7 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    // ---- Debug -------------------------------------------------------------------------------------------
+    // debug
 
     @Override
     public @Nullable String debugForce(ServerPlayer target, @Nullable String arg) {
@@ -2256,7 +2162,7 @@ public final class BlessingGuardianAngel extends Effect {
             }
             case "cleanse" -> {
                 if (!hasHarmfulEffect(target)) {
-                    target.addEffect(new MobEffectInstance(MobEffects.POISON, 200, 0)); // give one to purge, for the demo
+                    target.addEffect(new MobEffectInstance(MobEffects.POISON, 200, 0));
                 }
                 cleanse(target, level, s, now);
             }
@@ -2311,7 +2217,6 @@ public final class BlessingGuardianAngel extends Effect {
         return best;
     }
 
-    /** scrying Mirror: shows whether the once-per-blessing random-blessing gift is still available. */
     @Override
     public java.util.Optional<net.minecraft.network.chat.Component> scryingDetail(ServerPlayer target) {
         return java.util.Optional.of(net.minecraft.network.chat.Component.translatable(
@@ -2327,7 +2232,6 @@ public final class BlessingGuardianAngel extends Effect {
                 "durability", "pets", "mining", "restock", "planter", "push", "gift");
     }
 
-    /** guiding light: bonus damage to the highlighted highest-health foe. */
     @Override
     public void onDamagePreOther(ServerPlayer self, LivingEntity victim, LivingDamageEvent.Pre event) {
         float bonus = guidingBonus(self, victim);
@@ -2336,19 +2240,16 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** attacking anything puts you "in combat" (enables the zap), and it sulks at villager/pet hits. */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         onOwnerAttack(self, target);
     }
 
-    /** breaking a hard block, or a run of them, earns haste and a watchful hover. */
     @Override
     public void onBlockBreak(ServerPlayer self, BlockEvent.BreakEvent event) {
         onOwnerMined(self, event.getPos(), event.getState().getDestroySpeed(self.level(), event.getPos()));
     }
 
-    /** a killing blow is negated: the guardian dies in your place, leaving you at 1 hp. */
     @Override
     public void onDamagePre(ServerPlayer self, LivingDamageEvent.Pre event) {
         if (event.getNewDamage() >= self.getHealth() && tryGuardianSacrifice(self)) {
@@ -2356,7 +2257,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** you being hit makes the guardian panic around you. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (event.getSource().getEntity() instanceof LivingEntity attacker
@@ -2366,7 +2266,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** killing the last nearby hostile can set off a celebratory firework display. */
     @Override
     public void onKill(ServerPlayer self, LivingEntity victim, LivingDeathEvent event) {
         if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
@@ -2374,7 +2273,6 @@ public final class BlessingGuardianAngel extends Effect {
         }
     }
 
-    /** the allay can be killed: its owner then waits out the respawn cooldown. */
     @SubscribeEvent
     static void onAllayDeath(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof net.minecraft.world.entity.animal.allay.Allay allay)
@@ -2386,7 +2284,6 @@ public final class BlessingGuardianAngel extends Effect {
             return;
         }
         onAllayKilled(allay);
-        // companionship banter: a surviving bodyguard/solicitor may remark on the angel falling
         try {
             ServerPlayer owner = level.getServer().getPlayerList()
                     .getPlayer(UUID.fromString(ownerTag.substring("guardian_".length())));
@@ -2394,11 +2291,10 @@ public final class BlessingGuardianAngel extends Effect {
                 CompanionshipBanter.reactToDeath(owner, "guardian");
             }
         } catch (IllegalArgumentException ignored) {
-            // malformed tag: nothing to do
+            // malformed tag, nothing to do
         }
     }
 
-    /** a player being kidnapped can't dismount the allay to escape. */
     @SubscribeEvent
     static void onKidnapDismount(EntityMountEvent event) {
         if (event.isDismounting() && event.getEntityMounting() instanceof ServerPlayer p

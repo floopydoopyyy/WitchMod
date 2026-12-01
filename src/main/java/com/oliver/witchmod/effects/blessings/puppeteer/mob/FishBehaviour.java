@@ -31,7 +31,10 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the fish puppet. */
+/**
+ * fish. fast in water, useless on land (flop, suffocate). tap to leap, pufferfish hold to puff up and sting whatever
+ * touches them
+ */
 public final class FishBehaviour implements PuppetBehaviour {
     public static final FishBehaviour INSTANCE = new FishBehaviour();
 
@@ -39,13 +42,9 @@ public final class FishBehaviour implements PuppetBehaviour {
 
     public static final ResourceLocation FISH_LAND_ID = EffectUtil.modifierId("puppeteer_fish_land");
 
-    /** a fish puppet's breath out of water (its own counter — vanilla refills a player's air on land). */
+    /** its own breath counter, vanilla refills a player's air on land */
     private static final Map<UUID, Integer> FISH_AIR = EffectState.sessionConcurrent("puppeteer/fish/fish_air");
 
-    /**
-     * fish: in water you're quick and never short of air; out of it you can barely move, flop about like a landed
-     * fish (vanilla cadence, the disguise's flop), and your air runs out until you dry out.
-     */
     public static void tickFish(ServerPlayer player, PuppetType type) {
         boolean wet = player.isInWater();
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -79,7 +78,6 @@ public final class FishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** fish: Leap — out of water a big arcing launch where you're looking; in water a quick straight dash. */
     public static void leap(ServerPlayer player, PuppetType type) {
         ServerLevel level = player.serverLevel();
         Vec3 look = player.getLookAngle();
@@ -96,9 +94,8 @@ public final class FishBehaviour implements PuppetBehaviour {
         player.hurtMarked = true;
     }
 
-    // --- pufferfish: puffing up (PUPPET_DASH_POWER is the puff level, 0-2 — synced for the dummy's look) ---
+    // pufferfish puff level 0-2, synced for the model
 
-    /** a pufferfish's puff timers: ticks held puffed, and ticks since it let go. */
     private static final Map<UUID, int[]> PUFF = EffectState.sessionConcurrent("puppeteer/fish/puff");
 
     public static int puffLevel(net.minecraft.world.entity.player.Player player) {
@@ -106,10 +103,7 @@ public final class FishBehaviour implements PuppetBehaviour {
                 ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : 0;
     }
 
-    /**
-     * the vanilla puff, on right-click held: half-puffed at once, full a couple of seconds in; let go and it sags back
-     * in two steps. puffed, anything touching you is stung — damage and poison by puff level, as the real fish does.
-     */
+    /** vanilla's puff: half straight away, full a couple of seconds in */
     private static void tickPuff(ServerPlayer player, PuppetType type) {
         Holds.tickHold(player, type);
         int[] timers = PUFF.computeIfAbsent(player.getUUID(), k -> new int[2]);
@@ -144,7 +138,7 @@ public final class FishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whatever's touching a puffed pufferfish is stung (as vanilla's touch / playerTouch). */
+    /** as vanilla's touch */
     private static void stingTouching(ServerPlayer player, int level) {
         ServerLevel world = player.serverLevel();
         float damage = Config.PUPPETEER_PUFFERFISH_STING_DAMAGE.get().floatValue() + (level - 1);
@@ -178,20 +172,19 @@ public final class FishBehaviour implements PuppetBehaviour {
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         tickFish(player, type);
-        FarmAnimalBehaviour.lure(player, type); // a tadpole follows slimeballs
+        FarmAnimalBehaviour.lure(player, type);  // tadpoles follow slimeballs
         if (type == PuppetType.PUFFERFISH) {
             tickPuff(player, type);
         }
     }
 
-    /** leap / dash. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         tryLeap(player, type);
     }
 
     private static void tryLeap(ServerPlayer player, PuppetType type) {
-        if (type.move() == PuppetMove.NONE || !Puppets.ready(player)) { // (a tadpole has no leap)
+        if (type.move() == PuppetMove.NONE || !Puppets.ready(player)) {
             return;
         }
         Puppets.cooldown(player, Config.PUPPETEER_FISH_LEAP_COOLDOWN_TICKS.get());
@@ -199,19 +192,17 @@ public final class FishBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a tadpole can't bite. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return type != PuppetType.TADPOLE;
     }
 
-    /** a pufferfish can puff up whatever its leap's cooldown. */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return true;
     }
 
-    /** a pufferfish's tap is the leap; a hold was the puff (it sags back on its own). */
+    /** the hold was the puff, it sags back on its own */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge < Holds.MIN_CHARGE) {
@@ -219,7 +210,6 @@ public final class FishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a pufferfish: tap to leap, hold to puff up. */
     @Override
     public void controls(net.minecraft.world.entity.player.Player player, PuppetType type, PuppetControls out) {
         if (type != PuppetType.PUFFERFISH) {
@@ -230,7 +220,6 @@ public final class FishBehaviour implements PuppetBehaviour {
         out.add(PuppetControls.hold(PuppetControls.Key.USE), PuppetMove.PUFF.labelKey(), 0L);
     }
 
-    /** a fish just flops: no fall damage. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypeTags.IS_FALL)) {
@@ -238,7 +227,6 @@ public final class FishBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a pufferfish's sting poisons. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (type == PuppetType.PUFFERFISH && event.getSource().getDirectEntity() == player) {
@@ -253,7 +241,7 @@ public final class FishBehaviour implements PuppetBehaviour {
     public void clear(ServerPlayer player, CompoundTag data) {
         FISH_AIR.remove(player.getUUID());
         PUFF.remove(player.getUUID());
-        // (the land slow is shared with the guardian and dolphin)
+        // the land slow is shared with the guardian and dolphin
         com.oliver.witchmod.data.EffectUtil.removeModifier(player, net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED, FISH_LAND_ID);
     }
 }

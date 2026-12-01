@@ -19,10 +19,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * oversharer templates ({@code data/witchmod/text/oversharer.json}, /reload-able) — keyed by leak kind, each
- * a list of lines with {value} (and optional {player}) placeholders. an empty/absent category is skipped.
- */
+/** oversharer's templates from oversharer.json, keyed by leak kind. empty categories get skipped */
 public final class OversharerMessages extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "oversharer");
@@ -46,7 +43,7 @@ public final class OversharerMessages extends SimpleJsonResourceReloadListener {
         for (String key : root.keySet()) {
             JsonElement value = root.get(key);
             if (!value.isJsonArray()) {
-                continue; // malformed entry — skip, don't crash
+                continue;  // malformed, skip it
             }
             List<String> lines = new ArrayList<>();
             value.getAsJsonArray().forEach(line -> {
@@ -61,12 +58,10 @@ public final class OversharerMessages extends SimpleJsonResourceReloadListener {
         templates = Map.copyOf(parsed);
     }
 
-    /** categories with at least one line, so the curse only picks fillable ones. */
     public static List<String> availableCategories() {
         return List.copyOf(templates.keySet());
     }
 
-    /** a random template line for a category, {value} not yet substituted. */
     @Nullable
     public static String pickTemplate(String category, RandomSource random) {
         List<String> lines = templates.get(category);

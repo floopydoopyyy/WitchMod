@@ -19,8 +19,8 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.EffectRoulette;
 
 /**
- * secret: cornucopia. holds several random blessings at once (past the usual limit) and swaps the oldest for a new
- * one on a timer — more of them, but no say in which. the rotation itself lives in {@link EffectRoulette}.
+ * secret: cornucopia. a bunch of random blessings at once, past the usual cap, swapped out on a timer. more of them, no
+ * say in which. effectroulette does the work
  */
 public final class BlessingCornucopia extends Effect {
     private static final EffectCategory CATEGORY = EffectCategory.BLESSING;

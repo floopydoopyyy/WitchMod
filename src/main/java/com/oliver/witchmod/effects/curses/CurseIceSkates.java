@@ -10,11 +10,7 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * the ground stops gripping you: everything feels like ice, so you slide about and can't stop on a dime. The
- * slide is applied CLIENT-side (movement is client-authoritative) off the synced
- * {@link WitchModAttachments#ICE_SKATES_ACTIVE} flag — see {@code client/ClientCurseHandler}.
- */
+/** the ground stops gripping you, everything's ice. client side since movement is */
 public final class CurseIceSkates extends Effect {
     public CurseIceSkates() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.PACKED_ICE);
@@ -33,7 +29,7 @@ public final class CurseIceSkates extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.ICE_SKATES_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.ICE_SKATES_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.ICE_SKATES_ACTIVE, 1);  // self heal after relog
         }
     }
 }

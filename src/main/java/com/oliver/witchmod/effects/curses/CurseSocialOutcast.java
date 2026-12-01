@@ -33,35 +33,19 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * nobody's there. Other players and villagers simply aren't rendered on your
- * client — no model, no nametag — unless they get right on top of you, or they hit you.
- *
- * <p><b>The hiding itself is pure client-side render</b> ({@code ClientCurseHandler} cancels
- * {@code RenderLivingEvent.Pre}), so nothing about the world actually changes: they're still there, still
- * solid, still able to kill you. You just can't see them coming.
- *
- * <p><b>The damage reveal has to be SERVER-driven, and that's the whole reason this class exists.</b> Who
- * dealt the damage is server-authoritative — the client is told that it was hurt, not reliably by whom — so
- * the set of currently-revealed entity ids is tracked here and synced down via
- * {@link WitchModAttachments#SOCIAL_OUTCAST_REVEALED}. The set is tiny (only whoever has hit you inside the
- * window) and only changes on a hit or an expiry, so syncing it whole costs nothing.
- *
- * <p>The window lapsing is what makes it a curse rather than a one-time inconvenience: a running fight keeps
- * your attacker on screen, but the moment they stop hitting you for {@code DAMAGE_REVEAL_TICKS} they
- * disappear again — mid-fight, while still hunting you.
+ * nobody's there. other players and villagers just arent drawn on your client, and you cant hear them either, unless
+ * they're right next to you or recently hurt you. chat too, you only see messages from people nearby
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseSocialOutcast extends Effect {
-    /** victim -> (revealed entity id -> game tick the reveal lapses). */
     private static final Map<UUID, Map<Integer, Long>> REVEALED = EffectState.session("social_outcast/revealed");
-    /** victim -> ids currently inside reveal range, so the OUT→IN transition can be spotted. */
+    /** ids inside reveal range, so the out -> in moment can be spotted */
     private static final Map<UUID, Set<Integer>> IN_RANGE = EffectState.session("social_outcast/in_range");
 
     public CurseSocialOutcast() {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 35, () -> Items.WITHER_ROSE);
     }
 
-    /** you notice the moment the world empties out (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -71,8 +55,7 @@ public final class CurseSocialOutcast extends Effect {
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
         target.setData(WitchModAttachments.SOCIAL_OUTCAST_ACTIVE, 1);
         target.setData(WitchModAttachments.SOCIAL_OUTCAST_REVEALED, List.of());
-        // deliberately NOT discovered here: until somebody actually pops into view there is nothing to
-        // notice, and an empty world looks like an empty world.
+        // deliberately not discovered here, nothing to notice till someone pops into view
     }
 
     @Override
@@ -86,20 +69,13 @@ public final class CurseSocialOutcast extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.SOCIAL_OUTCAST_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.SOCIAL_OUTCAST_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.SOCIAL_OUTCAST_ACTIVE, 1);  // self heal after relog
         }
         watchForReveals(target);
         expireReveals(target);
     }
 
-    /**
-     * discovery fires the moment someone actually POPS INTO VIEW — the transition from out of reveal range
-     * to inside it — rather than when the curse lands. Until something appears out of nowhere there's nothing
-     * to notice: an empty world just looks like an empty world.
-     *
-     * <p>Mirrors the client's proximity test rather than being told about it, because the server knows every
-     * position anyway and a round trip for a purely informational alert isn't worth it.
-     */
+    /** discovery fires the moment someone actually pops into view */
     private void watchForReveals(ServerPlayer target) {
         double reveal = Config.OUTCAST_REVEAL_DISTANCE.get();
         Set<Integer> nowInRange = new HashSet<>();
@@ -111,11 +87,11 @@ public final class CurseSocialOutcast extends Effect {
         }
         Set<Integer> before = IN_RANGE.put(target.getUUID(), nowInRange);
         if (before == null) {
-            return; // first sweep — no transition to read yet
+            return;  // first sweep, nothing to compare yet
         }
         for (int id : nowInRange) {
             if (!before.contains(id)) {
-                markDiscoveredByVictim(target); // something just materialised in front of you
+                markDiscoveredByVictim(target);
                 return;
             }
         }
@@ -140,18 +116,12 @@ public final class CurseSocialOutcast extends Effect {
         }
     }
 
-    /** the same rule the client renders by, so the two never disagree about who is hidden. */
+    /** the same rule the client uses so they never disagree */
     public static boolean isHideable(Entity entity) {
         return entity instanceof Player
                 || (entity instanceof Villager && Config.OUTCAST_HIDES_VILLAGERS.get());
     }
 
-    /**
-     * someone hurt you, so you can see them for a while. Called from the hooks below.
-     *
-     * <p>Only players and villagers are tracked, because they're the only things ever hidden — revealing a
-     * zombie you could already see would just be pointless network traffic.
-     */
     public static void onDamagedBy(ServerPlayer victim, Entity attacker) {
         if (!(attacker instanceof Player) && !(attacker instanceof Villager)) {
             return;
@@ -160,7 +130,7 @@ public final class CurseSocialOutcast extends Effect {
         long until = victim.level().getGameTime() + Config.OUTCAST_DAMAGE_REVEAL_TICKS.get();
         Long previous = reveals.put(attacker.getId(), until);
         if (previous == null) {
-            push(victim, reveals); // only re-sync when the SET changes, not on every hit that extends a timer
+            push(victim, reveals);  // only resync when the set changes
         }
     }
 
@@ -168,7 +138,7 @@ public final class CurseSocialOutcast extends Effect {
         victim.setData(WitchModAttachments.SOCIAL_OUTCAST_REVEALED, new ArrayList<>(reveals.keySet()));
     }
 
-    /** whoever just hit you becomes visible for a while (the source entity, so an arrow reveals the archer). */
+    /** the source entity, so an arrow reveals the archer */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (event.getSource().getEntity() != null) {
@@ -176,12 +146,7 @@ public final class CurseSocialOutcast extends Effect {
         }
     }
 
-    /**
-     * the isolation reaches chat too: an outcast can only read another player's message if they're close to them.
-     * far away, they still see that someone spoke, but not who or what. done by cancelling the vanilla broadcast
-     * and re-sending per recipient (the only way to vary a message per viewer), and only while an outcast is
-     * online — otherwise chat passes through vanilla untouched. a listener, since it's about every recipient.
-     */
+    /** an outcast only reads chat from people close by */
     @SubscribeEvent
     static void onAnyChat(ServerChatEvent event) {
         ServerPlayer sender = event.getPlayer();
@@ -191,7 +156,7 @@ public final class CurseSocialOutcast extends Effect {
         }
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
         if (players.stream().noneMatch(p -> p != sender && EffectManager.isActive(p, Curses.SOCIAL_OUTCAST))) {
-            return; // nobody's outcast: let vanilla deliver chat normally
+            return;  // nobody's outcast, let vanilla handle chat
         }
         event.setCanceled(true);
         net.minecraft.network.chat.Component normal =

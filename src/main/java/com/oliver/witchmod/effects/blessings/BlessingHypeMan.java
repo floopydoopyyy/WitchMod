@@ -44,26 +44,16 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you've got a personal hype man — a crowd, really. Your every move makes nearby players gush about you in chat, addressing you by name,
- * sometimes to an unhinged degree. It does NOTHING mechanical — it's purely for the comedy — hence it's cheap.
- *
- * <p>Praise is triggered by what you do: <b>combat</b>, <b>picking items up</b>, <b>looting a chest</b>, and
- * just <b>being around</b> (ambient). The action hooks are below; the ambient one is
- * this class's tick. Every trigger routes through {@link #praise}, which shares one cooldown so a busy moment
- * can't spam chat, rolls {@code hypemanChance} so it stays a treat, and speaks the line in the mouth of a
- * random nearby player (or "a fan" if you're alone) so it reads as the crowd, not the game.
- *
- * <p>Lines come from the writable {@code data/witchmod/text/hypeman.json}, keyed by trigger, with {@code
- * {player}} filled in with your username.
+ * your own personal hype man, a crowd really. everything you do makes nearby players gush about you in chat, sometimes
+ * to an unhinged degree. does nothing mechanical, it's purely for the comedy, hence cheap
  */
 public final class BlessingHypeMan extends Effect {
-    /** blessed player -> game tick of their last praise, so all triggers share one cooldown. */
+    /** one shared cooldown for every trigger */
     private static final Map<UUID, Long> LAST_PRAISE = EffectState.saved("hype_man/last_praise", Codec.LONG);
 
-    /** triggers that fire with NOBODY around (using a made-up name); the rest need a real audience. */
+    /** triggers that work with nobody around (made-up name), the rest need a real audience */
     private static final Set<String> CROWDLESS = Set.of("nearby", "downtime");
 
-    /** the pool a compliment buff draws from — all wholesome positives. */
     @SuppressWarnings("unchecked")
     private static final Holder<MobEffect>[] BUFFS = new Holder[]{
             MobEffects.MOVEMENT_SPEED, MobEffects.DAMAGE_BOOST, MobEffects.REGENERATION,
@@ -72,7 +62,6 @@ public final class BlessingHypeMan extends Effect {
             MobEffects.WATER_BREATHING, MobEffects.NIGHT_VISION, MobEffects.HERO_OF_THE_VILLAGE
     };
 
-    /** the vanilla music-disc tag — any disc selects this blessing at the Table. */
     private static final TagKey<Item> MUSIC_DISCS =
             TagKey.create(Registries.ITEM, ResourceLocation.withDefaultNamespace("music_discs"));
 
@@ -85,7 +74,6 @@ public final class BlessingHypeMan extends Effect {
         return Optional.of(MUSIC_DISCS);
     }
 
-    /** you find out the first time the crowd actually gushes about you (Rule 2), not when it's cast. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -98,11 +86,10 @@ public final class BlessingHypeMan extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        // unprompted "just being here" praise, gated by the shared cooldown + chance inside praise().
         if (EffectUtil.every(ticksRemaining, Config.HYPEMAN_AMBIENT_INTERVAL.get())) {
             praise(target, "nearby");
         }
-        // rarer downtime chatter: after a real lull with no praise at all, the crowd fills the silence.
+        // after a real lull the crowd fills the silence
         if (EffectUtil.every(ticksRemaining, Config.HYPEMAN_DOWNTIME_INTERVAL.get())
                 && target.level() instanceof ServerLevel level) {
             Long last = LAST_PRAISE.get(target.getUUID());
@@ -112,10 +99,6 @@ public final class BlessingHypeMan extends Effect {
         }
     }
 
-    /**
-     * have the nearby crowd praise {@code blessed} for a {@code key} action, if the shared cooldown is up and
-     * the chance roll passes. Safe to call from any trigger.
-     */
     public static void praise(ServerPlayer blessed, String key) {
         if (!(blessed.level() instanceof ServerLevel level)) {
             return;
@@ -123,16 +106,14 @@ public final class BlessingHypeMan extends Effect {
         long now = level.getGameTime();
         Long last = LAST_PRAISE.get(blessed.getUUID());
         if (last != null && now - last < Config.HYPEMAN_COOLDOWN.get()) {
-            return; // too soon since the last cheer
+            return;
         }
         RandomSource random = blessed.getRandom();
         double radius = Config.HYPEMAN_RADIUS.get();
         List<ServerPlayer> nearby = level.getPlayers(p -> p != blessed
                 && p.distanceToSqr(blessed) <= radius * radius);
 
-        // who does the praising? A real nearby player if there is one. If there isn't, ONLY the "sighting"
-        // praise carries on — with a made-up name from usernames.json. The specific-action praises (combat,
-        // pickup, loot, building) need a genuine audience and simply stay quiet when you're alone.
+        // a real nearby player if there is one, otherwise only sightings can fire, with a made-up name
         String speaker;
         if (!nearby.isEmpty()) {
             speaker = nearby.get(random.nextInt(nearby.size())).getGameProfile().getName();
@@ -143,7 +124,7 @@ public final class BlessingHypeMan extends Effect {
         }
 
         if (random.nextDouble() >= Config.HYPEMAN_CHANCE.get()) {
-            return; // not this time (chance rolled AFTER the audience check so it doesn't burn on empty rooms)
+            return;  // chance rolled after the audience check so it doesnt burn on empty rooms
         }
         String line = HypeManMessages.pick(key, random);
         if (line == null) {
@@ -154,22 +135,20 @@ public final class BlessingHypeMan extends Effect {
         Component message = Component.literal("<" + speaker + "> "
                 + line.replace("{player}", blessed.getGameProfile().getName()));
 
-        // everyone in earshot hears it — including the blessed player, the subject of the adoration.
         level.getPlayers(p -> p.distanceToSqr(blessed) <= radius * radius)
 .forEach(p -> p.sendSystemMessage(message));
-        Blessings.HYPE_MAN.get().markDiscoveredByVictim(blessed); // discovered on the first cheer, not on cast
+        Blessings.HYPE_MAN.get().markDiscoveredByVictim(blessed);
 
-        // being hyped up sets off the laugh track too (if you're carrying it), like the crowd cracking up.
+        // being hyped sets off the laugh track too if you've got it
         if (EffectManager.isActive(blessed, Blessings.LAUGH_TRACK)) {
             BlessingLaughTrack.trigger(blessed);
         }
-        // and a compliment sometimes leaves you glowing with a random buff.
+        // a compliment sometimes leaves you a random buff
         if (random.nextDouble() < Config.HYPEMAN_BUFF_CHANCE.get()) {
             grantComplimentBuff(blessed, random);
         }
     }
 
-    /** a compliment hands the blessed player a random wholesome buff for 10–60s. */
     private static void grantComplimentBuff(ServerPlayer blessed, RandomSource random) {
         int min = Config.HYPEMAN_BUFF_MIN_SECONDS.get();
         int max = Math.max(min, Config.HYPEMAN_BUFF_MAX_SECONDS.get());
@@ -177,8 +156,6 @@ public final class BlessingHypeMan extends Effect {
         Holder<MobEffect> effect = BUFFS[random.nextInt(BUFFS.length)];
         blessed.addEffect(new MobEffectInstance(effect, seconds * 20, 0, false, true, true));
     }
-
-    // the crowd praises the blessed player for what they do
 
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
@@ -190,7 +167,6 @@ public final class BlessingHypeMan extends Effect {
         praise(self, "pickup");
     }
 
-    /** opening a chest or barrel: "looting". */
     @Override
     public void onContainerOpen(ServerPlayer self, PlayerContainerEvent.Open event) {
         if (event.getContainer() instanceof net.minecraft.world.inventory.ChestMenu) {
@@ -208,7 +184,6 @@ public final class BlessingHypeMan extends Effect {
         praise(self, "kill");
     }
 
-    /** taking a hit: the crowd gasps and rallies behind you. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         praise(self, "hurt");

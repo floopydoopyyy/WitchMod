@@ -10,8 +10,8 @@ import net.minecraft.world.entity.player.Player;
 import com.oliver.witchmod.effects.blessings.puppeteer.mob.EndermiteBehaviour;
 
 /**
- * puppeteer: Player.tick resets noPhysics every tick (to "is spectator"); a burrowing endermite puppet keeps it set
- * between ticks, so the server's movement check doesn't reject it for being inside blocks.
+ * puppeteer: player.tick resets nophysics every tick, a burrowing endermite keeps it so the server doesnt reject it for
+ * being in blocks
  */
 @Mixin(Player.class)
 public abstract class PlayerBurrowMixin {

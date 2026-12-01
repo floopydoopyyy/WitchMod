@@ -23,11 +23,7 @@ import com.oliver.witchmod.effects.blessings.puppeteer.PuppetMove;
 import com.oliver.witchmod.effects.blessings.puppeteer.PuppetType;
 import com.oliver.witchmod.effects.blessings.puppeteer.Puppets;
 
-/**
- * puppeteer: a guardian puppet's laser, drawn the way vanilla draws a guardian's (same texture, same spinning
- * crossed quads) but from the puppet's eye to wherever its player is aiming. it warms from purple to yellow-white and
- * thickens as it charges towards the burst. drawn in the world pass so you see your own beam in first person too.
- */
+/** a guardian puppet's laser, drawn like vanilla draws a guardian's */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class PuppetBeamRenderer {
     private static final RenderType BEAM = RenderType.entityCutoutNoCull(
@@ -47,7 +43,7 @@ public final class PuppetBeamRenderer {
             range = Config.PUPPETEER_GUARDIAN_BEAM_RANGE.get();
             fullTicks = Math.max(1, Config.PUPPETEER_GUARDIAN_BEAM_TICKS.get());
         } catch (IllegalStateException e) {
-            return; // not connected / config not synced yet
+            return;  // not connected or config not synced yet
         }
         float pt = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 cam = event.getCamera().getPosition();
@@ -63,7 +59,7 @@ public final class PuppetBeamRenderer {
             Vec3 look = p.getViewVector(pt);
             Vec3 start;
             if (p == mc.player && mc.options.getCameraType().isFirstPerson()) {
-                // from just under your view, so you can see it leave you
+                // from just under your view so you see it leave you
                 start = cam.add(look.scale(0.4)).add(0.0, -0.3 * Math.min(1.0, p.getEyeHeight() / 1.62), 0.0);
             } else {
                 Vec3 feet = p.getPosition(pt);
@@ -82,7 +78,6 @@ public final class PuppetBeamRenderer {
         }
     }
 
-    /** vanilla's guardian beam geometry, along {@code along} from the current origin. */
     private static void drawBeam(PoseStack pose, VertexConsumer vc, Vec3 along, float time, float progress) {
         float length = (float) along.length();
         if (length < 0.05F) {
@@ -91,7 +86,7 @@ public final class PuppetBeamRenderer {
         Vec3 dir = along.normalize();
         pose.mulPose(Axis.YP.rotation(Mth.HALF_PI - (float) Math.atan2(dir.z, dir.x)));
         pose.mulPose(Axis.XP.rotation((float) Math.acos(dir.y)));
-        float spin = time * 0.05F * -1.5F * (1.0F + progress * 2.0F); // spins up as it charges
+        float spin = time * 0.05F * -1.5F * (1.0F + progress * 2.0F);
         float heat = progress * progress;
         int r = 64 + (int) (heat * 191.0F);
         int g = 32 + (int) (heat * 191.0F);
@@ -114,7 +109,6 @@ public final class PuppetBeamRenderer {
         vertex(vc, last, Mth.cos(d) * inner, 0.0F, Mth.sin(d) * inner, r, g, b, 0.4999F, v0);
         vertex(vc, last, Mth.cos(e) * inner, 0.0F, Mth.sin(e) * inner, r, g, b, 0.0F, v0);
         vertex(vc, last, Mth.cos(e) * inner, length, Mth.sin(e) * inner, r, g, b, 0.0F, v1);
-        // the glowing cap where it lands
         float cap = ((int) time) % 2 == 0 ? 0.5F : 0.0F;
         float q1 = spin + Mth.PI * 0.75F;
         float q2 = spin + Mth.PI * 0.25F;

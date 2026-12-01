@@ -37,19 +37,15 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
 /**
- * puppeteer: the sniffer. slow and lumbering (a sniffer's own pace), lured by torchflower seeds, no bite. left-click at a
- * block SNIFFS (its nose-to-the-ground sniff); at the air, its long call (the scent "moo"). hold right-click to DIG, the
- * whole of vanilla's dig: nose down, dirt flying off the block under its head, the seed coming up (vanilla's
- * sniffer_digging loot) — then it rises and is pleased with itself. let go before the seed and it gives up; the seed puts
- * it on cooldown. like the real one it digs only diggable ground (grass, dirt, moss, mud...), never the same spot twice
- * in a row, and a snifflet can't dig. PUPPET_DASH_POWER is its vanilla state id (synced, so the model plays it).
+ * the sniffer. slow, lumbering, lured by torchflower seeds, no bite. left click sniffs a block or calls at the air,
+ * hold right click to do the whole vanilla dig and maybe turn up a seed
  */
 public final class SnifferBehaviour implements PuppetBehaviour {
     public static final SnifferBehaviour INSTANCE = new SnifferBehaviour();
 
     private SnifferBehaviour() {}
 
-    /** ticks in the current state, and the last spots dug (vanilla remembers 20). */
+    /** vanilla remembers the last 20 spots */
     private static final Map<UUID, Integer> IN_STATE = EffectState.sessionConcurrent("puppeteer/sniffer/in_state");
     private static final Map<UUID, Deque<BlockPos>> DUG = EffectState.sessionConcurrent("puppeteer/sniffer/dug");
 
@@ -60,7 +56,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         return Sniffer.State.BY_ID.apply(player.getData(WitchModAttachments.PUPPET_DASH_POWER));
     }
 
-    /** digging or rising from it: nose down, going nowhere (your client holds you too). */
+    /** your client holds you too */
     public static boolean busy(Player player) {
         Sniffer.State s = state(player);
         return s == Sniffer.State.DIGGING || s == Sniffer.State.RISING;
@@ -71,7 +67,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         IN_STATE.put(player.getUUID(), 0);
     }
 
-    /** the block its nose is over: vanilla's head block, out in front. */
+    /** vanilla's head block, out in front */
     private static BlockPos headBlock(Player player) {
         float yaw = player.getYRot() * Mth.DEG_TO_RAD;
         double reach = 2.25 * (player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0 ? 0.5 : 1.0);
@@ -79,7 +75,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         return BlockPos.containing(head.x, player.getY() + 0.2, head.z);
     }
 
-    /** vanilla's canDig: grown, on dry ground, not riding, diggable ground under its nose it hasn't just dug. */
+    /** vanilla's candig */
     private static boolean canDig(ServerPlayer player) {
         BlockPos ground = headBlock(player).below();
         return player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") >= 0 && player.onGround() && !player.isInWater()
@@ -89,7 +85,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        FarmAnimalBehaviour.lure(player, type); // torchflower seeds draw it in
+        FarmAnimalBehaviour.lure(player, type);
         Sniffer.State state = state(player);
         int in = IN_STATE.merge(player.getUUID(), 1, Integer::sum);
         boolean held = Holds.HELD.contains(player.getUUID());
@@ -108,7 +104,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
                 }
             }
             case DIGGING -> {
-                if (in < seedAt && !held) { // gave up before the seed: back up, nothing found, nothing spent
+                if (in < seedAt && !held) {  // gave up before the seed, nothing found, nothing spent
                     setState(player, Sniffer.State.RISING);
                     level.playSound(null, player.blockPosition(), SoundEvents.SNIFFER_DIGGING_STOP, SoundSource.PLAYERS, 1.0F, 1.0F);
                     return;
@@ -123,8 +119,8 @@ public final class SnifferBehaviour implements PuppetBehaviour {
                 }
             }
             case RISING -> {
-                if (in > 40) { // vanilla's FinishedDigging
-                    boolean found = !Puppets.ready(player); // on cooldown = the seed came up
+                if (in > 40) {  // vanilla's finisheddigging
+                    boolean found = !Puppets.ready(player);  // on cooldown = the seed came up
                     setState(player, found ? Sniffer.State.FEELING_HAPPY : Sniffer.State.IDLING);
                     if (found) {
                         level.playSound(null, player.blockPosition(), SoundEvents.SNIFFER_HAPPY, SoundSource.PLAYERS, 1.0F, 1.0F);
@@ -133,15 +129,14 @@ public final class SnifferBehaviour implements PuppetBehaviour {
             }
             default -> setState(player, Sniffer.State.IDLING);
         }
-        Holds.tickHold(player, type); // (counts the dig, for the hud's bar)
+        Holds.tickHold(player, type);
         if (busy(player)) {
             player.setDeltaMovement(0.0, Math.min(player.getDeltaMovement().y, 0.0), 0.0);
         }
     }
 
-    /** vanilla's dig dust: the block under its nose, flying up through the middle of the dig, with its knock every half second. */
     private static void digParticles(ServerPlayer player, int in, int seedAt) {
-        // vanilla shows dust between 1.7s and 6s into the dig animation — scaled to the seed's moment
+        // vanilla shows dust between 1.7s and 6s in, scaled to the seed's moment
         if (in < seedAt * 17 / 60 || in > seedAt) {
             return;
         }
@@ -158,7 +153,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** vanilla's dropSeed: the sniffer_digging loot, up at its nose; the spot's remembered; then the cooldown. */
+    /** vanilla's dropseed */
     private static void dropSeed(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         BlockPos head = headBlock(player);
@@ -182,7 +177,6 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** left-click: at a block, a sniff; at the air, its call (the scent). no cooldown. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (state(player) != Sniffer.State.IDLING) {
@@ -198,10 +192,7 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * the call: head up, its long low call — and every sniffer that hears it answers, and lumbers over to you (as
-     * they're drawn to their kind).
-     */
+    /** every sniffer that hears it answers and lumbers over */
     private static void call(ServerPlayer player, boolean baby) {
         ServerLevel level = player.serverLevel();
         setState(player, Sniffer.State.SCENTING);
@@ -226,7 +217,6 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** the dig runs itself (tick) — the hold only counts while it's digging, for the hud. */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return state(player) == Sniffer.State.DIGGING;
@@ -242,7 +232,6 @@ public final class SnifferBehaviour implements PuppetBehaviour {
         DUG.remove(player.getUUID());
     }
 
-    /** sniff / call on left-click; hold right-click to dig (a grown one, over diggable ground). */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         boolean atBlock = player.pick(player.blockInteractionRange(), 1.0F, false).getType() == HitResult.Type.BLOCK;

@@ -19,8 +19,8 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.EffectRoulette;
 
 /**
- * secret: pandora's box. holds several random curses at once (past the usual limit) and swaps the oldest for a new
- * one on a timer — more of them, but no say in which. the rotation itself lives in {@link EffectRoulette}.
+ * secret: pandora's box. a bunch of random curses at once, past the cap, swapped out on a timer. more of them, no say
+ * in which. effectroulette does the work
  */
 public final class CursePandorasBox extends Effect {
     private static final EffectCategory CATEGORY = EffectCategory.CURSE;

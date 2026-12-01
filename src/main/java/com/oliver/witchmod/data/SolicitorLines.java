@@ -19,7 +19,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** solicitor names + dialogue ({@code data/witchmod/text/solicitor.json}, /reload-able); {player}=victim. */
+/** solicitor names and dialogue from solicitor.json */
 public final class SolicitorLines extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "solicitor");

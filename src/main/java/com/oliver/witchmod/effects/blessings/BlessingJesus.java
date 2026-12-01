@@ -24,18 +24,7 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectUtil;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * the water holds you up: you walk on the surface of water,
- * and CROUCHING drops you under it. Water only — not lava (JESUS_WORKS_ON_LAVA=false).
- *
- * <p>The actual surface-walking is applied CLIENT-side (player movement is client-authoritative) off the
- * synced {@link WitchModAttachments#JESUS_ACTIVE} flag — see {@code ClientCurseHandler.tickJesus}. The
- * local player's resulting position syncs back up, so other players see you stroll across the water.
- *
- * <p><b>Depth Strider re-purposed</b>: an enchantment that normally speeds you through water is useless when
- * you walk ON it — so while you're stood on the surface, Depth Strider instead gives you a MOVEMENT_SPEED
- * bonus (per level), applied server-side as a transient modifier and stripped the moment you leave the surface.
- */
+/** walk on water, crouch to sink. water only, not lava. the walking is client side off the synced flag */
 public final class BlessingJesus extends Effect {
     private static final ResourceLocation SPEED_ID = EffectUtil.modifierId("blessing_jesus_depth_strider");
 
@@ -76,7 +65,6 @@ public final class BlessingJesus extends Effect {
         EffectUtil.removeModifier(target, Attributes.MOVEMENT_SPEED, SPEED_ID);
     }
 
-    /** depth Strider level on the player's boots (0 if none). */
     private static int depthStriderLevel(ServerPlayer player) {
         ItemStack boots = player.getItemBySlot(EquipmentSlot.FEET);
         if (boots.isEmpty()) {
@@ -87,12 +75,7 @@ public final class BlessingJesus extends Effect {
         return EnchantmentHelper.getItemEnchantmentLevel(depthStrider, boots);
     }
 
-    /**
-     * true while the player is stood on the water surface. Deliberately does NOT check {@code onGround()} — the
-     * server only reports a water-walker as on-ground intermittently, which made the boost flicker on and off.
-     * Instead: not crouched/flying (crouching submerges you), not submerged (eyes above water), and water right
-     * at/under your feet — i.e. you're on top of a water column.
-     */
+    /** doesnt check onground on purpose, standing on water never counts */
     private static boolean onWaterSurface(ServerPlayer player) {
         if (player.isShiftKeyDown() || player.getAbilities().flying || player.isUnderWater()) {
             return false;

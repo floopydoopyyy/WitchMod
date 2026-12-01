@@ -32,10 +32,8 @@ import com.oliver.witchmod.synergy.Synergies;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * snack thief (pickpocket + munchies/gluttony): a separate roll from the normal lift that grabs one of a nearby
- * player's foods and eats it on the spot. the emptier your hunger, the higher the chance and the shorter the gap
- * between attempts, so a starving thief strips someone's food fast. allergic thieves always go for the food
- * they're allergic to.
+ * snack thief (pickpocket + munchies/gluttony). a separate roll that grabs someone's food and eats it on the spot. the
+ * hungrier you are, the more often it tries
  */
 public final class PickpocketSnack {
     private PickpocketSnack() {}
@@ -46,7 +44,6 @@ public final class PickpocketSnack {
         return Synergies.SNACK_THIEF.activeFor(thief) || Synergies.SNACK_THIEF_GLUTTON.activeFor(thief);
     }
 
-    /** called every pickpocket tick; gates itself on its own hunger-scaled interval. */
     public static void tick(ServerPlayer thief) {
         if (!activeFor(thief)) {
             return;
@@ -65,7 +62,7 @@ public final class PickpocketSnack {
                 Config.PICKPOCKET_SNACK_CHANCE_FULL.get());
         for (ServerPlayer victim : BlessingPickpocket.marksNear(thief)) {
             if (thief.getRandom().nextDouble() < chance && steal(thief, victim)) {
-                return; // one mouthful per attempt
+                return;
             }
         }
     }
@@ -74,14 +71,13 @@ public final class PickpocketSnack {
         NEXT_ATTEMPT.remove(thief.getUUID());
     }
 
-    /** grabs and eats one food from the victim. false if they had nothing the thief can eat right now. */
     public static boolean steal(ServerPlayer thief, ServerPlayer victim) {
         int slot = pickFood(thief, victim, thief.getRandom());
         if (slot < 0) {
             return false;
         }
         ItemStack meal = victim.getInventory().getItem(slot).copyWithCount(1);
-        // run the real use-start hook so the eat hooks (gluttony/munchies/allergic snapshots) see this meal.
+        // run the real use start hook so gluttony/munchies/allergic see this meal
         if (EventHooks.onItemUseStart(thief, meal, InteractionHand.MAIN_HAND, meal.getUseDuration(thief)) < 0) {
             return false;
         }
@@ -92,13 +88,12 @@ public final class PickpocketSnack {
 
         ItemStack leftover = EventHooks.onItemUseFinish(thief, meal.copy(), 0, meal.finishUsingItem(level, thief));
         if (!leftover.isEmpty() && !thief.getInventory().add(leftover)) {
-            thief.drop(leftover, false); // bowl/bottle with nowhere to go
+            thief.drop(leftover, false);  // bowl/bottle with nowhere to go
         }
         Blessings.PICKPOCKET.get().markDiscoveredByVictim(thief);
         return true;
     }
 
-    /** a random edible food slot from the victim's 36 main slots, allergens first if the thief is allergic. */
     private static int pickFood(ServerPlayer thief, ServerPlayer victim, RandomSource random) {
         NonNullList<ItemStack> items = victim.getInventory().items;
         CurseAllergic.Diet diet = EffectManager.isActive(thief, Curses.ALLERGIC) ? CurseAllergic.dietOf(thief) : null;
@@ -119,7 +114,7 @@ public final class PickpocketSnack {
         return pool.isEmpty() ? -1 : pool.get(random.nextInt(pool.size()));
     }
 
-    /** 0 = starving, 1 = full. gluttony counts its extra row, so the full bar is 40. */
+    /** 0 = starving, 1 = full. gluttony's extra row makes the bar 40 */
     private static float hungerFraction(ServerPlayer thief) {
         int food = thief.getFoodData().getFoodLevel();
         int extra = thief.getData(WitchModAttachments.GLUTTONY_HUNGER);
@@ -129,7 +124,7 @@ public final class PickpocketSnack {
         return Mth.clamp(food / 20.0F, 0.0F, 1.0F);
     }
 
-    /** vanilla's end-of-eat crumbs + chomp (LivingEntity.triggerItemUseEffects is protected, so mirrored here). */
+    /** vanilla's eat crumbs, triggeritemuseeffects is protected so this copies it */
     private static void eatingEffects(ServerPlayer thief, ServerLevel level, ItemStack meal) {
         RandomSource random = thief.getRandom();
         if (meal.getUseAnimation() == UseAnim.DRINK) {
@@ -144,7 +139,7 @@ public final class PickpocketSnack {
             Vec3 pos = new Vec3((random.nextFloat() - 0.5) * 0.3, -random.nextFloat() * 0.6 - 0.3, 0.6)
                     .xRot(-thief.getXRot() * Mth.DEG_TO_RAD).yRot(-thief.getYRot() * Mth.DEG_TO_RAD)
                     .add(thief.getX(), thief.getEyeY(), thief.getZ());
-            // count 0 = the offsets are used as a direction/velocity, like the client-side spawn.
+            // count 0 = offsets are a velocity, vanilla's api moment
             level.sendParticles(crumbs, pos.x, pos.y, pos.z, 0, velocity.x, velocity.y + 0.05, velocity.z, 1.0);
         }
         level.playSound(null, thief, thief.getEatingSound(meal), SoundSource.PLAYERS,

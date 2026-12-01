@@ -22,18 +22,15 @@ import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.effects.Curses;
 
 /**
- * farmhand's "get in the way" ai — the animal stands on the block under the player's crosshair (blocking
- * placement/mining) or, for part of the herd, presses in around them. re-pathing is deliberately
- * conservative: a new path only when the target really moved / the path finished / a slow refresh elapses,
- * and the move-control nudge only fires once the path is done — driving it every tick made the herd stampede.
+ * farmhand's "get in the way" ai. stands on whatever block you're looking at or crowds round you. repaths
+ * conservatively so a big herd doesnt eat the server
  */
 public final class FarmhandBlockGoal extends Goal {
-    /** slow safety refresh; real re-paths are driven by the destination actually moving. */
+    /** slow safety refresh, real repaths come from the target moving */
     private static final int PATH_REFRESH_TICKS = 20;
-    /** how far the destination must move before it's worth recomputing a path (blocks, squared). */
-    private static final double REPATH_DISTANCE_SQR = 2.25; // 1.5 blocks
+    private static final double REPATH_DISTANCE_SQR = 2.25;  // 1.5 blocks
     private static final double CROSSHAIR_REACH = 5.0;
-    private static final double GOLDEN_ANGLE = 2.399963; // spreads surround slots evenly around the player
+    private static final double GOLDEN_ANGLE = 2.399963;  // spreads slots evenly round the player
     private static final ResourceLocation SPEED_MODIFIER_ID =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "farmhand_speed");
 
@@ -48,12 +45,7 @@ public final class FarmhandBlockGoal extends Goal {
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
-    /**
-     * Whether this goal is still bound to the given player. The victim's {@code ServerPlayer} object is
-     * REPLACED on respawn (and on relog), which would otherwise leave every recruited animal holding a dead
-     * reference and quietly ignoring the curse forever — the "it was already applied but did nothing until I
-     * re-applied it" bug. The recruiter uses this to swap a stale goal for a fresh one.
-     */
+    /** the serverplayer object changes on respawn, so compare uuids not references */
     public boolean isTargeting(ServerPlayer player) {
         return this.target == player;
     }
@@ -64,7 +56,7 @@ public final class FarmhandBlockGoal extends Goal {
             return false;
         }
         if (!EffectManager.isActive(target, Curses.FARMHAND)) {
-            return false; // curse ended — lose interest
+            return false;  // curse ended, lose interest
         }
         double leash = Config.FARMHAND_RADIUS.get() + 8.0;
         return mob.distanceToSqr(target) <= leash * leash;
@@ -79,8 +71,7 @@ public final class FarmhandBlockGoal extends Goal {
     public void start() {
         refreshCooldown = 0;
         pathedTo = null;
-        // A real speed boost, not just a pathfinding multiplier — a cow at base speed simply cannot keep a
-        // player hemmed in. Tied to the goal, so stop() hands it straight back when the curse ends.
+        // a real speed boost, a cow at base speed just cant keep up
         AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null && !speed.hasModifier(SPEED_MODIFIER_ID)) {
             speed.addOrUpdateTransientModifier(new AttributeModifier(SPEED_MODIFIER_ID,
@@ -114,23 +105,12 @@ public final class FarmhandBlockGoal extends Goal {
             nav.moveTo(goal.x, goal.y, goal.z, speed);
         }
 
-        // path exhausted (arrived, or nowhere to path) — amble the last bit under our own steam. Deliberately
-        // NOT applied while a path is running: driving them every tick made them shove like a stampede
-        // instead of wandering into the way.
+        // path done, amble the last bit ourselves
         if (nav.isDone()) {
             mob.getMoveControl().setWantedPosition(goal.x, goal.y, goal.z, speed);
         }
     }
 
-    /**
-     * MOST of the herd packs into a dense crowd hugging the player (concentric rings a few blocks out), and
-     * only 1 in 4 peels off to harass the exact block under the crosshair.
-     *
-     * <p>This ratio used to be the other way round, and that was the whole problem: the crosshair sits up to
-     * {@link #CROSSHAIR_REACH} blocks away and moves whenever the player looks around, so sending the
-     * majority there left the herd milling about several blocks off in whatever direction the player glanced
-     * — busy, but never actually underfoot. Crowding the player is what you feel.
-     */
     private Vec3 chooseDestination() {
         if ((mob.getId() % 4) == 0) {
             Vec3 aim = crosshairTarget();
@@ -138,23 +118,22 @@ public final class FarmhandBlockGoal extends Goal {
                 return aim;
             }
         }
-        // concentric rings so a big herd nests around the player instead of fighting for one spot.
+        // concentric rings so a herd nests instead of fighting for one spot
         double angle = mob.getId() * GOLDEN_ANGLE;
         double ring = Config.FARMHAND_SURROUND_RADIUS.get() + (mob.getId() % 3) * 0.5;
         return target.position().add(Math.cos(angle) * ring, 0.0, Math.sin(angle) * ring);
     }
 
-    /** the block the player is looking at (server-side raycast), aimed at the space just on top of it. */
     private Vec3 crosshairTarget() {
         Vec3 eye = target.getEyePosition();
         Vec3 end = eye.add(target.getViewVector(1.0F).scale(CROSSHAIR_REACH));
         BlockHitResult hit = target.level().clip(
                 new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, target));
         if (hit.getType() != HitResult.Type.BLOCK) {
-            return null; // looking at open sky — nothing to stand on
+            return null;  // looking at the sky, nothing to stand on
         }
         BlockPos p = hit.getBlockPos();
-        return Vec3.atBottomCenterOf(p.above()); // stand where the next block would go
+        return Vec3.atBottomCenterOf(p.above());  // stand where the next block would go
     }
 
 }

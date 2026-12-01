@@ -11,21 +11,14 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * forgiveness (sacrificial item NAME TAG): entity hitboxes are effectively ~40% bigger — but ONLY for YOU.
- * Near-misses land: a melee swing that just grazed a mob connects anyway (client-side enlarged pick on a
- * miss, see {@code client/ClientCurseHandler}), and YOUR projectiles curve onto an entity whose enlarged box
- * they were about to pass through (server-side, in {@code ProjectileBlessingHandler}). Nobody else's aim is
- * affected — it's your generosity, not theirs. Especially forgiving on tiny/baby mobs.
- *
- * <p>This class just owns the synced {@link WitchModAttachments#FORGIVENESS_ACTIVE} flag; the two assists read
- * it (the client one needs a synced flag since it can't see {@code ACTIVE_EFFECTS}).
+ * hitboxes are ~40% bigger, but only for you. near misses land, both melee (the client does an enlarged pick) and
+ * projectiles (they curve on). aim is overrated
  */
 public final class BlessingForgiveness extends Effect {
     public BlessingForgiveness() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 28, () -> Items.NAME_TAG);
     }
 
-    /** not instantly noticeable — you discover it the first time a shot curves onto a near-miss (see the projectile handler). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -44,7 +37,7 @@ public final class BlessingForgiveness extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.FORGIVENESS_ACTIVE) != 1) {
-            target.setData(WitchModAttachments.FORGIVENESS_ACTIVE, 1); // self-heal after relog
+            target.setData(WitchModAttachments.FORGIVENESS_ACTIVE, 1);  // self heal after relog
         }
     }
 }

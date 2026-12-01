@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** puppeteer: a horse puppet rears up as it leaps, like a ridden horse — its stand animation, run by hand. */
+/** puppeteer: a horse puppet's rear-up, run by hand */
 @Mixin(net.minecraft.world.entity.animal.horse.AbstractHorse.class)
 public interface AbstractHorseAccessor {
     @Accessor("standAnim")

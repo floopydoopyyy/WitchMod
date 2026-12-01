@@ -1,7 +1,5 @@
 package com.oliver.witchmod.effects.blessings;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -16,9 +14,8 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * blessing of Photosynthesis (SUNFLOWER): you soak up the sun. In direct daylight you slowly regenerate and
- * gain a little hunger back; standing in WATER while sunlit makes it stronger (a well-watered plant). No
- * effect underground, at night, or in the rain. Discovers the first time the sun feeds you.
+ * you soak up the sun. daylight slowly heals you and gives a bit of hunger back, more if you're stood in water like a
+ * well-watered plant. nothing underground, at night or in rain
  */
 public final class BlessingPhotosynthesis extends Effect {
     public BlessingPhotosynthesis() {
@@ -42,11 +39,11 @@ public final class BlessingPhotosynthesis extends Effect {
         if (!sunlit) {
             return;
         }
-        boolean watered = target.isInWater();           // a well-watered plant photosynthesises harder
+        boolean watered = target.isInWater();
         int amp = watered ? 1 : 0;
         target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, interval + 20, amp, false, false, true));
         if (target.getFoodData().getFoodLevel() < 20) {
-            target.getFoodData().eat(watered ? 2 : 1, 0.1F);   // slight hunger gain
+            target.getFoodData().eat(watered ? 2 : 1, 0.1F);
         }
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + 1.0, target.getZ(),
                 watered ? 5 : 2, 0.3, 0.5, 0.3, 0.0);

@@ -23,22 +23,15 @@ import com.oliver.witchmod.entities.WitchModEntities;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * the Tax Man, but this time he owes YOU. He turns up, walks over, drops your money in front of you, and leaves — and that <b>one
- * delivery consumes the blessing</b>. What he hands over is everything the {@link com.oliver.witchmod.data.TaxBank}
- * has confiscated (across the whole world, memory-capped) — or, if the bank is empty, a random consolation gift.
- *
- * <p><b>He waits for a good moment</b> rather than barging in: no hostile mob within {@code taxmanSafeRadius}
- * AND you standing roughly still for {@code taxmanIdleTicks}. Until then the blessing just watches. The
- * payout itself (draining the bank, or rolling the gift) happens on the entity at the instant of hand-off, so
- * the bank is only ever drained on a genuine, completed delivery.
+ * the tax man but he owes you. he turns up, drops off everything the tax bank's confiscated and leaves. one delivery
+ * and it's spent
  */
 public final class BlessingPayday extends Effect {
-    /** per-recipient waiting state: how long they've been still, where they were, and the summoned entity. */
     private static final class Watch {
         int idleTicks;
         Vec3 lastPos;
         @Nullable UUID entityId;
-        boolean delivered; // he actually handed the goods over (vs. vanishing to a relog before he arrived)
+        boolean delivered;  // actually handed it over, vs vanishing on a relog first
 
         Watch(Vec3 pos) {
             this.lastPos = pos;
@@ -46,13 +39,12 @@ public final class BlessingPayday extends Effect {
     }
 
     private static final Map<UUID, Watch> WATCHES = EffectState.session("payday/watches");
-    private static final double MOVE_EPSILON = 0.05; // per-tick displacement that counts as "moving"
+    private static final double MOVE_EPSILON = 0.05;
 
     public BlessingPayday() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 35, () -> Items.GOLD_INGOT);
     }
 
-    /** you find out when the Tax Man actually turns up and pays out (Rule 2), not when it's cast. */
     @Override
     public java.util.Optional<net.minecraft.network.chat.Component> scryingDetail(ServerPlayer target) {
         Watch w = WATCHES.get(target.getUUID());
@@ -84,20 +76,18 @@ public final class BlessingPayday extends Effect {
     public void onTick(ServerPlayer target, int ticksRemaining) {
         Watch watch = WATCHES.computeIfAbsent(target.getUUID(), k -> new Watch(target.position()));
 
-        // already sent him.
         if (watch.entityId != null) {
             TaxManEntity taxMan = find(target, watch.entityId);
             if (taxMan != null) {
                 if (taxMan.hasPaidOut()) {
                     if (!watch.delivered) {
-                        Blessings.PAYDAY.get().markDiscoveredByVictim(target); // discovered on the payout
+                        Blessings.PAYDAY.get().markDiscoveredByVictim(target);
                     }
-                    watch.delivered = true; // remember it happened; he'll leave under his own steam
+                    watch.delivered = true;
                 }
                 return;
             }
-            // he's gone. If he actually paid out, the one use is spent; if he vanished first (a relog before
-            // he arrived), forget him so a fresh one is sent when the moment's right again.
+            // he's gone. paid out = spent, vanished first = try again
             if (watch.delivered) {
                 EffectManager.remove(target, Blessings.PAYDAY);
             } else {
@@ -106,7 +96,6 @@ public final class BlessingPayday extends Effect {
             return;
         }
 
-        // track idleness: reset the moment they move, otherwise let it build.
         if (target.position().distanceTo(watch.lastPos) > MOVE_EPSILON) {
             watch.idleTicks = 0;
         } else {
@@ -125,7 +114,7 @@ public final class BlessingPayday extends Effect {
         if (watch != null && watch.entityId != null) {
             TaxManEntity taxMan = find(target, watch.entityId);
             if (taxMan != null && taxMan.isAlive() && !taxMan.hasPaidOut()) {
-                taxMan.discard(); // cured before he arrived — no payout happened, bank untouched
+                taxMan.discard();  // cured before he arrived, nothing happened
             }
         }
     }
@@ -149,7 +138,6 @@ public final class BlessingPayday extends Effect {
         watch.entityId = taxMan.getUUID();
     }
 
-    /** A few blocks out in front of the recipient, so he's seen walking in to make the delivery. */
     private static Vec3 walkInSpot(ServerPlayer recipient) {
         Vec3 forward = recipient.getLookAngle();
         Vec3 flat = new Vec3(forward.x, 0.0, forward.z).normalize().scale(6.0);

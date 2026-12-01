@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.client.WardenSenses;
 
-/** puppeteer (warden): a blind warden has no sky — no sun, no moon, no stars — as under Darkness. */
+/** puppeteer (warden): a blind warden has no sky at all, like under darkness */
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererSkyMixin {
     @Inject(method = "doesMobEffectBlockSky", at = @At("HEAD"), cancellable = true)

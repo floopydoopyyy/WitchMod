@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -29,35 +28,35 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.EndermiteBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the vex puppet. */
+/**
+ * the vex. always flying (and so phasing through soft blocks), temporary so it dies when time's up, left click lunges,
+ * right click just giggles. annoying, like the real thing
+ */
 public final class VexBehaviour implements PuppetBehaviour {
     public static final VexBehaviour INSTANCE = new VexBehaviour();
 
     private VexBehaviour() {}
 
-    /** a vex puppet's dissolve tick (it's temporary); the action bar counts down to it. */
+    /** it's temporary, the action bar counts down */
     private static final Map<UUID, Long> VEX_END = EffectState.sessionConcurrent("puppeteer/vex/vex_end");
 
-    // --- vex ----------------------------------------------------------------------------------------
-
-    /** vex upkeep: it never really lands (so it stays airborne + phasing), and it's temporary — an action-bar timer. */
     private static void tickVex(ServerPlayer player) {
         if (player.getAbilities().mayfly && !player.getAbilities().flying) {
-            player.getAbilities().flying = true; // kept aloft (and so always phasing)
+            player.getAbilities().flying = true;  // kept aloft, so always phasing
             player.onUpdateAbilities();
         }
-        tickLunge(player, PuppetType.VEX); // the lunge's contact check
+        tickLunge(player, PuppetType.VEX);
         int duration = Config.PUPPETEER_VEX_DURATION_TICKS.get();
         if (duration <= 0) {
             VEX_END.remove(player.getUUID());
-            return; // no timer
+            return;
         }
         long now = player.level().getGameTime();
         long end = VEX_END.computeIfAbsent(player.getUUID(), k -> now + duration);
         long left = end - now;
         if (left <= 0) {
             VEX_END.remove(player.getUUID());
-            release(player, null, false); // the vex dissolves (dies, see Possession.release) and lets you go
+            release(player, null, false);  // it dissolves and lets you go
             return;
         }
         if (now % 4 == 0) {
@@ -66,10 +65,7 @@ public final class VexBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * every swing: the real vex's charge — a giggle, then a dash down your aim that barely steers (its charging, red
-     * look shows the whole way), the vex's only way to hit. nothing during the cooldown.
-     */
+    /** a giggle, then a dash down your aim that barely steers */
     private static void startVexLunge(ServerPlayer player) {
         if (!ready(player) || LUNGES.containsKey(player.getUUID())) {
             return;
@@ -81,7 +77,6 @@ public final class VexBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.VEX_CHARGE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** the dash's contact: the first thing it reaches takes the vex's hit, then the lunge ends. */
     private static void tickVexLunge(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(0.5),
@@ -99,7 +94,6 @@ public final class VexBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** right-click: just the annoying vex giggle. */
     private static void vexLaugh(ServerPlayer player) {
         if (!ready2(player)) {
             return;
@@ -114,13 +108,11 @@ public final class VexBehaviour implements PuppetBehaviour {
         tickVex(player);
     }
 
-    /** right-click: just the annoying vex laugh. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         vexLaugh(player);
     }
 
-    /** left-click: the lunge — its only way to hit. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         startVexLunge(player);
@@ -131,13 +123,11 @@ public final class VexBehaviour implements PuppetBehaviour {
         tickVexLunge(player);
     }
 
-    /** the vex only hits via its lunge. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return false;
     }
 
-    /** always flying (it phases while it flies). */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         Puppets.grantBatFlight(player);
@@ -152,7 +142,6 @@ public final class VexBehaviour implements PuppetBehaviour {
         VEX_END.remove(player.getUUID());
     }
 
-    /** left-click: the lunge. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;

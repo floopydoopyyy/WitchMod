@@ -5,11 +5,10 @@ import net.minecraft.world.entity.LivingEntity;
 
 import com.oliver.witchmod.entities.ShadowEntity;
 
-/** the body-model colour overrides applied by {@link com.oliver.witchmod.mixin.EntityTintMixin}. */
+/** colour overrides for body models, the tint mixin reads these */
 public final class EntityTints {
-    /** the shadow: see-through (alpha ~0.6) and purple. its renderer draws with a translucent render type. */
+    /** the shadow: see-through and purple, its renderer uses a translucent type so the alpha sticks */
     private static final int SHADOW = 0x99A060FF;
-    /** extra opacity scale for the shadow pass being drawn (summon fade-in, afterimages); set by {@link ShadowRenderer}. */
     static float shadowAlpha = 1.0F;
 
     private EntityTints() {}

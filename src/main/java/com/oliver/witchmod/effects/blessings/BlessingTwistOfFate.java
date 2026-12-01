@@ -23,9 +23,8 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * fortune's on your side (Twist of Fate, END CRYSTAL). An incoming hit has a chance to simply not happen —
- * cancelled, with a clear dodge flourish and a brief window of invulnerability. Bad-luck protection: the odds
- * climb per hit that doesn't dodge and reset on one that does. A brief cooldown follows each dodge.
+ * fortune's on your side. a hit has a chance to just not happen. bad luck protection makes it more likely each hit that
+ * lands, and there's a short cooldown after each dodge
  */
 public final class BlessingTwistOfFate extends Effect {
     private static final Map<UUID, Long> NEXT_ALLOWED = EffectState.saved("twist_of_fate/next_allowed", Codec.LONG);
@@ -58,13 +57,13 @@ public final class BlessingTwistOfFate extends Effect {
         PITY.remove(target.getUUID());
     }
 
-    /** life synergy: a resurrect readies the dodge again — clears the cooldown and maxes the pity. */
+    /** life synergy: a resurrect readies the dodge again */
     public static void refreshOnRevive(ServerPlayer player) {
         NEXT_ALLOWED.remove(player.getUUID());
         PITY.put(player.getUUID(), Config.TWIST_MAX_CHANCE.get());
     }
 
-    /** @return true if this hit is dodged. Rolls base+pity (off cooldown); resets pity + sets cooldown on a dodge. */
+    /** true = dodged */
     public static boolean tryNegate(ServerPlayer player) {
         UUID id = player.getUUID();
         long now = player.serverLevel().getGameTime();
@@ -92,7 +91,6 @@ public final class BlessingTwistOfFate extends Effect {
         return true;
     }
 
-    /** a small chance (off cooldown) that a hit just doesn't happen, with a chime and particles. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (tryNegate(self)) {

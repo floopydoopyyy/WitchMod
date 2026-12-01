@@ -24,20 +24,15 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * speed Demon (Carrot on a Stick — ⚠ Lightning Rod was requested but is Comic Relief's item): any LIVING
- * mount you ride moves twice as fast, via a transient {@code MOVEMENT_SPEED} MULTIPLY_TOTAL modifier applied
- * while you're aboard and stripped the moment you get off (or the blessing ends).
- *
- * <p>Boats and minecarts have no movement-speed attribute (they're driven by rider input, not AI), so they're
- * not covered here — a best-effort limitation noted for a later pass.
+ * anything you ride goes twice as fast. a transient speed modifier on the mount while you're on, gone the moment you
+ * get off. boats are client side so the client does those
  */
 public final class BlessingSpeedDemon extends Effect {
     private static final ResourceLocation MODIFIER_ID =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "speed_demon_mount");
-    /** an extra stacking mount-speed modifier for the greased_mount synergy (with Ice Skates). */
     private static final ResourceLocation ICE_MODIFIER_ID =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "speed_demon_greased");
-    /** rider UUID -> the mount entity id we last boosted, so we can strip it when they change/leave mounts. */
+    /** rider -> the mount we boosted, so it can be stripped */
     private static final Map<UUID, Integer> BOOSTED = EffectState.session("speed_demon/boosted");
 
     public BlessingSpeedDemon() {
@@ -57,19 +52,18 @@ public final class BlessingSpeedDemon extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(com.oliver.witchmod.data.WitchModAttachments.SPEED_DEMON_ACTIVE) != 1) {
-            target.setData(com.oliver.witchmod.data.WitchModAttachments.SPEED_DEMON_ACTIVE, 1); // self-heal after a relog
+            target.setData(com.oliver.witchmod.data.WitchModAttachments.SPEED_DEMON_ACTIVE, 1);  // self heal after relog
         }
         Entity vehicle = target.getVehicle();
 
-        // minecarts are server-authoritative, but their delta is clamped to a hardcoded max speed — so nudge
-        // them an EXTRA (mult-1)× their travel each tick via a second move(), which the clamp doesn't touch.
+        // minecarts are server side but clamped to a hardcoded max, so nudge them directly
         if (vehicle instanceof net.minecraft.world.entity.vehicle.AbstractMinecart cart) {
             net.minecraft.world.phys.Vec3 v = cart.getDeltaMovement();
             double horiz = Math.hypot(v.x, v.z);
             if (horiz > 0.01) {
                 double extra = Config.SPEED_DEMON_MOUNT_MULTIPLIER.get() - 1.0;
                 if (com.oliver.witchmod.synergy.Synergies.GREASED_MOUNT.activeFor(target)) {
-                    extra += Config.SPEED_DEMON_ICE_BONUS.get(); // greased_mount: extra stacking speed
+                    extra += Config.SPEED_DEMON_ICE_BONUS.get();
                 }
                 cart.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(v.x, 0, v.z).scale(extra));
                 speedParticles(target.serverLevel(), cart);
@@ -80,7 +74,7 @@ public final class BlessingSpeedDemon extends Effect {
         LivingEntity mount = vehicle instanceof LivingEntity le ? le : null;
         Integer boostedId = BOOSTED.get(target.getUUID());
 
-        // left the mount (or swapped to a new one / a non-living one) — strip the old boost.
+        // left the mount or swapped, strip the old boost
         if (boostedId != null && (mount == null || mount.getId() != boostedId)) {
             stripById(target.serverLevel(), boostedId);
             BOOSTED.remove(target.getUUID());
@@ -90,15 +84,15 @@ public final class BlessingSpeedDemon extends Effect {
         }
         AttributeInstance attr = mount.getAttribute(Attributes.MOVEMENT_SPEED);
         if (attr == null) {
-            return; // this mount doesn't move on an attribute (shouldn't happen for a LivingEntity, but guard)
+            return;  // should never happen for a livingentity, but guard
         }
         if (attr.getModifier(MODIFIER_ID) == null) {
-            double bonus = Config.SPEED_DEMON_MOUNT_MULTIPLIER.get() - 1.0; // MULTIPLY_TOTAL: ×(1+bonus)
+            double bonus = Config.SPEED_DEMON_MOUNT_MULTIPLIER.get() - 1.0;
             attr.addTransientModifier(new AttributeModifier(MODIFIER_ID, bonus, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             BOOSTED.put(target.getUUID(), mount.getId());
             markDiscoveredByVictim(target);
         }
-        // greased_mount synergy (with Ice Skates): a second, live-toggled stacking speed modifier.
+        // greased mount synergy with ice skates, a second stacking modifier
         boolean greased = com.oliver.witchmod.synergy.Synergies.GREASED_MOUNT.activeFor(target);
         boolean hasIce = attr.getModifier(ICE_MODIFIER_ID) != null;
         if (greased && !hasIce) {
@@ -110,10 +104,9 @@ public final class BlessingSpeedDemon extends Effect {
         speedParticles(target.serverLevel(), mount);
     }
 
-    /** A speed trail off a boosted mount — sparks + cloud, only while it's actually moving. */
     private static void speedParticles(ServerLevel level, Entity mount) {
         if (mount.getDeltaMovement().horizontalDistanceSqr() < 0.004) {
-            return; // not moving fast enough to trail
+            return;
         }
         level.sendParticles(ParticleTypes.ELECTRIC_SPARK, mount.getX(), mount.getY() + 0.2, mount.getZ(), 4, 0.3, 0.1, 0.3, 0.02);
         level.sendParticles(ParticleTypes.CLOUD, mount.getX(), mount.getY() + 0.1, mount.getZ(), 3, 0.3, 0.05, 0.3, 0.02);

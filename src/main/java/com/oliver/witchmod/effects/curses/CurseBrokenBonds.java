@@ -18,7 +18,6 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import com.oliver.witchmod.Config;
@@ -30,27 +29,18 @@ import com.oliver.witchmod.effects.goals.BrokenBondsFleeGoal;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * your animals are quietly deciding they've had enough of you.
- *
- * <p>Every owned tamed mob nearby carries a hidden <b>hate meter</b>. It builds while the animal is close —
- * faster the closer it is — and faster still while it's actively trailing you around or, worst of all, being
- * ridden. There's a dash of randomness on every change, and when nothing is feeding it the meter cools back
- * down at a similar rate, so leaving a pet be genuinely calms it.
- *
- * <p>When the meter maxes out the animal <b>snaps</b>: it untames on the spot, throws you off if you were
- * riding it, and has its legs hijacked ({@link BrokenBondsFleeGoal}) to storm a good distance away. Its
- * other NBT — name tag, collar dye, everything that isn't the ownership itself — is left untouched, so what
- * walks off is recognisably the pet you lost.
+ * your pets are quietly deciding they've had enough of you. every tamed animal nearby has a hidden hate meter that
+ * builds while it's close, faster while following you and fastest while being ridden. full and it snaps: untamed and
+ * off it goes. name tags and saddles are kept, it's not a monster
  */
 public final class CurseBrokenBonds extends Effect {
-    /** owner -> (pet id -> current hate). Transient; rebuilt as pets are seen. */
+    /** transient, rebuilt as pets are seen */
     private static final Map<UUID, Map<UUID, Float>> HATE = EffectState.session("broken_bonds/hate");
 
     public CurseBrokenBonds() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.LEAD);
     }
 
-    /** you find out the first time one of your own animals turns its back on you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -73,9 +63,7 @@ public final class CurseBrokenBonds extends Effect {
         double radius = Config.BROKEN_BONDS_RADIUS.get();
         double limit = Config.BROKEN_BONDS_LIMIT.get();
 
-        // grow the meter for every owned pet in range. Scanned as Animal + OwnableEntity, so it catches
-        // BOTH taming systems — TamableAnimal (wolves, cats, parrots) AND AbstractHorse (horses, donkeys,
-        // mules, llamas), which are owned through an entirely separate mechanism and were missed before.
+        // animal + ownable so it catches horses too
         List<Animal> nearby = level.getEntitiesOfClass(Animal.class,
                 target.getBoundingBox().inflate(radius),
                 pet -> pet instanceof OwnableEntity owned && pet.isAlive()
@@ -91,23 +79,21 @@ public final class CurseBrokenBonds extends Effect {
             }
         }
 
-        // everything we're tracking that ISN'T in range this sweep cools off, and is forgotten at zero.
+        // anything out of range cools off and is forgotten at zero
         decayAbsent(meters, nearby, rng);
     }
 
-    /** how much resentment this pet earns this check: proximity, plus following, plus being ridden. */
     private static float gainFor(ServerPlayer owner, Animal pet, RandomSource rng) {
         double radius = Config.BROKEN_BONDS_RADIUS.get();
         double distance = Math.sqrt(pet.distanceToSqr(owner));
-        double closeness = Math.max(0.0, 1.0 - distance / radius);   // 1 right next to you, 0 at the edge
+        double closeness = Math.max(0.0, 1.0 - distance / radius);    // 1 right next to you, 0 at the edge
 
         double gain = Config.BROKEN_BONDS_PROXIMITY_GAIN.get() * closeness;
-        // A tamed animal that's standing (not parked in a sit) is trailing you around — that wears on it.
-        // horses don't sit or follow, so they don't earn this; their gain comes from proximity and riding.
+        // a tamed animal not sitting is following you about, that wears on it
         if (pet instanceof TamableAnimal tamable && !tamable.isInSittingPose()) {
             gain += Config.BROKEN_BONDS_FOLLOW_GAIN.get();
         }
-        // being sat on is the fast track to a broken bond.
+        // being sat on is the fast track
         if (owner.getVehicle() == pet) {
             gain += Config.BROKEN_BONDS_RIDE_GAIN.get();
         }
@@ -136,17 +122,15 @@ public final class CurseBrokenBonds extends Effect {
         return (float) (base * (1.0 + (rng.nextDouble() * 2.0 - 1.0) * spread));
     }
 
-    /** the betrayal itself: untame, dismount, and drive it off — keeping everything else about it intact. */
+    /** untame, dismount, drive it off, keep everything else */
     private void snap(ServerPlayer owner, ServerLevel level, Animal pet) {
         Vec3 from = owner.position();
         if (owner.getVehicle() == pet) {
-            owner.stopRiding(); // thrown off
+            owner.stopRiding();
         }
         pet.ejectPassengers();
 
-        // untame, clearing ONLY the ownership — name tag, collar dye, saddle, chest and any other NBT are
-        // separate values, so they survive untouched, which is the point. The two taming systems clear it
-        // differently, hence the split.
+        // only the ownership goes, name tag, collar, saddle and chest stay
         if (pet instanceof TamableAnimal tamable) {
             tamable.setInSittingPose(false);
             tamable.setOrderedToSit(false);
@@ -169,10 +153,10 @@ public final class CurseBrokenBonds extends Effect {
         markDiscoveredByVictim(owner);
     }
 
-    /** A wisp of irritation as the meter climbs, so a careful owner has a hint something's brewing. */
+    /** a hint as the meter climbs so careful owners can notice */
     private static void sulk(ServerLevel level, Animal pet, float fraction) {
         if (fraction < 0.5F || pet.getRandom().nextInt(4) != 0) {
-            return; // only once it's genuinely stewing, and only occasionally
+            return;  // only once it's actually stewing
         }
         level.sendParticles(ParticleTypes.ANGRY_VILLAGER,
                 pet.getX(), pet.getEyeY() + 0.4, pet.getZ(), 1, 0.2, 0.1, 0.2, 0.0);

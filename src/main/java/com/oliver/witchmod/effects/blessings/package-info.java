@@ -1,2 +1,2 @@
-/** The 29 blessings from CLAUDE.md section 4.2. */
+/** the blessings */
 package com.oliver.witchmod.effects.blessings;

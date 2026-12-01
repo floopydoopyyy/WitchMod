@@ -23,11 +23,9 @@ import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
 /**
- * fish bite fast - does not touch luck because otherwise that very important blessing would be less important.
- *
- * And every so often the water gives up something it shouldn't (weighted, most→least likely): bonus
- * treasure, a live fish or squid, Drowned Strider, Woolliam, or — rarest, TNT cus funny The fast-bite half reflects into {@link FishingHook#timeUntilLured}; the
- * multi-catch and the surprises are applied on the catch in the hooks below.
+ * fish bite fast - does not touch luck because otherwise that very important blessing would be less important. and
+ * every so often the water gives up something it shouldnt: treasure, a live fish or squid, a drowned, a strider,
+ * woolliam, or rarest of all, tnt cus funny
  */
 public final class BlessingAngler extends Effect {
     private static Field timeUntilLuredField;
@@ -37,7 +35,6 @@ public final class BlessingAngler extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 21, () -> Items.SALMON);
     }
 
-    /** you find out the first time a bite comes suspiciously fast (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -62,7 +59,7 @@ public final class BlessingAngler extends Effect {
         }
     }
 
-    /** shave {@code by} ticks off BOTH bite timers (shared by Guardian Angel's fishing hover — stacks with Angler). SYNERGY!!! */
+    /** shared with guardian angel's fishing hover, they stack */
     public static boolean hurry(FishingHook hook, int by) {
         boolean lured = reduceField(hook, timeUntilLuredField(), by);
         reduceField(hook, timeUntilHookedField(), by);
@@ -110,15 +107,14 @@ public final class BlessingAngler extends Effect {
         }
     }
 
-    // SURPRISE FISHES
+    // surprise fishes
 
-    /** spawn a comical surprise flung out of the water at the hook, weighted most→least likely. */
     public static void spawnSurprise(ServerPlayer player, FishingHook hook) {
         ServerLevel level = player.serverLevel();
         Vec3 at = hook.position();
         int roll = player.getRandom().nextInt(100);
 
-        // weighted (cumulative): treasure 44 · fish/squid 26 · drowned 14 · strider 8 · Woolliam 5 · TNT 2.
+        // cumulative: treasure 44, fish/squid 26, drowned 14, strider 8, woolliam 5, tnt the rest
         if (roll < 44) {
             spawnTreasure(player, hook);
             return;
@@ -136,7 +132,7 @@ public final class BlessingAngler extends Effect {
             var sheep = EntityType.SHEEP.create(level);
             if (sheep != null) {
                 sheep.setCustomName(Component.literal("Woolliam"));
-                sheep.addTag("witchmod_character"); // one of the mod's characters (the puppeteer leaves him alone)
+                sheep.addTag("witchmod_character");  // he's a character, the puppeteer leaves him alone
                 sheep.setCustomNameVisible(true);
             }
             entity = sheep;
@@ -147,7 +143,6 @@ public final class BlessingAngler extends Effect {
             return;
         }
         entity.moveTo(at.x, at.y + 0.2, at.z, level.random.nextFloat() * 360.0F, 0.0F);
-        // arc it toward user
         Vec3 toPlayer = player.position().subtract(at);
         Vec3 flat = new Vec3(toPlayer.x, 0.0, toPlayer.z);
         Vec3 launch = (flat.lengthSqr() < 1.0E-4 ? new Vec3(0, 0, 1) : flat.normalize()).scale(0.35).add(0.0, 0.55, 0.0);
@@ -172,10 +167,9 @@ public final class BlessingAngler extends Effect {
         level.addFreshEntity(item);
     }
 
-    /** a catch has a decent chance to pull out multiple things, and a smaller chance of a comical surprise. */
     @Override
     public void onFished(ServerPlayer self, ItemFishedEvent event) {
-        // multi-catch: sometimes reel in an extra copy of what you caught (luck is untouched — that's luck's job)
+        // multi catch, luck is untouched (thats luck's job)
         if (self.getRandom().nextDouble() < Config.ANGLER_MULTI_CHANCE.get()) {
             List<ItemStack> extra = new ArrayList<>();
             for (ItemStack drop : event.getDrops()) {

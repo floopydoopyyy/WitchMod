@@ -5,7 +5,7 @@ import java.util.Optional;
 import net.minecraft.core.Holder;
 import net.minecraft.world.item.Item;
 
-/** reverse lookup from a sacrificial item back to the curse/blessing it selects. */
+/** sacrificial item -> effect lookup */
 public final class SacrificialItems {
     private SacrificialItems() {}
 
@@ -17,7 +17,7 @@ public final class SacrificialItems {
         if (exact.isPresent()) {
             return exact;
         }
-        // tag exceptions (music discs -> hype man, candles -> party time), only as a fallback
+        // the tag exceptions, fallback only
         return WitchModRegistries.EFFECT_REGISTRY.holders()
                 .filter(holder -> holder.value().selectable())
                 .filter(holder -> holder.value().sacrificialTag()

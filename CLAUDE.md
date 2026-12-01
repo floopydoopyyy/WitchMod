@@ -68,8 +68,10 @@ through the optional **event hooks** on `Effect` (`onHurt`, `onAttack`, `onBlock
   `bindingEnded` (a possession that's a struggle: warden). `Possession.release` runs `Puppets.unstick` after every
   `clear`, so a puppet that lived in blocks never leaves you stuck in them.
 - The warden is the biggest: `mob/WardenBehaviour` (abilities), `mob/WardenHearing` (game-event hearing, points, marks),
-  `client/WardenSenses` (fog, `warden_sight` post shader, glow colours), `client/WardenFx` (sound/sniff/mark visuals,
-  the model's animations), `client/WardenHunted` (the marked player's screen).
+  `client/WardenSenses` (fog, `warden_sight` post shader, glow colours), `client/WardenSonar` (the shader's depth copy,
+  its "pings" — waves of light from sounds, heartbeats, sniffs and roars — and the bloom target), `client/WardenFx`
+  (sound/sniff/mark visuals, the dust, the model's animations), `client/WardenAmbience` (its muffled hum),
+  `client/WardenHunted` (the marked player's screen).
 
 ## Hard rules (details in DESIGN.md §2, §16)
 1. **No stacking.** Reapplying an effect keeps the longer duration. Hard cap per player (`maxActiveEffectsPerPlayer`,
@@ -80,8 +82,12 @@ through the optional **event hooks** on `Effect` (`onHurt`, `onAttack`, `onBlock
    a feedback string. Trigger it with `/bewitch debug force <effect> [targets] [arg]` (§16.2b).
 5. **Side safety:** never touch client-only classes server-side. Don't spam packets per tick; use synced flags
    with client-side rendering instead (the Amethyst Bell / Guardian FX pattern).
-6. **Comment style:** comments are lowercase and brief, and only explain non-obvious intent or workarounds.
-   Class blurbs say what and why. **No references to CLAUDE/CLAUDE.md anywhere in `src/`.**
+6. **Comment style:** every comment is fully lowercase (code names too), short and a bit vague. Write it in
+   Oliver's voice: casual, slightly lazy, the odd ironic aside ("dont ask", "as is tradition"). Never restate the
+   code; a line comment exists only for a confusing bit or a workaround (vanilla quirk, sync trap, ordering).
+   The class blurb loosely says what the class does and roughly how, in a sentence or three. No javadoc markup
+   (`{@link}`, `<p>`, `@param`). Config `.comment()` strings and lang text are user-facing, so they stay as proper
+   sentences. **No references to CLAUDE/CLAUDE.md anywhere in `src/`.**
 7. DESIGN.md §11 (collision/gap report): report issues there, never fix them on your own. Add human to-dos to §17.
 8. Workflow: one item at a time, hands-on with Oliver. He tests in-game, then signs off. Don't batch-refine (§16.1).
 

@@ -25,24 +25,8 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * the floor can't take you. Stand on anything with air beneath it — a second
- * storey, a bridge, a ledge — and it starts to give way under your weight.
- *
- * <p><b>Break time scales with the block's own hardness</b>: leaves ~0.8s, dirt ~1.1s, stone ~2.4s, planks
- * ~3.0s, iron block ~6.8s, obsidian ~60s. Obsidian stays a real deterrent without being literally
- * impossible. Unbreakable blocks (bedrock, barriers — hardness below zero) are skipped entirely, so nothing
- * can chew through the world bottom.
- *
- * <p><b>The warning is primarily VISUAL, and the collapse is loud.</b> That split is deliberate. Dust pours
- * out of the underside the whole way through, thickening as it goes, with fragments spitting off the top
- * once it's close — while the audio stays sparse and quiet, because a constant creak was both grating and
- * easy to tune out. Then the collapse itself is the noise: the zombie door-smash (the most "something just
- * gave way" sound vanilla has), a burst of debris, a camera shake, and a ragged hole taken out of the
- * surrounding floor. One block quietly disappearing didn't read as a collapse at all.
- *
- * <p>Progress is tied to one block position and resets the moment you step off it, so walking is safe and
- * only loitering is punished. World damage is gated on {@code mobGriefing}, matching every other
- * block-destroying effect in the mod.
+ * the floor cant take you. stand on anything with air under it and it starts to give way, slower for harder blocks. now
+ * part of dense
  */
 public final class CurseHeavyweight extends Effect {
     private record Progress(BlockPos pos, int ticks) {}
@@ -53,7 +37,6 @@ public final class CurseHeavyweight extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> Items.IRON_BLOCK);
     }
 
-    /** you find out the first time the floor gives out (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -85,7 +68,7 @@ public final class CurseHeavyweight extends Effect {
 
         Progress current = BREAKING.get(target.getUUID());
         if (current == null || !current.pos().equals(standing)) {
-            // stepped onto a different block — the old one recovers completely.
+            // stepped off it, the old one recovers
             clear(target);
             current = new Progress(standing, 0);
         }
@@ -102,10 +85,6 @@ public final class CurseHeavyweight extends Effect {
         showProgress(target, level, standing, state, ticks / (float) needed);
     }
 
-    /**
-     * the block underfoot, but only if there's air beneath it — a floor with nothing holding it up. Returns
-     * null if it isn't a candidate, including for anything unbreakable.
-     */
     @Nullable
     private static BlockPos candidateBelow(ServerPlayer target) {
         if (!target.onGround() || target.isPassenger()) {
@@ -118,7 +97,7 @@ public final class CurseHeavyweight extends Effect {
             return null;
         }
         if (state.getDestroySpeed(level, below) < 0.0F) {
-            return null; // bedrock and friends — never chew through the world bottom
+            return null;  // bedrock and friends, never chew through the bottom of the world
         }
         BlockPos under = below.below();
         return level.getBlockState(under).getCollisionShape(level, under).isEmpty() ? below : null;
@@ -130,25 +109,17 @@ public final class CurseHeavyweight extends Effect {
                 + (int) (hardness * Config.HEAVYWEIGHT_HARDNESS_MULT.get()));
     }
 
-    /**
-     * the warning. <b>Primarily VISUAL</b> — the crack overlay plus dust that thickens as it goes, with the
-     * audio kept sparse and quiet. An early version creaked constantly and loudly, which was both grating and
-     * easy to tune out; particles falling harder and harder out of the block you're standing on read far
-     * better and don't fight everything else the game is doing.
-     */
+    /** mostly visual, cracks and dust thickening as it goes */
     private static void showProgress(ServerPlayer target, ServerLevel level, BlockPos pos,
                                      BlockState state, float fraction) {
         int stage = Math.min(9, (int) (fraction * 10.0F));
         level.destroyBlockProgress(target.getId(), pos, stage);
 
-        // dust from the underside, scaling the whole way through rather than only after the warn point, so
-        // the block is visibly failing long before it makes any noise about it.
         int dust = 1 + (int) (fraction * 7.0F);
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
                 pos.getX() + 0.5, pos.getY() - 0.05, pos.getZ() + 0.5,
                 dust, 0.3, 0.02, 0.3, 0.0);
         if (fraction > 0.6F) {
-            // fragments spitting off the top edge too, once it's genuinely close.
             level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
                     pos.getX() + 0.5, pos.getY() + 1.02, pos.getZ() + 0.5,
                     2 + (int) (fraction * 4.0F), 0.35, 0.05, 0.35, 0.04);
@@ -157,7 +128,7 @@ public final class CurseHeavyweight extends Effect {
         if (fraction < Config.HEAVYWEIGHT_WARN_FRACTION.get()) {
             return;
         }
-        // sparse and quiet: an occasional creak that speeds up slightly, not a constant grinding.
+        // an occasional creak that speeds up, not constant grinding
         int interval = Math.max(8, (int) (26 - fraction * 14.0F));
         if (target.tickCount % interval != 0) {
             return;
@@ -167,13 +138,9 @@ public final class CurseHeavyweight extends Effect {
                 0.35F, 0.55F + fraction * 0.3F);
     }
 
-    /**
-     * the floor going. Deliberately loud and messy: the zombie door-smash sound (the most "something just
-     * gave way" noise vanilla has), a burst of debris, a camera shake, and a ragged hole rather than one neat
-     * missing block — a single block quietly disappearing didn't read as a collapse at all.
-     */
+    /** loud and messy on purpose */
     private void collapse(ServerPlayer target, ServerLevel level, BlockPos pos, BlockState state) {
-        level.destroyBlockProgress(target.getId(), pos, -1); // clear the overlay before the block goes
+        level.destroyBlockProgress(target.getId(), pos, -1);  // clear the overlay first
         BREAKING.remove(target.getUUID());
 
         level.playSound(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
@@ -182,7 +149,7 @@ public final class CurseHeavyweight extends Effect {
                 state.getSoundType(level, pos, target).getBreakSound(), SoundSource.BLOCKS, 1.2F, 0.6F);
         debris(level, pos, state);
 
-        level.destroyBlock(pos, true, target); // drops, and credits the victim so it's their doing
+        level.destroyBlock(pos, true, target);  // drops, and credits the victim
         spreadCollapse(target, level, pos);
 
         target.setData(WitchModAttachments.HEAVYWEIGHT_SHAKE_END,
@@ -190,7 +157,7 @@ public final class CurseHeavyweight extends Effect {
         com.oliver.witchmod.effects.Curses.DENSE.value().markDiscoveredByVictim(target);
     }
 
-    /** takes a ragged bite out of the surrounding floor, so it reads as a collapse and not a trapdoor. */
+    /** a ragged bite out of the floor so it looks like a collapse not a trapdoor */
     private static void spreadCollapse(ServerPlayer target, ServerLevel level, BlockPos centre) {
         int radius = Config.HEAVYWEIGHT_COLLAPSE_RADIUS.get();
         int chance = Config.HEAVYWEIGHT_COLLAPSE_CHANCE.get();
@@ -202,11 +169,11 @@ public final class CurseHeavyweight extends Effect {
                 BlockPos neighbour = centre.offset(dx, 0, dz);
                 BlockState state = level.getBlockState(neighbour);
                 if (state.isAir() || state.getDestroySpeed(level, neighbour) < 0.0F) {
-                    continue; // never take unbreakable blocks with it
+                    continue;  // never take unbreakable blocks
                 }
                 BlockPos under = neighbour.below();
                 if (!level.getBlockState(under).getCollisionShape(level, under).isEmpty()) {
-                    continue; // only floor that was already unsupported goes
+                    continue;  // only floor that was already unsupported
                 }
                 debris(level, neighbour, state);
                 level.destroyBlock(neighbour, true, target);
@@ -226,7 +193,7 @@ public final class CurseHeavyweight extends Effect {
     private static void clear(Player target) {
         Progress previous = BREAKING.remove(target.getUUID());
         if (previous != null && target.level() instanceof ServerLevel level) {
-            // anything outside 0..9 removes it. Left set, the cracks would stick on that block for good.
+            // outside 0..9 clears it, or the cracks stick forever
             level.destroyBlockProgress(target.getId(), previous.pos(), -1);
         }
     }

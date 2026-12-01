@@ -41,35 +41,29 @@ import com.oliver.witchmod.items.WitchModItems;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * consumes the table's 4 slots and runs the success/backfire roll: applies the rolled effect, or fizzles, or
- * (rare, tier-scaled) backfires. {@link #doBackfire} picks one of six outcomes (explode / mirror onto caster
- * / woolliam sheep / random low-biased curse / inventory shuffle / backfire damage), several scaling with the
- * attachment's baseCost-derived strength.
+ * the actual cast. eats the 4 slots, rolls success/fizzle/backfire and applies whatever came out. backfires are one of
+ * six flavours of bad, some scale with cost
  */
 public final class BewitchingTableRitual {
-    /** amethyst Shard: cost cut PER same-category effect the target already carries, capped — so it "increases if more present". */
+    /** amethyst: cheaper per same-category effect already on the target, capped */
     private static final float AMETHYST_DISCOUNT = 0.30F;
     private static final float AMETHYST_MAX_DISCOUNT = 0.75F;
-    /** netherite Ingot: chance a cast bypasses the Ward (Warding Totem still applies). */
     private static final float NETHERITE_BYPASS_CHANCE = 0.80F;
-    /** echo Shard: the onset is delayed by a random 5–10 minutes. */
     private static final int ECHO_DELAY_MIN_TICKS = 5 * 60 * 20;
     private static final int ECHO_DELAY_MAX_TICKS = 10 * 60 * 20;
-    /** redstone-dust random pick: weight = 1 / cost^bias, so cheaper attachments are favoured. */
+    /** weight = 1 / cost^bias, cheap stuff is favoured */
     private static final double REDSTONE_RANDOM_LOW_BIAS = 1.5;
 
     private BewitchingTableRitual() {}
 
-    /** also called by the table menu's cast-button fallback. */
     public static void cast(ServerLevel level, BlockPos pos, BewitchingTableBlockEntity table, ServerPlayer caster) {
         ItemStack sacrificialStack = table.getItem(BewitchingTableBlockEntity.SLOT_SACRIFICIAL_ITEM);
         if (sacrificialStack.isEmpty()) {
             caster.displayClientMessage(Component.translatable("witchmod.ritual.no_sacrificial").withStyle(ChatFormatting.RED), true);
             return;
         }
-        ItemStack fxItem = sacrificialStack.copy(); // survives clearAll — the item that floats over the table in the FX
+        ItemStack fxItem = sacrificialStack.copy();  // survives clearall, its the item floating in the fx
 
-        // A coin gambles 1–3 effects rather than selecting one — its own path (see castCoin).
         CoinGamble.Type coinType = CoinGamble.typeOf(sacrificialStack.getItem());
         if (coinType != null) {
             castCoin(level, pos, table, caster, coinType);
@@ -78,7 +72,6 @@ public final class BewitchingTableRitual {
 
         Holder.Reference<Effect> effect;
         if (sacrificialStack.is(net.minecraft.world.item.Items.REDSTONE)) {
-            // redstone dust = random attachment, weighted toward lower-cost ones
             effect = pickRandomLowBiased(caster);
         } else {
             Optional<Holder.Reference<Effect>> maybeEffect = SacrificialItems.findEffect(sacrificialStack.getItem());
@@ -89,14 +82,13 @@ public final class BewitchingTableRitual {
             effect = maybeEffect.get();
         }
 
-        // slots now accept any item (so a wrong one shows red in the UI); a wrong item blocks the cast here too,
-        // as an authoritative backstop for the client's disabled Cast button.
+        // slots take anything now so wrong items show red, it gets refused here
         ItemStack essenceStack = table.getItem(BewitchingTableBlockEntity.SLOT_CURSED_ESSENCE);
         if (!essenceStack.isEmpty() && !isEssenceItem(essenceStack)) {
             caster.displayClientMessage(Component.translatable("witchmod.ritual.bad_essence").withStyle(ChatFormatting.RED), true);
             return;
         }
-        // A Block of Cursed Essence in the slot is worth 9, so you can invest well over a stack at once.
+        // a block counts as 9
         int essenceAvailable = essenceValue(essenceStack);
         boolean essenceWasBlock = essenceStack.getItem() == WitchModBlocks.CURSED_ESSENCE_BLOCK_ITEM.get();
 
@@ -111,7 +103,6 @@ public final class BewitchingTableRitual {
             return;
         }
 
-        // quartz: only works on spells the caster has already discovered.
         if (modifier != null && modifier.discoveredEffectsOnly()
                 && !DiscoveryManager.hasDiscoveredEffect(caster, effect.key().location())) {
             caster.displayClientMessage(Component.translatable("witchmod.ritual.quartz_undiscovered")
@@ -119,8 +110,7 @@ public final class BewitchingTableRitual {
             return;
         }
 
-        // secret attachments: without the knowledge (every other effect of its kind discovered) the first try is
-        // only a warning, with nothing spent; every later try is a guaranteed backfire.
+        // secrets: if you dont know them yet, the first one works differently
         boolean unknowing = !com.oliver.witchmod.data.SpecialAttachments.unlockedFor(caster, effect.value());
         if (unknowing && com.oliver.witchmod.data.SpecialAttachments.firstAttempt(caster, effect.key().location())) {
             caster.displayClientMessage(Component.translatable("witchmod.ritual.special_unknown")
@@ -128,18 +118,17 @@ public final class BewitchingTableRitual {
             return;
         }
 
-        // the target slot takes EITHER a Player Essence (cast at a player) OR a jar (bottle the effect into it,
-        // rather than hitting anyone). A jar in the slot switches the ritual into "fill" mode.
+        // target slot is either an essence or a jar
         ItemStack playerEssenceStack = table.getItem(BewitchingTableBlockEntity.SLOT_PLAYER_ESSENCE);
         boolean fillingJar = !playerEssenceStack.isEmpty() && playerEssenceStack.getItem() instanceof ItemJar;
         ItemStack jarToFill = ItemStack.EMPTY;
-        ItemStack dollInSlot = ItemStack.EMPTY; // a bound Voodoo Doll used AS an essence — returned, not consumed
+        ItemStack dollInSlot = ItemStack.EMPTY;
         ServerPlayer target = caster;
         if (fillingJar) {
             if (JarContents.isFull(playerEssenceStack)) {
                 caster.displayClientMessage(Component.translatable(
                         "witchmod.ritual.jar_full").withStyle(ChatFormatting.RED), true);
-                return; // refuse before spending ingredients
+                return;
             }
             jarToFill = playerEssenceStack.copy();
             jarToFill.setCount(1);
@@ -159,29 +148,25 @@ public final class BewitchingTableRitual {
             }
             target = online;
             if (isDoll) {
-                // A bound doll works like a Player Essence but is RETURNED (with a small durability cost), not spent.
+                // a bound doll works like an essence but you get it back (bit more worn)
                 dollInSlot = playerEssenceStack.copy();
                 dollInSlot.setCount(1);
             }
         }
 
-        // opt-out pre-check: if the target opted out of this effect (and the server honours opt-outs), refuse
-        // BEFORE spending any ingredients — a clean refund — and quietly tell the caster. (jar-fills target your
-        // own jar, not a person, so they're exempt.)
+        // bail early if they opted out so nothing gets spent
         if (!fillingJar && ClientOptOut.blocks(target, effect.key().location())) {
             caster.displayClientMessage(Component.translatable("witchmod.optout.refused",
                     target.getName().getString()).withStyle(ChatFormatting.RED), true);
             return;
         }
 
-        int rawBaseCost = effectCost(effect); // ⚠ PLACEHOLDER tier proxy (see ModifierCalculator.applyTierBackfire)
+        int rawBaseCost = effectCost(effect);  // placeholder tier proxy
         int baseCost = rawBaseCost;
         if (!fillingJar && EffectManager.isActive(target, effect)) {
-            // casting on an already-affected target costs more
             baseCost = Math.round(baseCost * (1 + Config.ESCALATING_COST_PERCENT.get() / 100F));
         }
-        // amethyst Shard: a follow-up of the SAME category on an already-affected target is cheaper, and the
-        // discount grows with how many same-category effects they already carry (capped).
+        // amethyst: same category follow-ups are cheaper
         if (!fillingJar && modifier != null && modifier.discountsSameCategory()) {
             int sameCategory = EffectManager.countActiveOfCategory(target, effect.value().category());
             if (sameCategory > 0) {
@@ -190,16 +175,13 @@ public final class BewitchingTableRitual {
             }
         }
         int adjustedCost = ModifierCalculator.applyCost(baseCost, modifier);
-        // only ever SPEND what's needed for the best odds (essence == cost gives the 95% cap); the rest is
-        // change, refunded below. When paying with BLOCKS, round the spend UP to a whole block (no loose
-        // remainder — 3.5 blocks' worth costs 4 blocks), so change is only ever whole blocks.
+        // only spend what you need for the best odds, the rest comes back
         int essenceSpent = Math.min(essenceAvailable, adjustedCost);
         if (essenceWasBlock) {
             essenceSpent = Math.min(essenceAvailable, (essenceSpent + 8) / 9 * 9);
         }
         float successChance = ModifierCalculator.applySuccessChance(
                 ModifierCalculator.baseSuccessChance(essenceSpent, adjustedCost), modifier);
-        // honeycomb: guaranteed success for power 80 and below (desc), higher-power effects resist it.
         if (modifier == Modifier.HONEYCOMB && effect.value().powerLevel() <= 80) {
             successChance = 1.0F;
         }
@@ -209,13 +191,12 @@ public final class BewitchingTableRitual {
         float backfireChance = ModifierCalculator.applyBackfireChance(
                 ModifierCalculator.baseBackfireChance(essenceSpent, adjustedCost), modifier);
         if (!fillingJar && EffectManager.activeCount(target) >= Config.MAX_ACTIVE_EFFECTS_PER_PLAYER.get()) {
-            // exceeding the limit risks backfire
             backfireChance = Math.min(1F, backfireChance + Config.LIMIT_BACKFIRE_BOOST_PERCENT.get() / 100F);
         }
-        // low-tier attachments never backfire; high-tier keep a small floor even at full essence (PLACEHOLDER tier).
+        // low tier never backfires, high tier always has a tiny chance (placeholder)
         backfireChance = ModifierCalculator.applyTierBackfire(backfireChance, rawBaseCost);
         if (!Config.BACKFIRES_ENABLED.get()) {
-            // that probability mass falls through to the fizzle branch below instead.
+            // that chance falls through to fizzle instead
             backfireChance = 0F;
         }
         if (unknowing) {
@@ -224,22 +205,18 @@ public final class BewitchingTableRitual {
         }
         int durationTicks = ModifierCalculator.applyDuration(rollBaseDuration(caster.getRandom()), modifier, caster.getRandom());
 
-        // ingredients are spent regardless of outcome — that's the risk of casting.
+        // ingredients are gone either way, thats the risk
         table.clearAll();
-        // hand back any essence beyond what the odds required (essence is never over-spent).
         refundEssence(caster, essenceWasBlock, essenceAvailable - essenceSpent);
 
-        // using a modifier at all (success or failure) reveals it in the Compendium — its own discovery track.
+        // using a modifier at all reveals it in the compendium
         if (modifier != null) {
             DiscoveryManager.markModifierDiscovered(caster, modifier);
         }
-        // paper modifier: every Ledger entry from this cast is scribbled out and unreadable.
         boolean scribbled = modifier != null && modifier.scribblesLedger();
-        // ledger: anchor entries + particle feedback to the ritual site (the table), and note the modifier used.
         net.minecraft.core.GlobalPos eventPos = net.minecraft.core.GlobalPos.of(level.dimension(), pos);
         String modifierName = modifier == null ? null : DiscoveryManager.titleCase(modifier.id());
 
-        // A Voodoo Doll used as the target is NOT consumed — hand it back with a small durability cost.
         if (!dollInSlot.isEmpty()) {
             dollInSlot.hurtAndBreak(Config.VOODOO_TABLE_DOLL_COST.get(), level, caster, it -> {});
             if (!dollInSlot.isEmpty()) {
@@ -252,8 +229,6 @@ public final class BewitchingTableRitual {
 
         if (roll < successChance) {
             if (fillingJar) {
-                // bottle it: the essence settles into the jar, which comes back the correct (possibly changed)
-                // variant. The jar itself is never consumed — only the essence + sacrificial item are.
                 ItemStack filled = JarContents.withAdded(jarToFill, effectId, durationTicks);
                 giveOrDrop(caster, filled);
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.jar_bottled").withStyle(ChatFormatting.AQUA), true);
@@ -261,8 +236,7 @@ public final class BewitchingTableRitual {
                 LedgerLog.log(Optional.of(caster.getName().getString()), "jar", effectId, "jar_filled", level.getGameTime(), scribbled, eventPos, modifierName);
                 return;
             }
-            // ⚠ Taxes is refused outright when the tax bank has hit its memory ceiling. It must never be
-            // cast into a state where the Tax Man would have to void what he takes — see TaxBank.isFull().
+            // taxes gets refused when the tax bank is full, never cast it past that
             if (effect.value() instanceof CurseAudit && TaxBank.get(caster.server).isFull()) {
                 caster.displayClientMessage(Component.translatable(
                         "witchmod.ritual.tax_full").withStyle(ChatFormatting.RED), false);
@@ -270,8 +244,6 @@ public final class BewitchingTableRitual {
                         effectId, "refused_bank_full", level.getGameTime(), scribbled, eventPos, modifierName);
                 return;
             }
-            // modifier application options: Netherite bypasses the Ward (a high chance); Ink Sac hides the
-            // wrapper/tell until discovery; Wither Rose disguises it as the opposite category until discovery.
             boolean bypassWard = modifier != null && modifier.bypassesWardAndJar()
                     && caster.getRandom().nextFloat() < NETHERITE_BYPASS_CHANCE;
             int display = modifier == null ? ActiveEffectInstance.DISPLAY_NORMAL
@@ -280,8 +252,7 @@ public final class BewitchingTableRitual {
                     : ActiveEffectInstance.DISPLAY_NORMAL;
             EffectManager.ApplyOptions opts = new EffectManager.ApplyOptions(bypassWard, display);
 
-            // echo Shard: the cast succeeds now, but the effect's ONSET is delayed 5–10 minutes (it lands later
-            // with its full, normal onset — see DelayedCasts).
+            // echo shard: lands now, starts later
             if (modifier != null && modifier.delaysTell()) {
                 int delay = ECHO_DELAY_MIN_TICKS + caster.getRandom().nextInt(ECHO_DELAY_MAX_TICKS - ECHO_DELAY_MIN_TICKS + 1);
                 DelayedCasts.schedule(target, effect, durationTicks, caster, opts, delay);
@@ -289,7 +260,6 @@ public final class BewitchingTableRitual {
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.delayed", effectDisplayName(effect))
                         .withStyle(blessingDelayed ? ChatFormatting.GREEN : ChatFormatting.LIGHT_PURPLE), true);
                 outcomeFx(level, pos, blessingDelayed ? Outcome.SUCCESS_BLESSING : Outcome.SUCCESS_CURSE);
-                // delayed onset (Echo Shard): show the item launch at the table, but no target lash — it hasn't landed.
                 WitchModNetwork.sendRitualFx(level, pos, 0, blessingDelayed, false, fxItem, null);
                 LedgerLog.log(Optional.of(caster.getName().getString()), target.getName().getString(),
                         effectId, "success_delayed", level.getGameTime(), scribbled, eventPos, modifierName);
@@ -299,17 +269,13 @@ public final class BewitchingTableRitual {
 
             boolean landed = EffectManager.apply(target, effect, durationTicks, caster, opts);
             if (!landed) {
-                // apply() refused (grace period / warding totem / category disabled) and already told the
-                // caster why — don't falsely claim success. The Ledger records it as BLOCKED (shielded by a
-                // warding Totem) or REFUSED (grace / disabled), and reacts either way.
+                // apply() refused and already told the caster why
                 boolean shielded = EffectManager.wouldBlock(target, caster);
                 WitchMod.LOGGER.info("[ritual] {} on {} {} — cast by {}", effectId, target.getName().getString(),
                         shielded ? "BLOCKED (totem)" : "REFUSED (grace/disabled)", caster.getName().getString());
-                // feedback: tell the caster it was BLOCKED (target protected) or that it simply didn't take.
                 caster.displayClientMessage(Component.translatable(
                         shielded ? "witchmod.ritual.blocked" : "witchmod.ritual.refused",
                         target.getName().getString()).withStyle(ChatFormatting.RED), true);
-                // eye of Ender ("Test the Waters"): spell out every protection the target is carrying.
                 if (shielded && modifier != null && modifier.reportsBlocks()) {
                     reportProtections(caster, target);
                 }
@@ -323,46 +289,34 @@ public final class BewitchingTableRitual {
             WitchMod.LOGGER.info("[ritual] {} APPLIED to {} for {} ticks (cast by {})",
                     effectId, target.getName().getString(), durationTicks, caster.getName().getString());
             LedgerLog.log(Optional.of(caster.getName().getString()), target.getName().getString(), effectId, "success", level.getGameTime(), scribbled, eventPos, modifierName);
-            // feedback: it LANDED — name the effect, whom it hit, and roughly how long it will last.
             caster.displayClientMessage(Component.translatable("witchmod.ritual.success",
                             effectDisplayName(effect), target.getName().getString(), durationPhrase(durationTicks))
                     .withStyle(blessing ? ChatFormatting.GREEN : ChatFormatting.LIGHT_PURPLE), true);
             outcomeFx(level, pos, blessing ? Outcome.SUCCESS_BLESSING : Outcome.SUCCESS_CURSE);
-            // the "magic missile": item float + orbs at the table, a lash to the target, then one INTO the
-            // target after a short delay — all rendered client-side (see RitualFxClient).
             WitchModNetwork.sendRitualFx(level, pos, 0, blessing, false, fxItem,
                     target != caster && target.level() == level ? target : null);
-            // slime Ball / Slime Block modifiers: plant the hidden Infectious / Very Infectious attachment.
             applyInfectious(level, target, modifier, caster, durationTicks);
-            // goat Horn / Glow Ink Sac / Dragon's Breath / Recovery Compass.
             applyModifierAftereffects(level, target, modifier, caster, effect, durationTicks, blessing);
-            // ledger: any Ledger within range reacts with particle feedback flowing into it.
             LedgerFeedback.pulse(level, net.minecraft.world.phys.Vec3.atCenterOf(pos), blessing);
-            // bell modifier: broadcast the cast to everyone.
             if (modifier != null && modifier.announcesCast()) {
                 announceCast(level, caster, target, effectDisplayName(effect), blessing);
             }
             return;
         }
 
-        // --- FAILURE (there is no third "nothing" outcome — every non-success is a failure). ---
-        // A failed fill doesn't destroy the jar — it just doesn't gain anything. Hand it back.
+        // failure. theres no "nothing happened" outcome
         if (fillingJar) {
             giveOrDrop(caster, jarToFill);
         }
 
-        // most failures are harmless — a real backfire only fires on the (tier-scaled) backfire chance, so
-        // "nothing happens" is the most likely failure. backfireChance is already 0 for low-tier / when
-        // backfires are disabled. The FX/sound now match the outcome: a firework BANG on a backfire, a quick
-        // FIZZLE when nothing happens.
+        // most failures are harmless, real backfires are rare
         if (caster.getRandom().nextFloat() < backfireChance) {
             if (unknowing) {
                 caster.sendSystemMessage(Component.translatable("witchmod.ritual.special_backfire")
                         .withStyle(ChatFormatting.DARK_PURPLE));
             }
-            // an unknowing caster never has the secret mirrored onto themselves.
+            // unknowing casters never get the secret mirrored onto them
             String kind = doBackfire(level, pos, caster, effect, rawBaseCost, durationTicks, !unknowing);
-            // purple when the attachment mirrors onto the caster; messy red otherwise. Client-rendered.
             outcomeFx(level, pos, Outcome.BACKFIRE);
             WitchModNetwork.sendRitualFx(level, pos, 2, false, kind.equals("backfire_mirror"), ItemStack.EMPTY, null);
             LedgerLog.log(Optional.of(caster.getName().getString()), caster.getName().getString(), effectId, kind, level.getGameTime(), scribbled, eventPos, modifierName);
@@ -375,15 +329,13 @@ public final class BewitchingTableRitual {
         LedgerLog.log(Optional.of(caster.getName().getString()), caster.getName().getString(), effectId, "fail_nothing", level.getGameTime(), scribbled, eventPos, modifierName);
     }
 
-    /** the visible/audible result played at the table block, so the cast reads even from across the room. */
     private enum Outcome { SUCCESS_CURSE, SUCCESS_BLESSING, JAR_FILLED, FIZZLE, BACKFIRE }
 
     private static void outcomeFx(ServerLevel level, BlockPos pos, Outcome outcome) {
         double cx = pos.getX() + 0.5;
         double cy = pos.getY() + 1.0;
         double cz = pos.getZ() + 0.5;
-        // only the SOUNDS play here — the heavy particle work moved CLIENT-side (RitualFxClient via a payload).
-        // JAR_FILLED keeps its small particle puff since it has no client animation.
+        // sounds only, the particles are client side now
         switch (outcome) {
             case SUCCESS_CURSE -> {
                 level.playSound(null, pos, com.oliver.witchmod.data.WitchModSounds.RITUAL_SUCCESS.get(), net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 0.92F);
@@ -406,12 +358,7 @@ public final class BewitchingTableRitual {
         }
     }
 
-    /** A readable name for chat, title-cased from the effect id path (e.g. {@code neutral_aggression} → "Neutral Aggression"). */
-    /**
-     * A coin cast: gambles 1–3 effects onto the target (or the caster, if the target slot is empty), per the
-     * coin's {@link CoinGamble} biases. Its own self-contained flow — it deliberately does NOT support jar-fill
-     * or Voodoo forwarding (a coin can't be bottled or redirected). Coin failures simply fizzle (no backfire).
-     */
+    /** coin cast: gambles 1-3 effects onto the target, or you if the slot's empty */
     private static void castCoin(ServerLevel level, BlockPos pos, BewitchingTableBlockEntity table,
                                  ServerPlayer caster, CoinGamble.Type coinType) {
         ItemStack essenceStack = table.getItem(BewitchingTableBlockEntity.SLOT_CURSED_ESSENCE);
@@ -419,7 +366,7 @@ public final class BewitchingTableRitual {
             caster.displayClientMessage(Component.translatable("witchmod.ritual.bad_essence").withStyle(ChatFormatting.RED), true);
             return;
         }
-        // A Block of Cursed Essence in the slot is worth 9, so you can invest well over a stack at once.
+        // a block counts as 9
         int essenceAvailable = essenceValue(essenceStack);
         boolean essenceWasBlock = essenceStack.getItem() == WitchModBlocks.CURSED_ESSENCE_BLOCK_ITEM.get();
 
@@ -434,8 +381,6 @@ public final class BewitchingTableRitual {
             return;
         }
 
-        // target: a Player Essence / bound Voodoo Doll (returned, not consumed), a Jar (bottle the roll), or
-        // empty = the caster.
         ItemStack targetStack = table.getItem(BewitchingTableBlockEntity.SLOT_PLAYER_ESSENCE);
         ServerPlayer target = caster;
         ItemStack dollInSlot = ItemStack.EMPTY;
@@ -471,14 +416,12 @@ public final class BewitchingTableRitual {
             }
         }
 
-        // ingredients spent regardless of outcome.
-        ItemStack fxItem = table.getItem(BewitchingTableBlockEntity.SLOT_SACRIFICIAL_ITEM).copy(); // the coin, for the FX float
+        ItemStack fxItem = table.getItem(BewitchingTableBlockEntity.SLOT_SACRIFICIAL_ITEM).copy();
         table.clearAll();
         if (modifier != null) {
             DiscoveryManager.markModifierDiscovered(caster, modifier);
         }
         boolean scribbled = modifier != null && modifier.scribblesLedger();
-        // ledger: anchor entries + particle feedback to the ritual site (the table), and note the modifier used.
         net.minecraft.core.GlobalPos eventPos = net.minecraft.core.GlobalPos.of(level.dimension(), pos);
         String modifierName = modifier == null ? null : DiscoveryManager.titleCase(modifier.id());
         if (!dollInSlot.isEmpty()) {
@@ -489,9 +432,9 @@ public final class BewitchingTableRitual {
         }
 
         int adjustedCost = ModifierCalculator.applyCost(CoinGamble.BASE_COST, modifier);
-        int essenceSpent = Math.min(essenceAvailable, adjustedCost); // spend only what the odds need
+        int essenceSpent = Math.min(essenceAvailable, adjustedCost);
         if (essenceWasBlock) {
-            essenceSpent = Math.min(essenceAvailable, (essenceSpent + 8) / 9 * 9); // whole blocks only
+            essenceSpent = Math.min(essenceAvailable, (essenceSpent + 8) / 9 * 9);
         }
         refundEssence(caster, essenceWasBlock, essenceAvailable - essenceSpent);
         float successChance = ModifierCalculator.applySuccessChance(
@@ -503,7 +446,6 @@ public final class BewitchingTableRitual {
         ResourceLocation coinId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(coinItemFor(coinType));
 
         if (caster.getRandom().nextFloat() < successChance) {
-            // jar target: bottle the coin's roll instead of applying it to anyone.
             if (fillingJar) {
                 List<Holder.Reference<Effect>> rolled = CoinGamble.roll(coinType, caster.getRandom());
                 if (rolled.isEmpty()) {
@@ -515,7 +457,7 @@ public final class BewitchingTableRitual {
                 ItemStack filled = jarToFill;
                 for (Holder.Reference<Effect> h : rolled) {
                     if (JarContents.isFull(filled)) {
-                        break; // only take what fits
+                        break;
                     }
                     filled = JarContents.withAdded(filled, h.key().location(), durationTicks);
                     DiscoveryManager.markEffectDiscovered(caster, h.key().location());
@@ -555,7 +497,7 @@ public final class BewitchingTableRitual {
             return;
         }
 
-        // A failed coin just clatters flat — no backfire. A jar being filled is handed back untouched.
+        // a failed coin just clatters, no backfire
         if (fillingJar) {
             giveOrDrop(caster, jarToFill);
         }
@@ -573,13 +515,6 @@ public final class BewitchingTableRitual {
         };
     }
 
-    /**
-     * apply an effect to {@code target} carrying a Table MODIFIER's cast-side behaviours — duration override,
-     * hide/disguise display, Ward bypass, Echo Shard delayed onset, Infectious spread, and the Goat Horn / Glow
-     * Ink / Dragon's Breath / Recovery Compass after-effects. Used by the {@code /bewitch apply … <modifier>}
-     * command path, where there's no essence, so cost/success/backfire don't apply and the cast always lands.
-     * With a null modifier it's just a plain apply. Returns whether the effect landed.
-     */
     public static boolean applyWithModifier(ServerLevel level, ServerPlayer target, Holder.Reference<Effect> effect,
                                             int durationTicks, ServerPlayer caster, Modifier modifier, boolean bypassDisabled) {
         EffectManager.ApplyOptions base = bypassDisabled
@@ -598,7 +533,7 @@ public final class BewitchingTableRitual {
                 : modifier.disguisesCategory() ? ActiveEffectInstance.DISPLAY_DISGUISED
                 : ActiveEffectInstance.DISPLAY_NORMAL;
         EffectManager.ApplyOptions opts = new EffectManager.ApplyOptions(bypassWard, display, false, bypassDisabled);
-        if (modifier.delaysTell()) { // Echo Shard — cast lands later with its full onset
+        if (modifier.delaysTell()) {
             int delay = ECHO_DELAY_MIN_TICKS + rng.nextInt(ECHO_DELAY_MAX_TICKS - ECHO_DELAY_MIN_TICKS + 1);
             DelayedCasts.schedule(target, effect, duration, caster, opts, delay);
             return true;
@@ -611,7 +546,6 @@ public final class BewitchingTableRitual {
         return landed;
     }
 
-    /** table modifier gate: if the modifier is config-disabled, tell the caster and refuse. @return true if refused. */
     private static boolean refuseIfModifierDisabled(ServerPlayer caster, Modifier modifier) {
         if (modifier != null && Config.isModifierDisabled(modifier.id())) {
             caster.displayClientMessage(Component.translatable("witchmod.disabled.modifier",
@@ -621,7 +555,6 @@ public final class BewitchingTableRitual {
         return false;
     }
 
-    /** slime Ball / Slime Block modifiers: also plant the hidden Infectious / Very Infectious attachment. */
     private static void applyInfectious(ServerLevel level, ServerPlayer target, Modifier modifier, ServerPlayer caster, int durationTicks) {
         if (modifier == null || modifier.infectiousLevel() == 0) {
             return;
@@ -635,23 +568,22 @@ public final class BewitchingTableRitual {
                 target.getX(), target.getY() + 1.0, target.getZ(), 14, 0.3, 0.5, 0.3, 0.0);
     }
 
-    /** goat Horn (sound), Glow Ink Sac (chat reveal), Dragon's Breath (splash), Recovery Compass (no persist). */
     private static void applyModifierAftereffects(ServerLevel level, ServerPlayer target, Modifier modifier,
                                                   ServerPlayer caster, Holder.Reference<Effect> effect, int durationTicks, boolean blessing) {
         if (modifier == null) {
             return;
         }
-        if (modifier.loudTriggerTell()) { // Goat Horn — a horn blares as it lands
+        if (modifier.loudTriggerTell()) {
             level.playSound(null, target.blockPosition(), net.minecraft.sounds.SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(),
                     net.minecraft.sounds.SoundSource.PLAYERS, 3.0F, 0.6F);
         }
-        if (modifier.revealsEffectToTarget()) { // Glow Ink Sac — the target is told exactly what they got
+        if (modifier.revealsEffectToTarget()) {
             target.displayClientMessage(Component.translatable(blessing ? "witchmod.message.revealed.blessed" : "witchmod.message.revealed.cursed")
                     .withStyle(blessing ? ChatFormatting.GREEN : ChatFormatting.LIGHT_PURPLE)
                     .append(Component.literal(effectDisplayName(effect) + "!").withStyle(ChatFormatting.BOLD)), false);
             DiscoveryManager.markEffectDiscovered(target, effect.key().location());
         }
-        if (modifier.splashToNearby() && caster != null) { // Dragon's Breath — a third-dose splashes onto OTHERS near the caster
+        if (modifier.splashToNearby() && caster != null) {
             double radius = Config.DRAGONS_BREATH_RADIUS.get();
             int splashDur = Math.max(1, durationTicks / 3);
             for (ServerPlayer nearby : level.getEntitiesOfClass(ServerPlayer.class,
@@ -660,17 +592,15 @@ public final class BewitchingTableRitual {
                     EffectManager.apply(nearby, effect, splashDur, caster);
                 }
             }
-            // a client-rendered expanding ring (like the grenade/bell) out to the splash radius, coloured by kind.
             WitchModNetwork.sendRitualShockwave(level, caster.blockPosition(), (int) Math.round(radius), blessing);
         }
-        if (modifier == Modifier.RECOVERY_COMPASS) { // this attachment does NOT persist past death
+        if (modifier == Modifier.RECOVERY_COMPASS) {
             java.util.Set<ResourceLocation> np = target.getData(com.oliver.witchmod.data.WitchModAttachments.NON_PERSISTENT_EFFECTS);
             np.add(effect.key().location());
             target.setData(com.oliver.witchmod.data.WitchModAttachments.NON_PERSISTENT_EFFECTS, np);
         }
     }
 
-    /** bell modifier: tell the whole server who inflicted what on whom. */
     static void announceCast(ServerLevel level, ServerPlayer caster, ServerPlayer target, String effectName, boolean blessing) {
         Component msg = Component.literal("🔔 ").withStyle(ChatFormatting.GOLD)
                 .append(Component.literal(caster.getName().getString()).withStyle(ChatFormatting.YELLOW))
@@ -686,13 +616,12 @@ public final class BewitchingTableRitual {
         return DiscoveryManager.titleCase(effect.key().location().getPath());
     }
 
-    /** a config cost override wins over the effect's code-defined default. */
     private static int effectCost(Holder.Reference<Effect> effect) {
         Integer override = Config.parsedEffectCostOverrides().get(effect.key().location().toString());
         return override != null ? override : effect.value().baseCost();
     }
 
-    /** picks a random curse/blessing weighted by inverse cost, so cheaper ones are more likely (the redstone mechanic). */
+    /** weighted by inverse cost so cheap ones show up more */
     private static Holder.Reference<Effect> pickRandomLowBiased(ServerPlayer caster) {
         List<Holder.Reference<Effect>> all = WitchModRegistries.EFFECT_REGISTRY.holders()
                 .filter(holder -> com.oliver.witchmod.data.SpecialAttachments.inRandomPools(holder.value())).toList();
@@ -707,7 +636,7 @@ public final class BewitchingTableRitual {
                 return holder;
             }
         }
-        return all.get(all.size() - 1); // fallback for floating-point drift
+        return all.get(all.size() - 1);  // floating point drift
     }
 
     private static double weightFor(Holder.Reference<Effect> holder) {
@@ -715,11 +644,6 @@ public final class BewitchingTableRitual {
         return 1.0 / Math.pow(cost, REDSTONE_RANDOM_LOW_BIAS);
     }
 
-    /**
-     * Eye of Ender ("Test the Waters"): send the caster a breakdown of everything shielding the target — a held
-     * Ward, a Warding Totem's radius, or bathing in Holy Water — so they know exactly what to counter. Chat
-     * (not the action bar) so the whole list is readable at once.
-     */
     private static void reportProtections(ServerPlayer caster, ServerPlayer target) {
         caster.displayClientMessage(Component.translatable("witchmod.ritual.probe.header",
                 target.getName().getString()).withStyle(ChatFormatting.AQUA), false);
@@ -737,13 +661,11 @@ public final class BewitchingTableRitual {
             any = true;
         }
         if (!any) {
-            // protected, but not by any of the known sources (e.g. an /effect protected) — say so rather than lie.
+            // protected but by nothing we know about, say so
             caster.displayClientMessage(Component.translatable("witchmod.ritual.probe.unknown").withStyle(ChatFormatting.GRAY), false);
         }
     }
 
-    /** A random base duration in the configured window; the Clock modifier later overrides it to a fixed 45.
-     *  With ritualDurationNoVariation on, it's always the max (no random spread). */
     private static int rollBaseDuration(net.minecraft.util.RandomSource rng) {
         int min = Config.RITUAL_MIN_DURATION_TICKS.get();
         int max = Math.max(min, Config.RITUAL_MAX_DURATION_TICKS.get());
@@ -753,26 +675,22 @@ public final class BewitchingTableRitual {
         return min + rng.nextInt(max - min + 1);
     }
 
-    /** A translatable "~N minutes" phrase, so the caster's feedback can state how long the effect will last. */
     private static Component durationPhrase(int durationTicks) {
         int minutes = Math.max(1, Math.round(durationTicks / (60F * 20F)));
         return Component.translatable("witchmod.ritual.duration", minutes);
     }
 
-    /** put a stack in the caster's inventory, or drop it at their feet if there's no room. */
     private static void giveOrDrop(ServerPlayer player, ItemStack stack) {
         if (!player.getInventory().add(stack)) {
             player.drop(stack, false);
         }
     }
 
-    /** loose Cursed Essence OR a Block of Cursed Essence (each block = 9) is valid in the essence slot. */
     public static boolean isEssenceItem(ItemStack s) {
         return s.getItem() == WitchModItems.CURSED_ESSENCE.get()
                 || s.getItem() == WitchModBlocks.CURSED_ESSENCE_BLOCK_ITEM.get();
     }
 
-    /** essence value of the slot: loose = count, a Block of Cursed Essence = 9 each. */
     public static int essenceValue(ItemStack s) {
         if (s.getItem() == WitchModItems.CURSED_ESSENCE.get()) {
             return s.getCount();
@@ -783,13 +701,13 @@ public final class BewitchingTableRitual {
         return 0;
     }
 
-    /** give unspent essence back — WHOLE blocks if the input was blocks (spend rounds up, no loose), else loose. */
+    /** whole blocks back if you put blocks in */
     private static void refundEssence(ServerPlayer caster, boolean wasBlock, int change) {
         if (change <= 0) {
             return;
         }
         if (wasBlock) {
-            int blocks = change / 9; // change is a whole-block multiple (spend was rounded up)
+            int blocks = change / 9;  // change is always whole blocks here
             if (blocks > 0) {
                 giveOrDrop(caster, new ItemStack(WitchModBlocks.CURSED_ESSENCE_BLOCK_ITEM.get(), blocks));
             }
@@ -798,18 +716,13 @@ public final class BewitchingTableRitual {
         }
     }
 
-    /**
-     * a backfire turns the ritual on the caster — one of six weighted outcomes; several scale with the
-     * attachment's baseCost-derived strength. returns a short ledger key for the chosen outcome.
-     */
     private static String doBackfire(ServerLevel level, BlockPos pos, ServerPlayer caster,
                                      Holder.Reference<Effect> effect, int rawBaseCost, int durationTicks, boolean allowMirror) {
-        // 0..1 strength from baseCost, mapped between the two config anchor costs
         int lo = Config.BACKFIRE_STRENGTH_COST_MIN.get();
         int hi = Math.max(lo + 1, Config.BACKFIRE_STRENGTH_COST_MAX.get());
         float strength = net.minecraft.util.Mth.clamp((float) (rawBaseCost - lo) / (hi - lo), 0F, 1F);
 
-        // weighted pick among the six outcomes (explosion rarer since it's the most destructive).
+        // explosion's rarer since it's the worst one
         int[] weights = {1, allowMirror ? 3 : 0, 2, 3, 2, 3};
         int total = 0;
         for (int w : weights) {
@@ -825,25 +738,25 @@ public final class BewitchingTableRitual {
         }
 
         switch (choice) {
-            case 0 -> { // The table explodes — power scales with strength, block damage gated on mobGriefing.
+            case 0 -> {
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.backfire_table").withStyle(ChatFormatting.RED), true);
                 float power = net.minecraft.util.Mth.lerp(strength,
                         Config.BACKFIRE_EXPLOSION_POWER_MIN.get().floatValue(), Config.BACKFIRE_EXPLOSION_POWER_MAX.get().floatValue());
-                // ⚠ source entity is null so the caster is caught in their own blast (Explosion excludes its source).
+                // null source on purpose so the caster gets caught in it too
                 level.explode(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, power, Level.ExplosionInteraction.MOB);
                 return "backfire_explode";
             }
-            case 1 -> { // The same attachment lands on the caster instead.
+            case 1 -> {
                 EffectManager.apply(caster, effect, durationTicks, null);
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.backfire_mirror").withStyle(ChatFormatting.RED), true);
                 return "backfire_mirror";
             }
-            case 2 -> { // A sheep named Woolliam pops into existence.
+            case 2 -> {  // woolliam
                 spawnWoolliam(level, pos);
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.backfire_woolliam").withStyle(ChatFormatting.RED), true);
                 return "backfire_woolliam";
             }
-            case 3 -> { // A random curse, biased to lower tiers.
+            case 3 -> {
                 Holder.Reference<Effect> curse = pickRandomCurseLowBiased(caster);
                 if (curse != null) {
                     EffectManager.apply(caster, curse, durationTicks, null);
@@ -851,12 +764,12 @@ public final class BewitchingTableRitual {
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.backfire_random").withStyle(ChatFormatting.RED), true);
                 return "backfire_random_curse";
             }
-            case 4 -> { // Inventory shuffle.
+            case 4 -> {
                 shuffleInventory(caster);
                 caster.displayClientMessage(Component.translatable("witchmod.ritual.backfire_shuffle").withStyle(ChatFormatting.RED), true);
                 return "backfire_shuffle";
             }
-            default -> { // A chunk of the ritual-backfire damage type, scaled by strength.
+            default -> {
                 float dmg = net.minecraft.util.Mth.lerp(strength,
                         Config.BACKFIRE_DAMAGE_MIN.get().floatValue(), Config.BACKFIRE_DAMAGE_MAX.get().floatValue());
                 caster.hurt(WitchModDamageTypes.ritualBackfire(level), dmg);
@@ -874,13 +787,12 @@ public final class BewitchingTableRitual {
         sheep.moveTo(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5,
                 level.random.nextFloat() * 360F, 0F);
         sheep.setCustomName(Component.literal("Woolliam"));
-        sheep.addTag("witchmod_character"); // one of the mod's characters (the puppeteer leaves him alone)
+        sheep.addTag("witchmod_character");  // he's a character, the puppeteer leaves him alone
         sheep.setCustomNameVisible(true);
         sheep.setPersistenceRequired();
         level.addFreshEntity(sheep);
     }
 
-    /** fisher-Yates over the caster's 36 main inventory slots; the open menu re-syncs it to the client. */
     private static void shuffleInventory(ServerPlayer caster) {
         var inv = caster.getInventory();
         for (int i = 35; i > 0; i--) {

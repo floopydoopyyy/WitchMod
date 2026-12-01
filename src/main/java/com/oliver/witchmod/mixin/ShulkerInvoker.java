@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** puppeteer: a shulker puppet's shell, run by hand on the model (the client-side dummy is never ticked). */
+/** puppeteer: a shulker puppet's shell, run by hand */
 @Mixin(net.minecraft.world.entity.monster.Shulker.class)
 public interface ShulkerInvoker {
     @Invoker("setRawPeekAmount")

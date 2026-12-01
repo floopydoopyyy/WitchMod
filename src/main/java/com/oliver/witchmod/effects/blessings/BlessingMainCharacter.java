@@ -3,8 +3,6 @@ package com.oliver.witchmod.effects.blessings;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,23 +33,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * the protagonist moment: when you're
- * SURROUNDED — 3+ hostiles or 2+ players nearby — an intense drum theme kicks in and you power up. Double
- * that crowd (6+ hostiles / 4+ players) and it escalates a tier.
- *
- * <p>Buffs (with particle feedback), by tier:
- * <ul>
- *   <li>Faster attacks — {@code mainCharCooldownReductionT1/T2} (~30% / 45% shorter cooldown) via an
- *       {@code ATTACK_SPEED} modifier.</li>
- *   <li>Harder knockback dealt — {@code mainCharKnockbackT1/T2} (1.3x / 1.6x), applied in
- *       the hooks below, by multiplying the knockback of anyone you hit.</li>
- *   <li>Speed I and Resistance I.</li>
- * </ul>
- *
- * <p><b>Stickiness:</b> once you stop meeting the conditions the buffs + music linger for
- * {@code mainCharStickyTicks} (4s), and any moment the conditions are met again the timer resets. The current
- * tier is published on the synced {@link WitchModAttachments#MAINCHAR_TIER} attachment — the client plays the
- * theme off it, and the knockback handler reads it. Custom drum theme supplied.
+ * the protagonist moment. get surrounded and an intense theme kicks in and you power up, more the more surrounded you
+ * are. sticks around for a bit after
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingMainCharacter extends Effect {
@@ -59,16 +42,14 @@ public final class BlessingMainCharacter extends Effect {
     private static final int BUFF_REFRESH_TICKS = 10;
     private static final int BUFF_DURATION_TICKS = 40;
 
-    /** player -> game tick the sticky window ends. */
     private static final Map<UUID, Long> ACTIVE_UNTIL = EffectState.session("main_character/active_until");
-    /** target entity uuid -> the knockback multiplier queued by a Main Character's incoming hit this tick. */
+    /** victim uuid -> knockback multiplier queued by your hit this tick */
     private static final Map<UUID, Float> PENDING_KB = EffectState.session("main_character/pending_kb");
 
     public BlessingMainCharacter() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 35, () -> Items.FIREWORK_ROCKET);
     }
 
-    /** you find out the first time the moment kicks in (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -92,7 +73,7 @@ public final class BlessingMainCharacter extends Effect {
             effective = raw;
             ACTIVE_UNTIL.put(target.getUUID(), now + Config.MAINCHAR_STICKY_TICKS.get());
         } else if (now < ACTIVE_UNTIL.getOrDefault(target.getUUID(), 0L)) {
-            effective = current; // still in the sticky window — hold the last tier
+            effective = current;  // sticky window, hold the last tier
         } else {
             effective = 0;
         }
@@ -105,7 +86,6 @@ public final class BlessingMainCharacter extends Effect {
                 EffectUtil.addTimedEffect(target, MobEffects.MOVEMENT_SPEED, BUFF_DURATION_TICKS, 0);
                 EffectUtil.addTimedEffect(target, MobEffects.DAMAGE_RESISTANCE, BUFF_DURATION_TICKS, effective >= 3 ? 1 : 0);
                 if (effective >= 3) {
-                    // a whole horde on you: the protagonist powers up hard.
                     EffectUtil.addTimedEffect(target, MobEffects.DAMAGE_BOOST, BUFF_DURATION_TICKS, 0);
                     EffectUtil.addTimedEffect(target, MobEffects.REGENERATION, BUFF_DURATION_TICKS, 0);
                 }
@@ -120,11 +100,9 @@ public final class BlessingMainCharacter extends Effect {
         }
     }
 
-    /** count nearby hostiles/players and map to a tier: 0 none, 1 surrounded, 2 (double) really surrounded. */
     private static int rawTier(ServerPlayer target, ServerLevel level) {
         double r = Config.MAINCHAR_RADIUS.get();
-        // only hostiles actually TARGETING you count — so it's a real fight, and the moment ends the instant the
-        // crowd is dead or loses aggro (mobs lurking behind walls no longer keep it stuck on).
+        // only hostiles actually targeting you count, so it's a real fight
         int hostiles = level.getEntitiesOfClass(Monster.class, target.getBoundingBox().inflate(r),
                 e -> e.isAlive() && e.getTarget() == target).size();
         int players = level.getPlayers(p -> p != target && p.isAlive() && !p.isSpectator()
@@ -132,7 +110,6 @@ public final class BlessingMainCharacter extends Effect {
 
         int hT = Config.MAINCHAR_HOSTILE_THRESHOLD.get();
         int pT = Config.MAINCHAR_PLAYER_THRESHOLD.get();
-        // a genuine HORDE aggroed onto you (any source, not just Popularity) is the top tier.
         if (hostiles >= Config.MAINCHAR_HORDE_THRESHOLD.get()) {
             return 3;
         }
@@ -148,19 +125,18 @@ public final class BlessingMainCharacter extends Effect {
     private static void onTierChange(ServerPlayer target, int from, int to) {
         target.setData(WitchModAttachments.MAINCHAR_TIER, to);
 
-        // re-apply the attack-speed modifier for the new tier (remove first so the value is replaced cleanly).
+        // remove first so the value's replaced cleanly
         EffectUtil.removeModifier(target, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID);
         if (to > 0) {
             double reduction = to >= 3 ? Config.MAINCHAR_COOLDOWN_REDUCTION_T3.get()
                     : to >= 2 ? Config.MAINCHAR_COOLDOWN_REDUCTION_T2.get()
                     : Config.MAINCHAR_COOLDOWN_REDUCTION_T1.get();
-            double speedMult = 1.0 / (1.0 - reduction) - 1.0; // e.g. 30% shorter cooldown -> +42.9% attack speed
+            double speedMult = 1.0 / (1.0 - reduction) - 1.0;  // 30% shorter cooldown = +42.9% attack speed
             EffectUtil.addModifier(target, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID, speedMult,
                     AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         }
 
         if (to > 0 && from == 0) {
-            // the moment kicks in.
             markDiscoveredByVictimStatic(target);
             ServerLevel level = target.serverLevel();
             Vec3 c = target.position();
@@ -185,9 +161,6 @@ public final class BlessingMainCharacter extends Effect {
         com.oliver.witchmod.effects.Blessings.MAIN_CHARACTER.get().markDiscoveredByVictim(target);
     }
 
-    // --- Outgoing-knockback multiplier, driven from the attack + knockback events. --------
-
-    /** the knockback multiplier for a Main Character at the given tier (1.0 = none). */
     public static float knockbackMultiplier(int tier) {
         if (tier >= 3) {
             return Config.MAINCHAR_KNOCKBACK_T3.get().floatValue();
@@ -201,18 +174,15 @@ public final class BlessingMainCharacter extends Effect {
         return 1.0F;
     }
 
-    /** queue that {@code target} is about to be knocked back harder because a Main Character just hit it. */
     public static void queueKnockback(LivingEntity target, float mult) {
         PENDING_KB.put(target.getUUID(), mult);
     }
 
-    /** consume (and clear) any queued knockback multiplier for {@code target}; 1.0 if none. */
     public static float consumeKnockback(LivingEntity target) {
         Float mult = PENDING_KB.remove(target.getUUID());
         return mult == null ? 1.0F : mult;
     }
 
-    /** while you're powered up, mark anyone you hit so their knockback is multiplied. */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         int tier = self.getData(WitchModAttachments.MAINCHAR_TIER);
@@ -226,7 +196,7 @@ public final class BlessingMainCharacter extends Effect {
         level.sendParticles(ParticleTypes.CRIT, victim.getX(), vy, victim.getZ(), 8, 0.3, 0.3, 0.3, 0.15);
     }
 
-    /** applies the queued knockback multiplier when the hit's knockback resolves (keyed on the victim). */
+    /** applies the queued knockback, keyed on the victim */
     @SubscribeEvent
     static void onKnockback(LivingKnockBackEvent event) {
         float mult = consumeKnockback(event.getEntity());

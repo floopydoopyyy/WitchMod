@@ -5,10 +5,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import net.minecraft.client.Minecraft;
 
-/**
- * puppeteer: lets a pounce puppet (spider / wolf) clear the vanilla miss-swing cooldown, which otherwise blocks
- * left-click input for 10 ticks after a missed swing — so a swing at air or an out-of-reach entity never pounced.
- */
+/** puppeteer: lets pounce puppets clear vanilla's 10 tick miss cooldown, or swinging at air never pounces */
 @Mixin(Minecraft.class)
 public interface MinecraftMissTimeAccessor {
     @Accessor("missTime")

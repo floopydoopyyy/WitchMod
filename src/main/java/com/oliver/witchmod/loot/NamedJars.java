@@ -20,11 +20,7 @@ import com.oliver.witchmod.effects.Blessings;
 import com.oliver.witchmod.effects.Curses;
 import com.oliver.witchmod.items.JarContents;
 
-/**
- * the registry of predetermined named jars. add a preset with a single {@link #register} line — the jar's
- * variant (cursed/blessed/mixed) is derived from its effects automatically. rarity 1-10 sets only the pick
- * weight (rarer = heavier {@link Config#JAR_RARITY_WEIGHT_BASE} falloff); the actual drop rates are config.
- */
+/** the named jar presets. add one with a register line, its variant's worked out from the effects */
 public final class NamedJars {
     public static final int MIN_RARITY = 1;
     public static final int MAX_RARITY = 10;
@@ -32,10 +28,8 @@ public final class NamedJars {
     private static final List<NamedJar> ALL = new ArrayList<>();
     private static final Map<ResourceLocation, NamedJar> BY_ID = new LinkedHashMap<>();
 
-    // the presets. keep each to at most JarContents.MAX effects. mix categories freely — the variant follows.
-    // rarity is 1 (common) to 10 (rarest); it only sets the pick weight, not whether a jar drops at all.
+    // at most 3 effects each, mix freely
     static {
-        // blessing jars
         register("mining", 4, Blessings.EXCAVATION, Blessings.VEIN_MINER, Blessings.BUILDER);
         register("charming", 2, Blessings.SILVER_TONGUE, Blessings.TRAINER);
         register("luck", 3, Blessings.FORTUNE, Blessings.LUCK);
@@ -48,7 +42,6 @@ public final class NamedJars {
         register("saturation", 1, Blessings.FULLNESS);
         register("sight", 1, Blessings.NIGHTOWL);
         register("deep", 6, Blessings.IRON_LUNG, Blessings.OCEANS_BLESSING);
-        // curse jars
         register("dwelling", 10, Curses.THE_DWELLER);
         register("confusion", 3, Curses.DELUSIONS, Curses.ECHOES, Curses.CHANNELS);
         register("snail", 9, Curses.SNAIL);
@@ -68,7 +61,6 @@ public final class NamedJars {
         register("families", 9, Curses.CUTAWAY_GAG);
         register("mayhem", 10, Curses.BEDROCK_MOMENT);
         register("relentlessness", 10, Curses.POPULARITY, Curses.PESTS, Curses.NEUTRAL_AGGRESSION);
-        // more blessing jars
         register("angler", 1, Blessings.ANGLER, Blessings.COLLECTOR);
         register("detection", 2, Blessings.SPELUNKING, Blessings.SONAR);
         register("scholars", 3, Blessings.STUDIOUS, Blessings.SIXTH_SENSE);
@@ -91,7 +83,6 @@ public final class NamedJars {
         register("night", 9, Blessings.SANGUINE, Blessings.UNSEEN, Blessings.DISGUISE);
         register("disguises", 1, Blessings.DISGUISE);
         register("wilds", 6, Blessings.CONFUSION, Blessings.DISGUISE, Blessings.PROP_HUNT);
-        // more curse jars
         register("ugliness", 1, Curses.UGLY);
         register("windows", 2, Curses.MINOR_INCONVENIENCE);
         register("bad_luck", 2, Curses.COMIC_RELIEF);
@@ -107,7 +98,6 @@ public final class NamedJars {
         register("haunt", 10, Curses.CARELESSNESS, Curses.SOCIAL_OUTCAST, Curses.THE_DWELLER);
         register("fragility", 4, Curses.CARELESSNESS, Curses.GLASS_CANNON);
         register("endless_annoyance", 10, Curses.NARRATOR, Curses.INSOMNIAC, Curses.TRUMPET);
-        // mixed jars
         register("chaos", 4, Curses.BODY_SWAPPING, Blessings.CONFUSION);
         register("nature", 7, Blessings.DRIVE, Curses.FARMHAND);
         register("bounciness", 8, Curses.BOUNCY, Blessings.LOW_GRAVITY);
@@ -125,7 +115,6 @@ public final class NamedJars {
         register("duality", 10, Blessings.THICK_SKINNED, Curses.GLASS_CANNON);
         register("trickster", 10, Blessings.UNSEEN, Blessings.CONFUSION, Curses.BODY_SWAPPING);
         register("protected", 10, Blessings.LEADER, Blessings.ARMY, Curses.POPULARITY);
-        // batch 2026: themed synergy bundles
         registerVariants("thievery", 4,
                 List.of(Blessings.UNSEEN, Blessings.PICKPOCKET),
                 List.of(Blessings.PROP_HUNT, Blessings.PICKPOCKET),
@@ -145,14 +134,14 @@ public final class NamedJars {
         add(path, rarity, ids(effects), List.of());
     }
 
-    /** a preset that rolls ONE of several interchangeable effect sets at fill time (same pick odds as a single jar). */
+    /** rolls one of several interchangeable sets at fill time */
     @SafeVarargs
     private static void registerVariants(String path, int rarity, List<DeferredHolder<Effect, ?>>... sets) {
         List<List<ResourceLocation>> variants = new ArrayList<>();
         for (List<DeferredHolder<Effect, ?>> set : sets) {
             variants.add(ids(set.toArray(DeferredHolder[]::new)));
         }
-        add(path, rarity, variants.get(0), List.copyOf(variants)); // first set is the representative for the variant
+        add(path, rarity, variants.get(0), List.copyOf(variants));  // the first set's the representative for the variant
     }
 
     private static List<ResourceLocation> ids(DeferredHolder<Effect, ?>[] effects) {
@@ -179,27 +168,24 @@ public final class NamedJars {
         return BY_ID.get(id);
     }
 
-    /** config can override a jar's rarity by its path (e.g. "mining=6"); falls back to the coded default. */
+    /** config can override rarity by path ("mining=6") */
     public static int effectiveRarity(NamedJar jar) {
         Integer override = Config.parsedJarRarityOverrides().get(jar.id().getPath());
         return clampRarity(override != null ? override : jar.defaultRarity());
     }
 
-    /** the neutral rarity the weighting pivots around, so the push is centred rather than favouring commons. */
+    /** the pivot, so the weighting's centred */
     private static final double MID_RARITY = (MIN_RARITY + MAX_RARITY) / 2.0;
 
-    /** a GENTLE, centred nudge: weight = base^(MID - rarity), so mid-rarity is neutral and the extremes only lean
-     *  slightly (a small base keeps it close to uniform with so many jars in the pool). */
+    /** a gentle centred nudge: base^(mid - rarity) */
     private static double weight(NamedJar jar) {
         return Math.pow(Config.JAR_RARITY_WEIGHT_BASE.get(), MID_RARITY - effectiveRarity(jar));
     }
 
-    /** a rarity-weighted random preset (null only if the list is somehow empty). */
     public static NamedJar pick(RandomSource rng) {
         return pickFrom(ALL, rng);
     }
 
-    /** the derived variant (cursed / blessed / mixed) a preset's effects add up to. */
     private static int kindOf(NamedJar jar) {
         boolean curse = false;
         boolean bless = false;
@@ -217,7 +203,6 @@ public final class NamedJars {
         return bless ? JarContents.BLESSED : JarContents.CURSED;
     }
 
-    /** a weighted preset whose variant matches {@code kind} (cursed/blessed/mixed), or null if there are none. */
     public static NamedJar pickForKind(int kind, RandomSource rng) {
         List<NamedJar> pool = new ArrayList<>();
         for (NamedJar jar : ALL) {
@@ -246,7 +231,6 @@ public final class NamedJars {
         return pool.get(pool.size() - 1);
     }
 
-    /** the preset's effects at rolled ritual-length durations. */
     private static List<CapturedEffect> buildCaptured(NamedJar jar, RandomSource rng) {
         int min = Config.RITUAL_MIN_DURATION_TICKS.get();
         int max = Config.RITUAL_MAX_DURATION_TICKS.get();
@@ -257,20 +241,17 @@ public final class NamedJars {
         return list;
     }
 
-    /** builds the itemstack: the derived jar variant, its effects at a rolled duration, tagged as the preset. */
     public static ItemStack createStack(NamedJar jar, RandomSource rng) {
         ItemStack stack = JarContents.stackFor(buildCaptured(jar, rng), 1);
         stack.set(WitchModDataComponents.NAMED_JAR, jar.id());
         return stack;
     }
 
-    /** fills an EXISTING jar stack (its variant already matching) with the preset — used by the auto-fill. */
     public static void fillStack(ItemStack stack, NamedJar jar, RandomSource rng) {
         stack.set(WitchModDataComponents.CAPTURED_EFFECTS, List.copyOf(buildCaptured(jar, rng)));
         stack.set(WitchModDataComponents.NAMED_JAR, jar.id());
     }
 
-    /** picks a weighted preset and builds its stack in one go. */
     public static ItemStack rollStack(RandomSource rng) {
         NamedJar jar = pick(rng);
         return jar == null ? ItemStack.EMPTY : createStack(jar, rng);

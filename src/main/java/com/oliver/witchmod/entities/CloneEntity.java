@@ -29,8 +29,8 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * confusion's doppelganger — an exact clone of the caster (skin + nametag) that wanders and fakes actions to
- * blend in. 1 hp, so one hit pops it to dust. transient (the blessing owns its lifetime).
+ * confusion's doppelganger. an exact clone of you that wanders and fakes doing stuff. 1 hp, one hit pops it. not saved,
+ * the blessing owns it
  */
 public final class CloneEntity extends PathfinderMob {
     private static final EntityDataAccessor<Optional<UUID>> OWNER =
@@ -40,7 +40,7 @@ public final class CloneEntity extends PathfinderMob {
 
     private int life = 260;
     @org.jetbrains.annotations.Nullable
-    private Vec3 flyTarget;   // bat-mode wander point
+    private Vec3 flyTarget;
     private int flyRepick;
 
     public CloneEntity(EntityType<? extends CloneEntity> type, Level level) {
@@ -73,12 +73,12 @@ public final class CloneEntity extends PathfinderMob {
 
     @Override
     public boolean shouldBeSaved() {
-        return false; // the blessing owns it — no orphans across a reload
+        return false;  // the blessing owns it, no orphans across a reload
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 1.0)          // one hit pops it
+                .add(Attributes.MAX_HEALTH, 1.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.3)
                 .add(Attributes.ATTACK_DAMAGE, 1.0)
                 .add(Attributes.FOLLOW_RANGE, 24.0);
@@ -88,10 +88,10 @@ public final class CloneEntity extends PathfinderMob {
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.2, true));
-        goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 1.0)); // "run around"
+        goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 1.0));  // "run around"
         goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 8.0F));
         goalSelector.addGoal(4, new RandomLookAroundGoal(this));
-        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true)); // "attack nearby mobs"
+        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));  // "attack nearby mobs"
     }
 
     @Override
@@ -100,7 +100,7 @@ public final class CloneEntity extends PathfinderMob {
         if (level().isClientSide) {
             return;
         }
-        // wild-decoys: mirror the owner's disguise MOVEMENT — a bat clone flies, a fish clone flops.
+        // wild decoys: mirror the owner's disguise movement
         int form = ownerForm();
         if (form == 3) {
             batFlight();
@@ -118,14 +118,12 @@ public final class CloneEntity extends PathfinderMob {
         }
     }
 
-    /** the owner's current disguise type, or -1 (server-side lookup). */
     private int ownerForm() {
         UUID owner = getOwnerId().orElse(null);
         Player p = owner == null ? null : level().getPlayerByUUID(owner);
         return p == null ? -1 : p.getData(WitchModAttachments.DISGUISE_TYPE);
     }
 
-    /** flit around the owner like a bat — a swarm of decoys in the air. */
     private void batFlight() {
         setNoGravity(true);
         setTarget(null);
@@ -157,7 +155,6 @@ public final class CloneEntity extends PathfinderMob {
         hasImpulse = true;
     }
 
-    /** flop about out of water like a landed fish (vanilla cadence — hops the instant it lands). */
     private void fishFlop() {
         if (isInWater() || !onGround()) {
             return;
@@ -172,10 +169,7 @@ public final class CloneEntity extends PathfinderMob {
         }
     }
 
-    /**
-     * No combat here — ANY hit just instantly pops it into dust (no damage number, knockback, or hurt flash).
-     * Returning false means the attacker's swing simply passes through as the clone vanishes.
-     */
+    /** any hit just pops it, no damage numbers, no knockback */
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (!level().isClientSide) {
@@ -191,7 +185,7 @@ public final class CloneEntity extends PathfinderMob {
                     getX(), getY() + 0.9, getZ(), 24, 0.35, 0.6, 0.35, 0.03);
             sl.sendParticles(net.minecraft.core.particles.ParticleTypes.CLOUD,
                     getX(), getY() + 0.9, getZ(), 8, 0.3, 0.4, 0.3, 0.02);
-            // A subtle "pff" of dust — deliberately NOT a teleport-y sound.
+            // a subtle pff, not teleporty
             sl.playSound(null, blockPosition(), SoundEvents.WOOL_BREAK, SoundSource.PLAYERS, 0.5F, 1.4F);
         }
     }

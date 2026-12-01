@@ -17,13 +17,8 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.BodyguardEntity;
 
-/**
- * draws the bodyguard as an ordinary vanilla skeleton in iron armour with sunglasses across the eyes — a
- * person's hired muscle, deliberately read as a plain skeleton rather than a bespoke boss. sunglasses texture
- * lives at {@code assets/witchmod/textures/entity/bodyguard/sunglasses.png} (a solid-black placeholder ships).
- */
+/** the bodyguard, a vanilla skeleton in iron armour and sunglasses. hired muscle, nothing fancy */
 public final class BodyguardRenderer extends HumanoidMobRenderer<BodyguardEntity, BodyguardModel<BodyguardEntity>> {
-    /** the little box across the eyes. Registered as its own layer definition and baked in the ctor. */
     public static final ModelLayerLocation SUNGLASSES_LAYER = new ModelLayerLocation(
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "bodyguard"), "sunglasses");
 
@@ -31,22 +26,20 @@ public final class BodyguardRenderer extends HumanoidMobRenderer<BodyguardEntity
             ResourceLocation.withDefaultNamespace("textures/entity/skeleton/skeleton.png");
 
     public BodyguardRenderer(EntityRendererProvider.Context context) {
-        // the SKELETON layer carries the thin-armed skeleton geometry; BodyguardModel adds proper held-item
-        // arm posing (SkeletonModel only adds the bow-aiming pose, and requires a RangedAttackMob).
+        // the skeleton layer has the thin arms, the model fixes the held item pose
         super(context, new BodyguardModel<>(context.bakeLayer(ModelLayers.SKELETON)), 0.5F);
         addLayer(new HumanoidArmorLayer<>(this,
                 new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
                 new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)),
                 context.getModelManager()));
-        addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer())); // the drawn sword
+        addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
         addLayer(new SunglassesLayer<>(this, context.getModelSet()));
     }
 
-    /** A thin box sitting just in front of the skull at eye level. */
     public static LayerDefinition createSunglassesLayer() {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
-        // sits just off the front of the skull (front face is z=-4); nudged out to -4.9 so it doesn't clip in.
+        // nudged out to -4.9 so it doesnt clip the face
         root.addOrReplaceChild("glasses",
                 CubeListBuilder.create().texOffs(0, 0)
                         .addBox(-4.0F, -5.0F, -4.9F, 8.0F, 2.0F, 0.6F),

@@ -14,18 +14,7 @@ import net.minecraft.util.RandomSource;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * the Minor Inconvenience curse's pool of silly OS window titles, read from a writable list.
- *
- * <p><b>Lives in {@code assets/}, not {@code data/}</b> — same call as the Loading Screen's tips, and for the
- * same reason: it's consumed purely client-side, so putting it in assets means it needs no server→client
- * syncing and reloads with an ordinary resource reload (F3+T) rather than {@code /reload}.
- *
- * <p>The file is re-read each time the curse becomes active rather than on every rename: a rename happens
- * every 30s–2min, and re-reading that often would be pointless churn. Edit the file and re-apply the curse
- * (or F3+T and re-apply) to pick changes up. A missing or malformed file logs a warning and falls back to a
- * single title rather than crashing.
- */
+/** minor inconvenience's silly window titles, from a writable list in assets since it's client only */
 public final class WindowTitles {
     private static final ResourceLocation TITLES_FILE =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "text/window_titles.json");
@@ -36,7 +25,7 @@ public final class WindowTitles {
 
     private WindowTitles() {}
 
-    /** called on the curse's inactive→active edge, so edits are picked up without a restart. */
+    /** reloaded when the curse turns on so edits show up without a restart */
     public static void reload() {
         titles = read();
         loaded = true;

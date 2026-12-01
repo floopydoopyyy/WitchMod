@@ -29,22 +29,13 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * blessing of Thunder (TRIDENT): a static charge builds while you're NOT swinging, through four tiers. Your
- * next melee hit discharges it — burning the target and arcing chain-lightning to nearby foes (30% of the hit
- * damage per arc, capped flat). The deeper the charge, the more arcs and the nastier the payoff:
- * <ul>
- *   <li>T1 (3s) — burn + 1 chain.</li>
- *   <li>T2 (5.5s) — burn + 2 chains, each chained foe also burns.</li>
- *   <li>T3 (8s) — burn + 2 chains that can EACH arc once more to a fresh foe.</li>
- *   <li>T4 (13s) — a real lightning bolt + 6 bonus damage on the hit, plus 2 chains that can each arc to 2 more.</li>
- * </ul>
- * A synced {@link WitchModAttachments#THUNDER_TIER} drives the client's crackling aura; a ready cue fires the
- * instant you hit full charge.
+ * static builds up while you're not swinging, through four tiers. your next hit lets it go, burning the target and
+ * chaining lightning to nearby stuff. deeper charge = more arcs and more ouch
  */
 public final class BlessingThunder extends Effect {
-    /** player -> game tick of the last discharge (a hit) — charge is the time since. */
+    /** charge = time since the last hit */
     private static final Map<UUID, Long> LAST_DISCHARGE = EffectState.saved("thunder/last_discharge", Codec.LONG);
-    /** player -> last tier seen, so the "fully charged" cue fires exactly once on reaching T4. */
+    /** so the full charge cue fires once */
     private static final Map<UUID, Integer> LAST_TIER = EffectState.session("thunder/last_tier");
 
     public BlessingThunder() {
@@ -81,7 +72,6 @@ public final class BlessingThunder extends Effect {
 
         int last = LAST_TIER.getOrDefault(target.getUUID(), 0);
         if (tier == 4 && last < 4) {
-            // fully charged — a single glint + a "charge ready" cue, nothing obtrusive.
             ServerLevel level = target.serverLevel();
             level.playSound(null, target.blockPosition(), SoundEvents.TRIDENT_THUNDER.value(),
                     SoundSource.PLAYERS, 0.7F, 1.6F);
@@ -110,17 +100,16 @@ public final class BlessingThunder extends Effect {
         return 0;
     }
 
-    /** called from the hooks below when a Thunder-blessed player lands a MELEE hit. */
     public static void discharge(ServerPlayer player, LivingEntity primary, float baseDamage) {
         int tier = currentTier(player);
-        LAST_DISCHARGE.put(player.getUUID(), player.level().getGameTime()); // spend the charge
+        LAST_DISCHARGE.put(player.getUUID(), player.level().getGameTime());
         player.setData(WitchModAttachments.THUNDER_TIER, 0);
         if (tier <= 0) {
-            return; // nothing stored yet
+            return;
         }
         ServerLevel level = player.serverLevel();
         int burn = Config.THUNDER_BURN_TICKS.get();
-        // A flat base every chain, PLUS a % of the hit — then capped.
+        // flat base per chain plus a % of the hit, capped
         double chainDmg = Math.min(Config.THUNDER_CHAIN_CAP.get(),
                 Config.THUNDER_CHAIN_BASE.get() + baseDamage * Config.THUNDER_CHAIN_PERCENT.get() / 100.0);
 
@@ -130,7 +119,7 @@ public final class BlessingThunder extends Effect {
             LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level);
             if (bolt != null) {
                 bolt.moveTo(primary.getX(), primary.getY(), primary.getZ());
-                bolt.setVisualOnly(true); // we deal the damage ourselves
+                bolt.setVisualOnly(true);  // we do the damage ourselves
                 bolt.setCause(player);
                 level.addFreshEntity(bolt);
             }
@@ -139,11 +128,10 @@ public final class BlessingThunder extends Effect {
 
         Set<Integer> hit = new HashSet<>();
         hit.add(primary.getId());
-        // start chains / per-chain children by tier.
         int start = tier == 1 ? 1 : 2;
         int childPerChain = tier == 4 ? 2 : (tier == 3 ? 1 : 0);
         int depth = childPerChain > 0 ? 1 : 0;
-        impact(level, primary.getBoundingBox().getCenter(), tier); // the initial hit crackles too
+        impact(level, primary.getBoundingBox().getCenter(), tier);
         spawnChains(player, primary, hit, start, childPerChain, depth, chainDmg, burn, tier);
     }
 
@@ -167,7 +155,6 @@ public final class BlessingThunder extends Effect {
         }
     }
 
-    /** A crackle burst where a bolt lands — punchier the deeper the charge. */
     private static void impact(ServerLevel level, Vec3 p, int tier) {
         level.sendParticles(ParticleTypes.ELECTRIC_SPARK, p.x, p.y, p.z, 4 + tier * 3, 0.2, 0.3, 0.2, 0.15);
         level.sendParticles(ParticleTypes.WAX_ON, p.x, p.y, p.z, 2 + tier * 2, 0.2, 0.25, 0.2, 0.05);
@@ -197,13 +184,12 @@ public final class BlessingThunder extends Effect {
         return best;
     }
 
-    /** A jagged lightning arc between two points — denser and brighter the higher the charge. */
     private static void beam(ServerLevel level, Vec3 a, Vec3 b, int tier) {
         Vec3 d = b.subtract(a);
         double len = d.length();
         int steps = (int) Math.max(4, Math.min(40, len * (3 + tier)));
         Vec3 step = d.scale(1.0 / steps);
-        double jitter = 0.08 + tier * 0.05; // higher charge = a wilder, more forked arc
+        double jitter = 0.08 + tier * 0.05;
         Vec3 p = a;
         for (int i = 0; i <= steps; i++) {
             double jx = (level.random.nextDouble() - 0.5) * jitter;
@@ -223,13 +209,12 @@ public final class BlessingThunder extends Effect {
     @Override
     @Nullable
     public String debugForce(ServerPlayer target, @Nullable String arg) {
-        // force a full charge so the next hit is a tier-4 discharge (or set a tier via a number).
+        // forces a full charge, or a given tier
         int tier = 4;
         if (arg != null) {
             try {
                 tier = Math.max(0, Math.min(4, Integer.parseInt(arg.trim())));
             } catch (NumberFormatException ignored) {
-                // keep 4
             }
         }
         int[] thresholds = {0, Config.THUNDER_TIER1_TICKS.get(), Config.THUNDER_TIER2_TICKS.get(),
@@ -239,7 +224,6 @@ public final class BlessingThunder extends Effect {
         return "charged to tier " + tier + " — your next melee hit discharges it";
     }
 
-    /** your melee hit (the direct entity is you) discharges the stored static. */
     @Override
     public void onDamagedOther(ServerPlayer self, LivingEntity victim, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() == self && victim != self) {

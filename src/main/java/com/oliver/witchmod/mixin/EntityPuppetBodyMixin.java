@@ -12,8 +12,7 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.blessings.puppeteer.PuppetType;
 
 /**
- * puppeteer: the hidden player inside a puppet never shows flames of its own (the model shows its mob's — none for a
- * fire-proof one); and a strider puppet isn't shoved about by flowing lava (it walks it like still lava).
+ * puppeteer: the hidden player in a puppet never shows its own flames, and strider puppets arent shoved by flowing lava
  */
 @Mixin(Entity.class)
 public abstract class EntityPuppetBodyMixin {

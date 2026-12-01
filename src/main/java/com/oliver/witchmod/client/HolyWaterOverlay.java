@@ -11,9 +11,8 @@ import net.minecraft.world.level.material.FluidState;
 import com.oliver.witchmod.ClientConfig;
 import com.oliver.witchmod.blocks.WitchModFluids;
 
-/** under holy water: a soft white radiance over the view, on top of the close white fog (see WitchModClient). */
+/** a soft white glow over the view under holy water, on top of the fog */
 public final class HolyWaterOverlay implements LayeredDraw.Layer {
-    /** whether the camera's under holy water (the fog uses the same test). */
     public static boolean submerged(Minecraft mc) {
         if (mc.level == null) {
             return false;
@@ -36,7 +35,6 @@ public final class HolyWaterOverlay implements LayeredDraw.Layer {
         int h = graphics.guiHeight();
         int alpha = (int) Math.round(255.0 * glow);
         graphics.fill(0, 0, w, h, alpha << 24 | 0xF2F8FF);
-        // a little brighter still at the edges, as if lit from all round
         int edge = Math.max(8, Math.min(w, h) / 8);
         int rim = (int) Math.round(255.0 * Math.min(1.0, glow * 0.6));
         graphics.fillGradient(0, 0, w, edge, rim << 24 | 0xFFFFFF, 0x00FFFFFF);

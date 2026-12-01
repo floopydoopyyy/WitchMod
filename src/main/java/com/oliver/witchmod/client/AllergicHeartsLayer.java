@@ -15,9 +15,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.effects.curses.AllergicReaction;
 
 /**
- * allergic reaction: draws the hearts the reaction took as green, dead hearts at the end of the health bar
- * (after any absorption). sits right above vanilla's health layer and reuses its row maths, so it lines up
- * exactly; if the green hearts spill onto a new row, the armour bar is pushed up to make room.
+ * allergic reaction's dead green hearts at the end of the health bar. reuses vanilla's row maths so it lines up, and
+ * pushes armour up if it spills a row
  */
 public final class AllergicHeartsLayer implements LayeredDraw.Layer {
     private static final ResourceLocation CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container");
@@ -34,7 +33,7 @@ public final class AllergicHeartsLayer implements LayeredDraw.Layer {
         if (lost <= 0) {
             return;
         }
-        // mirror Gui.renderHealthLevel's layout (it has already added its rows to leftHeight).
+        // mirrors gui.renderhealthlevel's layout
         float maxHealth = Math.max((float) player.getAttributeValue(Attributes.MAX_HEALTH), Mth.ceil(player.getHealth()));
         int absorption = Mth.ceil(player.getAbsorptionAmount());
         int rows = Mth.ceil((maxHealth + absorption) / 2.0F / 10.0F);
@@ -57,7 +56,6 @@ public final class AllergicHeartsLayer implements LayeredDraw.Layer {
         }
     }
 
-    /** hearts the reaction's max-health modifier is currently taking away. */
     private static int lostHearts(LocalPlayer player) {
         AttributeInstance health = player.getAttribute(Attributes.MAX_HEALTH);
         if (health == null) {

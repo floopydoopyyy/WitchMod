@@ -22,31 +22,26 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * the Chat blessing's personal Twitch-chat overlay — a scrolling purple panel down the left side. Everything
- * is <b>server-driven</b> ({@code ChatLinePayload}): the server reacts to your gameplay, tracks an
- * entertainment score, sub count and hype level, and picks each line/username/kind. This layer buffers what it
- * receives and renders it Twitch-style — a LIVE header with a live viewer count + hype-train bar, chatter
- * badges, and highlighted banners for subs / donations / raids.
+ * the chat blessing's fake twitch chat down the left side. the server does all the thinking (score, subs, hype, which
+ * lines), this just buffers and draws it
  */
 public final class ChatOverlayLayer implements LayeredDraw.Layer {
     private static final int MAX_MESSAGES = 16;
     private static final int MAX_WRAPPED_LINES = 18;
     private static final int PANEL_WIDTH = 158;
 
-    // message kinds pushed by the server.
     private static final int KIND_SUB = 1, KIND_DONATION = 2, KIND_RAID = 3, KIND_HYPE = 4;
 
-    private static final int EMOTE_SIZE = 14, GIF_SIZE = 20; // on-screen px
+    private static final int EMOTE_SIZE = 14, GIF_SIZE = 20;
 
     private record Line(String username, String message, int color, int kind) {}
 
-    /** A laid-out chat entry: wrapped TEXT ({@code text != null}) or an emote/gif IMAGE ({@code imgType} 'E'/'G'). */
     private record RenderBlock(int kind, int height, List<FormattedCharSequence> text, char imgType, Line line) {}
 
     private static final Deque<Line> MESSAGES = new ArrayDeque<>();
-    private static double displayedViewers = -1; // eased toward the live target for a natural wiggle
+    private static double displayedViewers = -1;  // eased toward the target so it wiggles a bit
 
-    // emote textures (static 128x128) and gif sheets (vertical, square frames): name -> {frameSize, frameCount, sheetHeight}.
+    // emotes are static 128x128, gifs are vertical sheets of square frames
     private static final Map<String, ResourceLocation> EMOTE_TEX = new HashMap<>();
     private static final Map<String, ResourceLocation> GIF_TEX = new HashMap<>();
     private static final Map<String, int[]> GIF_META = new HashMap<>();
@@ -64,7 +59,6 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         GIF_META.put(name, new int[]{frameSize, frameCount, sheetHeight});
     }
 
-    /** called from the network handler when the server pushes a chat line. */
     public static void receive(String username, String message, int color, int kind) {
         MESSAGES.addLast(new Line(username, message, color, kind));
         while (MESSAGES.size() > MAX_MESSAGES) {
@@ -82,14 +76,13 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         if (player.getData(WitchModAttachments.CHAT_OVERLAY) < 0) {
             MESSAGES.clear();
             displayedViewers = -1;
-            return; // Chat blessing not active
+            return;
         }
         Font font = mc.font;
         int subs = player.getData(WitchModAttachments.CHAT_SUBS);
-        int hype = player.getData(WitchModAttachments.CHAT_HYPE); // 0..100
+        int hype = player.getData(WitchModAttachments.CHAT_HYPE);
 
-        // --- Live viewer count: EXPONENTIAL base->max with hype (tiny when near-dead, explosive at the top),
-        // eased with a subtle wiggle so it feels alive.
+        // viewer count goes exponential with hype
         double hype01 = hype / 100.0;
         double vBase = Math.max(1.0, Config.CHAT_VIEWER_BASE.get());
         double vMax = Math.max(vBase, Config.CHAT_VIEWER_MAX.get());
@@ -104,7 +97,6 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         }
         int viewers = Math.max(0, (int) Math.round(displayedViewers));
 
-        // --- Build the message blocks (text OR emote/gif image), newest at the bottom.
         int textWidth = PANEL_WIDTH - 8;
         int lineHeight = font.lineHeight + 1;
         List<RenderBlock> blocks = new ArrayList<>();
@@ -126,7 +118,7 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
                 blocks.add(new RenderBlock(line.kind(), wrapped.size() * lineHeight, wrapped, (char) 0, line));
             }
         }
-        // trim from the top until the total body height fits.
+        // trim from the top till it fits
         int maxBody = MAX_WRAPPED_LINES * lineHeight;
         int bodyHeight = blocks.stream().mapToInt(RenderBlock::height).sum();
         while (bodyHeight > maxBody && !blocks.isEmpty()) {
@@ -140,21 +132,18 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         int x = 4;
         int y = g.guiHeight() / 6;
 
-        // --- Panel background.
         g.fill(x - 3, y - 3, x + PANEL_WIDTH, y + panelHeight, 0xD21A0F2B);
-        g.fill(x - 3, y - 3, x + PANEL_WIDTH, y - 2, 0x66FFFFFF); // top hairline
+        g.fill(x - 3, y - 3, x + PANEL_WIDTH, y - 2, 0x66FFFFFF);
 
-        // --- Header: LIVE dot, viewer count, subs. Labels are translatable (witchmod.chat.*) so the text lives in lang.
         MutableComponent header = Component.literal(dead ? "○ " : "● ").withColor(dead ? 0x6B6B6B : 0xFF3B3B)
                 .append(Component.translatable(dead ? "witchmod.chat.offline" : "witchmod.chat.live").withColor(dead ? 0x8A8A8A : 0xFFFFFF))
                 .append(Component.literal("  👁 " + formatCount(viewers)).withColor(0xE0D4F5))
                 .append(Component.literal("  ").append(Component.translatable("witchmod.chat.subs", formatCount(subs))).withColor(0xB79CE8));
         g.drawString(font, header, x, y, 0xFFFFFF);
 
-        // --- Hype bar.
         int barY = y + headerHeight;
         int barW = PANEL_WIDTH - 2;
-        g.fill(x, barY, x + barW, barY + hypeBarHeight, 0xAA0E0A17); // well
+        g.fill(x, barY, x + barW, barY + hypeBarHeight, 0xAA0E0A17);
         int fill = (int) (barW * hype01);
         boolean train = hype >= 80;
         int hypeColor = train ? 0xFFFF5FA2 : (hype >= 45 ? 0xFF9147FF : 0xFF5A3B8C);
@@ -165,13 +154,12 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
             g.drawString(font, barLabel, x + (barW - lw) / 2, barY - 1, dead ? 0x9A8AAE : 0xFFFFFF, false);
         }
 
-        // --- Messages.
         int ly = barY + hypeBarHeight + 3;
         for (RenderBlock b : blocks) {
             int bg = highlightBg(b.kind());
             if (bg != 0) {
                 g.fill(x - 2, ly - 1, x + PANEL_WIDTH - 1, ly + b.height() - 2, bg);
-                g.fill(x - 2, ly - 1, x - 1, ly + b.height() - 2, accentColor(b.kind())); // left accent stripe
+                g.fill(x - 2, ly - 1, x - 1, ly + b.height() - 2, accentColor(b.kind()));
             }
             if (b.text() != null) {
                 for (FormattedCharSequence seq : b.text()) {
@@ -184,8 +172,6 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
             }
         }
     }
-
-    // --- Emote / gif rendering ------------------------------------------------------------------------------
 
     private static char tokenType(String msg) {
         return msg.length() >= 2 && msg.charAt(0) == '' ? msg.charAt(1) : 0;
@@ -214,15 +200,13 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         }
     }
 
-    // --- Styling helpers -----------------------------------------------------------------------------------
-
     private static String badgeText(Line line) {
         return switch (line.kind()) {
             case KIND_SUB -> "[SUB]";
             case KIND_DONATION -> "[BITS]";
             case KIND_RAID -> "[RAID]";
             default -> {
-                // give some ordinary chatters flair, stable by name.
+                // some chatters get flair, stable by name
                 int h = Math.floorMod(line.username().hashCode(), 12);
                 yield switch (h) {
                     case 0, 1 -> "[MOD]";
@@ -246,7 +230,7 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
                 yield switch (b) {
                     case "[MOD]" -> 0x00C853;
                     case "[VIP]" -> 0xE91E8C;
-                    default -> 0x9147FF; // SUB
+                    default -> 0x9147FF;
                 };
             }
         };
@@ -272,7 +256,7 @@ public final class ChatOverlayLayer implements LayeredDraw.Layer {
         };
     }
 
-    /** 1234 -> "1.2K" for the header counters. */
+    /** 1234 -> 1.2k */
     private static String formatCount(int n) {
         if (n < 1000) {
             return Integer.toString(n);

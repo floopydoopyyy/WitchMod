@@ -22,24 +22,11 @@ import com.oliver.witchmod.synergy.Synergies;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * you hit hard and you break like one. Every hit you take lands for
- * {@code TAKEN_MULT} (200%), and every MELEE hit you land deals {@code DEALT_MULT} (150%).
- *
- * <p><b>Both are done on the damage event, not via attributes</b> (the prototype used ATTACK_DAMAGE and ARMOR
- * modifiers, which only approximate it — armour reduction isn't a clean "×2 damage", and attack-damage
- * modifiers miss enchantment and crit contributions). Multiplying the actual damage amount is exact, applies
- * to <i>any</i> source on the way in, and lets the "melee only" restriction on dealt damage be precise: it's
- * applied only when the direct entity of the hit IS the glass-cannon player, so a shot arrow doesn't count.
- *
- * <p>Each direction gets a shatter of particles and a glassy sound for emphasis — the whole point is that
- * both hitting and being hit feel fragile and violent. The hooks are below.
+ * you hit hard and break like glass. you take double damage and deal more with melee. done on the damage event, not
+ * attributes, since those only approximate it
  */
 public final class CurseGlassCannon extends Effect {
-    /**
-     * per-player FX cooldown. The DAMAGE multiplier still applies to every instance — it must, or lava and
-     * fire wouldn't hit at 200% — but the shatter sound and particles are throttled, so a fast-ticking source
-     * like standing in lava crackles once rather than machine-gunning a wall of glass every tick.
-     */
+    /** fx cooldown only, the multiplier still applies every time */
     private static final int FX_COOLDOWN_TICKS = 10;
     private static final Map<UUID, Long> NEXT_TAKEN_FX = EffectState.session("glass_cannon/next_taken_fx");
     private static final Map<UUID, Long> NEXT_DEALT_FX = EffectState.session("glass_cannon/next_dealt_fx");
@@ -48,13 +35,11 @@ public final class CurseGlassCannon extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 30, () -> Items.GLASS);
     }
 
-    /** you find out the first time you shatter — hitting or being hit (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** multiplies incoming damage and shatters glass around the victim. Returns the scaled amount. */
     public static float onDamageTaken(ServerPlayer victim, float amount) {
         if (fxReady(NEXT_TAKEN_FX, victim)) {
             ServerLevel level = victim.serverLevel();
@@ -67,7 +52,6 @@ public final class CurseGlassCannon extends Effect {
         return amount * (float) (double) Config.GLASS_CANNON_DAMAGE_TAKEN_MULT.get();
     }
 
-    /** multiplies a melee hit and cracks the air at the target. Returns the scaled amount. */
     public static float onMeleeDealt(ServerPlayer attacker, Entity victim, float amount) {
         if (attacker.level() instanceof ServerLevel level && fxReady(NEXT_DEALT_FX, attacker)) {
             level.playSound(null, victim.getX(), victim.getY(), victim.getZ(),
@@ -90,16 +74,14 @@ public final class CurseGlassCannon extends Effect {
         return true;
     }
 
-    /** true for a direct melee blow FROM this attacker (a projectile's direct entity is the projectile). */
+    /** a projectile's direct entity is the projectile */
     public static boolean isMelee(Entity directEntity, LivingEntity attacker) {
         return directEntity == attacker;
     }
 
-    /** taking a hit: every source counts. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
-        // tempered-glass synergy: if thick skinned would negate this (small) hit, skip the doubling and let it —
-        // nullification wins over amplification, whatever the order
+        // tempered glass synergy: if thick skinned would negate it, dont double it
         boolean nullifies = Synergies.TEMPERED_GLASS.activeFor(self)
                 && event.getAmount() <= Config.THICKSKIN_DAMAGE_FLOOR.get();
         if (!nullifies) {
@@ -107,7 +89,6 @@ public final class CurseGlassCannon extends Effect {
         }
     }
 
-    /** dealing a hit: melee only (the direct entity is you, not a projectile). */
     @Override
     public void onHurtOther(ServerPlayer self, LivingEntity victim, LivingIncomingDamageEvent event) {
         if (isMelee(event.getSource().getDirectEntity(), self)) {

@@ -39,21 +39,9 @@ import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * A duellist's edge (Gladiator, sacrificial item GOLDEN SWORD) — a statement blessing. Right-click a sword or
- * axe to open a brief parry window; turn a frontal blow aside and answer with a heavier riposte.
- *
- * <p>The good stuff:
- * <ul>
- *   <li><b>Leeway</b> — you can parry for a few ticks AFTER a hit lands (press it a touch late and it still
- *       counts; the damage is refunded), so the timing never feels clunky.</li>
- *   <li><b>Perfect parry</b> — a tight, early parry hits harder ({@code gladiatorPerfectDamageMultiplier} vs
- *       the normal multiplier), STUNS the foe for half a second (heavy Slowness+Weakness so your knockback
- *       throws them), a bright shine plays on top, and the FX go up a gear.</li>
- *   <li><b>Projectile parry</b> — a frontal shot in-window is reflected exactly where you're LOOKING at a
- *       slightly higher speed (no auto-lock), with a subtle clash of its own.</li>
- *   <li>Full impact FX everywhere: directional sparks, a camera shake scaled per outcome, and layered sound.</li>
- * </ul>
- * A held shield always wins.
+ * a duellist's edge. right click a sword or axe for a short parry window, turn a frontal hit aside and hit back harder.
+ * a bit of leeway after a hit lands, perfect parries for good timing, projectiles get reflected. whiff and you're
+ * punished for it
  */
 public final class BlessingGladiator extends Effect {
     private record Riposte(int attackerId, long tick, float damage, boolean perfect) {}
@@ -61,7 +49,7 @@ public final class BlessingGladiator extends Effect {
 
     private static final Map<UUID, Riposte> PENDING_RIPOSTE = EffectState.session("gladiator/pending_riposte");
     private static final Map<UUID, PendingHit> PENDING_HIT = EffectState.session("gladiator/pending_hit");
-    /** tick the current window OPENED — projectile parries use this for a wider (both-ends) catch window than melee. */
+    /** when the window opened, projectiles use it for a wider catch */
     private static final Map<UUID, Long> WINDOW_OPEN = EffectState.session("gladiator/window_open");
     @Nullable private static Field attackTickerField;
     private static boolean attackTickerResolved;
@@ -85,13 +73,13 @@ public final class BlessingGladiator extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.GLADIATOR_ACTIVE) != 1) {
-            target.setData(WitchModAttachments.GLADIATOR_ACTIVE, 1); // self-heal after respawn/relog
+            target.setData(WitchModAttachments.GLADIATOR_ACTIVE, 1);  // self heal after respawn
         }
         long now = target.serverLevel().getGameTime();
 
         long parryEnd = target.getData(WitchModAttachments.GLADIATOR_PARRY_END);
         if (parryEnd > 0 && now >= parryEnd) {
-            whiff(target, now); // window is short now; the HUD bar carries the "ready" read, no ambient sparkle
+            whiff(target, now);  // the hud carries the ready state, no ambient sparkle
         }
 
         Riposte r = PENDING_RIPOSTE.get(target.getUUID());
@@ -110,32 +98,28 @@ public final class BlessingGladiator extends Effect {
         WINDOW_OPEN.remove(target.getUUID());
     }
 
-    // --- Called from the hooks below ----------------------------------------------------------------
-
     public static boolean isParryWeapon(ItemStack stack) {
         return stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem;
     }
 
-    /** records an unparried melee hit so a slightly-late parry (leeway) can still catch it. */
     public static void recordLeewayHit(ServerPlayer player, int attackerId, float damage) {
         PENDING_HIT.put(player.getUUID(), new PendingHit(attackerId, damage, player.serverLevel().getGameTime()));
     }
 
-    /** right-clicked a sword/axe: a reactive (leeway) parry if a hit just landed, else open a fresh window. */
     public static void tryStartParry(ServerPlayer player) {
         if (player.isBlocking() || !isParryWeapon(player.getMainHandItem())) {
             return;
         }
         long now = player.serverLevel().getGameTime();
 
-        // leeway: caught a hit a fraction of a second ago? Parry it retroactively (refund the damage).
+        // leeway: caught a hit a moment ago? parry it retroactively
         PendingHit ph = PENDING_HIT.get(player.getUUID());
         if (ph != null && now - ph.tick() <= Config.GLADIATOR_LEEWAY_TICKS.get() && player.isAlive()) {
             Entity attacker = player.serverLevel().getEntity(ph.attackerId());
             if (attacker instanceof LivingEntity living && living.isAlive() && isFront(player, attacker.position())) {
                 PENDING_HIT.remove(player.getUUID());
-                player.heal(ph.damage()); // undo the damage you just took...
-                player.setDeltaMovement(0.0, player.getDeltaMovement().y, 0.0); //...and the knockback with it
+                player.heal(ph.damage());
+                player.setDeltaMovement(0.0, player.getDeltaMovement().y, 0.0);
                 player.hurtMarked = true;
                 boolean perfect = now - ph.tick() <= Config.GLADIATOR_PERFECT_TICKS.get();
                 succeedMeleeParry(player, living, perfect);
@@ -149,13 +133,13 @@ public final class BlessingGladiator extends Effect {
         }
         long end = now + Config.GLADIATOR_WINDOW_TICKS.get();
         player.setData(WitchModAttachments.GLADIATOR_PARRY_END, end);
-        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, end); // committed: no switch/swing/use until it resolves
+        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, end);  // committed, no switching till it resolves
         WINDOW_OPEN.put(player.getUUID(), now);
         player.serverLevel().playSound(null, player.blockPosition(),
                 WitchModSounds.GLADIATOR_WHIFF.get(), SoundSource.PLAYERS, 0.7F, 1.1F);
     }
 
-    /** A pre-emptive melee parry (window already open). Returns true if PARRIED (caller cancels the damage). */
+    /** true = parried, caller cancels the damage */
     public static boolean tryParry(ServerPlayer player, Entity attacker) {
         if (player.isBlocking() || !(attacker instanceof LivingEntity living) || !isParryWeapon(player.getMainHandItem())) {
             return false;
@@ -165,18 +149,13 @@ public final class BlessingGladiator extends Effect {
         if (parryEnd <= 0 || now >= parryEnd || !isFront(player, attacker.position())) {
             return false;
         }
-        // perfect if the danger arrived in the first few ticks of the window (you opened it just in time).
+        // perfect if it landed in the first few ticks of the window
         boolean perfect = (parryEnd - now) >= (Config.GLADIATOR_WINDOW_TICKS.get() - Config.GLADIATOR_PERFECT_TICKS.get());
         succeedMeleeParry(player, living, perfect);
         return true;
     }
 
-    /**
-     * an EMPTY parry: a blockable, non-melee hit during the window (an explosion, a hurting-projectile impact
-     * that wasn't reflected, etc.) is simply turned aside — with no riposte, since there's no one to hit back.
-     * Parries anything a shield could (not fall/drowning etc., which bypass shields), and only from the front.
-     * This is what makes the parry a real ALTERNATIVE to a shield rather than a strictly-worse one.
-     */
+    /** an empty parry: a blockable non-melee hit (explosion etc) during the window */
     public static boolean tryEmptyParry(ServerPlayer player, net.minecraft.world.damagesource.DamageSource source) {
         if (player.isBlocking() || !isParryWeapon(player.getMainHandItem())
                 || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_SHIELD)) {
@@ -189,9 +168,9 @@ public final class BlessingGladiator extends Effect {
         }
         Vec3 srcPos = source.getSourcePosition();
         if (srcPos != null && !isFront(player, srcPos)) {
-            return false; // must face it, like a shield
+            return false;  // must face it, like a shield
         }
-        // success — negate it. No riposte, no weapon-swing cooldown (you didn't swing).
+        // no riposte, no swing cooldown, you didnt swing
         ServerLevel level = player.serverLevel();
         WINDOW_OPEN.remove(player.getUUID());
         player.setData(WitchModAttachments.GLADIATOR_PARRY_END, 0L);
@@ -205,17 +184,12 @@ public final class BlessingGladiator extends Effect {
         return true;
     }
 
-    /**
-     * A projectile about to hit you while a window is open. Returns true if PARRIED. Reflected exactly where
-     * you're LOOKING at a slightly-higher-but-still-low speed — no auto-lock.
-     */
     public static boolean tryParryProjectile(ServerPlayer player, Projectile projectile) {
         if (player.isBlocking() || !isParryWeapon(player.getMainHandItem())) {
             return false;
         }
         long now = player.serverLevel().getGameTime();
-        // projectiles use a WIDER catch window than melee (a few ticks of slack on each side of the window),
-        // and it survives the window's whiff so a fast shot caught in the tail still counts.
+        // projectiles get a wider window than melee
         Long open = WINDOW_OPEN.get(player.getUUID());
         if (open == null) {
             return false;
@@ -235,9 +209,9 @@ public final class BlessingGladiator extends Effect {
         player.setData(WitchModAttachments.GLADIATOR_LOCK_END, now);
         player.setData(WitchModAttachments.GLADIATOR_COOLDOWN_END,
                 now + Math.round(Config.GLADIATOR_COOLDOWN_SECONDS.get() * 20.0));
-        setWeaponCooldown(player, Config.GLADIATOR_SWORD_COOLDOWN_TICKS.get()); // reflect -> sword swing timing
+        setWeaponCooldown(player, Config.GLADIATOR_SWORD_COOLDOWN_TICKS.get());
 
-        // send it where you're aiming, with a soft assist toward an entity roughly in your view.
+        // sends it where you're aiming, with a soft assist
         Vec3 look = player.getLookAngle();
         Vec3 aim = look;
         LivingEntity assist = coneTarget(player, look, Config.GLADIATOR_REFLECT_AIM_CONE.get(), Config.GLADIATOR_REFLECT_AIM_RANGE.get());
@@ -258,16 +232,14 @@ public final class BlessingGladiator extends Effect {
         return true;
     }
 
-    // --- Success / failure -------------------------------------------------------------------------------
-
     private static void succeedMeleeParry(ServerPlayer player, LivingEntity attacker, boolean perfect) {
         long now = player.serverLevel().getGameTime();
         WINDOW_OPEN.remove(player.getUUID());
         player.setData(WitchModAttachments.GLADIATOR_PARRY_END, 0L);
-        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, now); // parry landed — free to act again
+        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, now);
         player.setData(WitchModAttachments.GLADIATOR_COOLDOWN_END,
                 now + Math.round(Config.GLADIATOR_COOLDOWN_SECONDS.get() * 20.0));
-        setWeaponCooldown(player, Config.GLADIATOR_SWORD_COOLDOWN_TICKS.get()); // riposte -> sword swing timing
+        setWeaponCooldown(player, Config.GLADIATOR_SWORD_COOLDOWN_TICKS.get());
 
         float weaponDamage = (float) player.getAttributeValue(Attributes.ATTACK_DAMAGE);
         PENDING_RIPOSTE.put(player.getUUID(),
@@ -281,7 +253,7 @@ public final class BlessingGladiator extends Effect {
         parryFx(player, attacker.position(), perfect);
         shake(player, Config.GLADIATOR_SHAKE_STRENGTH.get() * (perfect ? 1.7 : 1.0), now);
         Blessings.GLADIATOR.get().markDiscoveredByVictim(player);
-        // parry_frenzy synergy (with Berserker): a clean parry banks a chunk of berserker stacks.
+        // parry frenzy synergy with berserker: clean parries bank stacks
         if (com.oliver.witchmod.synergy.Synergies.PARRY_FRENZY.activeFor(player)) {
             BlessingBerserker.addStacks(player, Config.BERSERKER_GLADIATOR_PARRY_STACKS.get());
         }
@@ -289,13 +261,12 @@ public final class BlessingGladiator extends Effect {
 
     private static void whiff(ServerPlayer player, long now) {
         player.setData(WitchModAttachments.GLADIATOR_PARRY_END, 0L);
-        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, now + Config.GLADIATOR_WHIFF_LOCK_EXTRA_TICKS.get()); // extra committed frames
+        player.setData(WitchModAttachments.GLADIATOR_LOCK_END, now + Config.GLADIATOR_WHIFF_LOCK_EXTRA_TICKS.get());
         player.setData(WitchModAttachments.GLADIATOR_COOLDOWN_END,
                 now + Math.round(Config.GLADIATOR_WHIFF_COOLDOWN_SECONDS.get() * 20.0));
-        setWeaponCooldown(player, Config.GLADIATOR_AXE_COOLDOWN_TICKS.get()); // whiff -> slower axe swing timing
+        setWeaponCooldown(player, Config.GLADIATOR_AXE_COOLDOWN_TICKS.get());
         ServerLevel level = player.serverLevel();
         level.playSound(null, player.blockPosition(), WitchModSounds.GLADIATOR_WHIFF.get(), SoundSource.PLAYERS, 0.8F, 0.9F);
-        // A little fumble puff + a soft jolt.
         Vec3 c = player.position().add(player.getLookAngle().scale(0.5)).add(0, 1.1, 0);
         level.sendParticles(ParticleTypes.SMOKE, c.x, c.y, c.z, 6, 0.15, 0.15, 0.15, 0.02);
         level.sendParticles(ParticleTypes.CRIT, c.x, c.y, c.z, 4, 0.15, 0.15, 0.15, 0.05);
@@ -309,12 +280,12 @@ public final class BlessingGladiator extends Effect {
 
         Entity target = level.getEntity(r.attackerId());
         if (!(target instanceof LivingEntity victim) || !victim.isAlive()) {
-            return; // they got away — the swing flails
+            return;  // they got away, the swing flails
         }
         float mult = r.perfect() ? Config.GLADIATOR_PERFECT_DAMAGE_MULT.get().floatValue()
                 : Config.GLADIATOR_RIPOSTE_DAMAGE_MULT.get().floatValue();
         if (r.perfect()) {
-            // stun so the knockback isn't shrugged off.
+            // stun so the knockback isn't shrugged off
             int stun = Config.GLADIATOR_PERFECT_STUN_TICKS.get();
             victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, stun, 6, false, true));
             victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, stun, 1, false, true));
@@ -328,15 +299,11 @@ public final class BlessingGladiator extends Effect {
         riposteFx(victim, r.perfect());
     }
 
-    // --- FX ----------------------------------------------------------------------------------------------
-
-    /** A tight CLANG spark at your guard, a short directed spark toward the attacker, and a single clean flash on perfect. */
     private static void parryFx(ServerPlayer player, Vec3 attackerPos, boolean perfect) {
         ServerLevel level = player.serverLevel();
         Vec3 guard = player.position().add(0, 1.1, 0);
         level.sendParticles(ParticleTypes.CRIT, guard.x, guard.y, guard.z, perfect ? 8 : 5, 0.2, 0.2, 0.2, 0.2);
 
-        // A couple of sparks toward where the blow came from — readable, not spam.
         Vec3 dir = attackerPos.subtract(player.position()).normalize();
         for (int i = 1; i <= 2; i++) {
             Vec3 p = guard.add(dir.scale(0.45 * i));
@@ -368,9 +335,6 @@ public final class BlessingGladiator extends Effect {
         }
     }
 
-    // --- Helpers -----------------------------------------------------------------------------------------
-
-    /** the living entity best aligned with the player's look, within the cone + range (assist-aim target). */
     @Nullable
     private static LivingEntity coneTarget(ServerPlayer player, Vec3 look, double coneDegrees, double range) {
         double minDot = Math.cos(Math.toRadians(coneDegrees));
@@ -397,7 +361,7 @@ public final class BlessingGladiator extends Effect {
         Vec3 to = sourcePos.subtract(player.position());
         Vec3 flat = new Vec3(to.x, 0, to.z);
         if (flat.lengthSqr() < 1.0e-4) {
-            return true; // right on top of you — treat as parryable
+            return true;
         }
         Vec3 look = player.getLookAngle();
         return new Vec3(look.x, 0, look.z).normalize().dot(flat.normalize()) >= Config.GLADIATOR_FRONT_DOT.get();
@@ -408,12 +372,7 @@ public final class BlessingGladiator extends Effect {
         player.setData(WitchModAttachments.GLADIATOR_SHAKE_END, now + Config.GLADIATOR_SHAKE_TICKS.get());
     }
 
-    /**
-     * impose a fixed weapon swing cooldown of {@code cooldownTicks}, whatever weapon is held. The ticker
-     * counts up to the held item's delay; setting it to {@code delay - cooldownTicks} (allowed to go negative
-     * — the attack-strength SCALE is clamped to 0 while it's below zero) makes the recharge take exactly
-     * {@code cooldownTicks}, so a sword's timing or an axe's timing can be applied to either weapon.
-     */
+    /** a fixed swing cooldown whatever weapon you're holding */
     private static void setWeaponCooldown(ServerPlayer player, int cooldownTicks) {
         if (!attackTickerResolved) {
             attackTickerResolved = true;
@@ -432,8 +391,7 @@ public final class BlessingGladiator extends Effect {
                 // non-fatal
             }
         }
-        // the attack-indicator reads the CLIENT player's ticker, so sync the ready-tick down and let the
-        // client set its own ticker (server-side alone never shows the cooldown).
+        // the attack indicator reads the client's ticker, so sync the ready tick down
         player.setData(WitchModAttachments.GLADIATOR_WEAPON_READY, player.serverLevel().getGameTime() + cooldownTicks);
     }
 
@@ -444,7 +402,7 @@ public final class BlessingGladiator extends Effect {
         }
     }
 
-    /** melee (the direct entity is the attacker) -> full parry + riposte; anything a shield could block -> empty parry. */
+    /** melee = full parry + riposte, anything a shield could block = empty parry */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (event.getSource().getDirectEntity() != null && tryParry(self, event.getSource().getDirectEntity())) {
@@ -456,7 +414,7 @@ public final class BlessingGladiator extends Effect {
         }
     }
 
-    /** a melee hit that wasn't parried: remember it briefly so a slightly-late parry (leeway) can still catch it. */
+    /** unparried hit: remember it briefly for leeway */
     @Override
     public void onDamaged(ServerPlayer self, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() instanceof LivingEntity attacker && attacker != self) {
@@ -464,7 +422,6 @@ public final class BlessingGladiator extends Effect {
         }
     }
 
-    /** caught and reflected: no damage. */
     @Override
     public void onStruckByProjectile(ServerPlayer self, Projectile projectile, ProjectileImpactEvent event) {
         if (tryParryProjectile(self, projectile)) {

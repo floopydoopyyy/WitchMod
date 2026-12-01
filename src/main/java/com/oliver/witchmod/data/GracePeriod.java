@@ -4,11 +4,11 @@ import net.minecraft.server.level.ServerPlayer;
 
 import com.oliver.witchmod.Config;
 
-/** new players can't be targeted for a configurable window after their first-ever join. */
+/** new players cant be targeted for a while after their first join, be nice */
 public final class GracePeriod {
     private GracePeriod() {}
 
-    /** called every login; only records the timestamp the first time, so reconnects don't reset the window. */
+    /** only records the first time so reconnects dont reset it */
     public static void markFirstSeenIfAbsent(ServerPlayer player) {
         if (player.getData(WitchModAttachments.FIRST_SEEN_TICK) < 0) {
             player.setData(WitchModAttachments.FIRST_SEEN_TICK, player.serverLevel().getGameTime());
@@ -22,7 +22,7 @@ public final class GracePeriod {
         }
         long firstSeen = player.getData(WitchModAttachments.FIRST_SEEN_TICK);
         if (firstSeen < 0) {
-            // never recorded (pre-dates the system) — don't block
+            // never recorded, dont block
             return false;
         }
         return player.serverLevel().getGameTime() - firstSeen < graceTicks;

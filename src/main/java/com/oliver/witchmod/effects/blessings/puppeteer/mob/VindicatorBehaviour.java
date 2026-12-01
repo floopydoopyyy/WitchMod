@@ -41,24 +41,26 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.CreeperBehavio
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.IronGolemBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the vindicator puppet — and the piglin brute's axe kit (see PiglinBruteBehaviour), which shares it. */
+/**
+ * the vindicator, and the piglin brute's axe kit which shares it. heavy swings, a committed hold to lunge that's slow
+ * to wind up and punishes misses. call it johnny and it goes berserk
+ */
 public final class VindicatorBehaviour implements PuppetBehaviour {
     public static final VindicatorBehaviour INSTANCE = new VindicatorBehaviour();
 
     private VindicatorBehaviour() {}
 
-    /** a vindicator lunge in flight → its charge-scaled damage multiplier; removed when it connects (else it missed). */
+    /** a lunge in flight, its charge scaled damage, removed on connect */
     private static final Map<UUID, Float> LUNGE_BONUS = EffectState.sessionConcurrent("puppeteer/vindicator/lunge_bonus");
 
-    /** a lunge just over (hit or miss) → the tick its heavy aftermath ends. */
     private static final Map<UUID, Long> AFTERMATH_UNTIL = EffectState.sessionConcurrent("puppeteer/vindicator/aftermath_until");
 
     private static final ResourceLocation AFTERMATH_SLOW_ID = EffectUtil.modifierId("puppeteer_lunge_aftermath_slow");
 
-    /** a vindicator that MISSED a lunge → the tick its recovery lockout ends (can't swing or lunge until then). */
+    /** missed a lunge, locked out till this tick */
     private static final Map<UUID, Long> RECOVER_UNTIL = EffectState.sessionConcurrent("puppeteer/vindicator/recover_until");
 
-    /** a vindicator lunge's share of full reach from its charge (PUPPET_DASH_POWER); even a tap commits a real gap-closer. */
+    /** even a tap commits a bit */
     private static double vindShare(Player player) {
         return 0.6 + 0.4 * Mth.clamp(player.getData(WitchModAttachments.PUPPET_DASH_POWER) / 100.0, 0.0, 1.0);
     }
@@ -76,19 +78,19 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         return brute(player) ? speed * Config.PUPPETEER_PIGLIN_BRUTE_LUNGE_SPEED.get() : speed;
     }
 
-    /** the piglin brute's lunge: slower than the vindicator settings, but it carries further. */
+    /** slower than the vindicator but carries further */
     private static boolean brute(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PIGLIN_BRUTE;
     }
 
-    /** how far its lunge carries: a vindicator's goes further than a brute's (and Johnny's further still). */
+    /** johnny's goes further still */
     private static double reach(Player player) {
         double reach = PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.VINDICATOR
                 ? Config.PUPPETEER_VINDICATOR_LUNGE_REACH.get() : 1.0;
         return johnny(player) ? reach * Config.PUPPETEER_JOHNNY_LUNGE_REACH.get() : reach;
     }
 
-    /** the lunge's cooldown, hit or miss: a vindicator's own, the brute's, none at all for Johnny. */
+    /** none for johnny */
     private static int lungeCooldown(ServerPlayer player, PuppetType type) {
         if (johnny(player)) {
             return 0;
@@ -97,9 +99,7 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
                 : Config.PUPPETEER_PIGLIN_BRUTE_LUNGE_COOLDOWN_TICKS.get();
     }
 
-    // --- vindicator ---------------------------------------------------------------------------------
-
-    /** a vindicator named Johnny (the real one's flag, or just the name) — the berserker. */
+    /** named johnny (the real flag or just the name), the berserker */
     public static boolean johnny(Player player) {
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.VINDICATOR
@@ -108,7 +108,6 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
 
     private static final ResourceLocation JOHNNY_SPEED_ID = EffectUtil.modifierId("puppeteer_johnny_speed");
 
-    /** vindicator stats: the brute's weapon-style swing speed; Johnny's faster swing and extra pace on top. */
     private static void applyVindicatorStats(ServerPlayer player, PuppetType type) {
         boolean berserk = johnny(player);
         AttributeInstance attackSpeed = player.getAttribute(Attributes.ATTACK_SPEED);
@@ -124,10 +123,7 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * Johnny can't help himself: whenever his swing is charged and something living is within reach and in sight, he
-     * swings at it — anything at all, as the real Johnny does.
-     */
+    /** johnny cant help himself, charged swing + something in reach = he swings */
     private static void tickJohnny(ServerPlayer player) {
         if (!johnny(player) || player.getAttackStrengthScale(0.5F) < 1.0F || player.isSpectator()) {
             return;
@@ -149,20 +145,18 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** vindicator upkeep: the committed Lunge (charge while held, dash + heavy hit on release) and Johnny's auto-swings. */
     private static void tickVindicator(ServerPlayer player, PuppetType type) {
         boolean lunging = LUNGES.containsKey(player.getUUID());
         if (!lunging && !recovering(player)) {
-            tickHold(player, type); // builds the charge while right-click is held
+            tickHold(player, type);  // builds while right click's held
         }
         tickLunge(player, type);
-        vindicatorChargeSlow(player); // a heavy wind-up, and a heavy aftermath
+        vindicatorChargeSlow(player);  // heavy windup, heavy aftermath
         if (!lunging && !recovering(player)) {
             tickJohnny(player);
         }
     }
 
-    /** the lunge's weight: slowed hard while winding it up, and again in the moments after it's spent. */
     private static void vindicatorChargeSlow(ServerPlayer player) {
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed == null) {
@@ -192,16 +186,12 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whether a vindicator is in the brief lockout after a MISSED lunge — the commit. */
+    /** the brief lockout after a missed lunge, the commit */
     public static boolean recovering(ServerPlayer player) {
         Long until = RECOVER_UNTIL.get(player.getUUID());
         return until != null && player.level().getGameTime() < until;
     }
 
-    /**
-     * vindicator: let go of the committed Lunge — a forward dash your own client drives (see PuppeteerClient.tickLunge).
-     * the first thing it reaches takes a charge-scaled heavy blow; a miss costs a recovery. Johnny's lunge is enhanced.
-     */
     private static void vindicatorLunge(ServerPlayer player, int charge) {
         if (charge < MIN_CHARGE || !ready(player) || LUNGES.containsKey(player.getUUID()) || recovering(player)) {
             return;
@@ -217,7 +207,6 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.0F, 0.7F);
     }
 
-    /** the lunge connects: the vindicator's base hit × the charge bonus (+ Johnny, + the axe's damage enchants), with weight. */
     private static void vindicatorLungeHit(ServerPlayer player, PuppetType type, LivingEntity e) {
         ServerLevel level = player.serverLevel();
         float amount = type.attackDamage() * LUNGE_BONUS.getOrDefault(player.getUUID(), 1.5F);
@@ -251,18 +240,16 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         tickVindicator(player, type);
     }
 
-    /** the committed lunge. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         vindicatorLunge(player, charge);
     }
 
-    /** the first thing the lunge reaches takes the charged hit; a connect just goes on cooldown, no recovery. */
     @Override
     public void lungeContact(ServerPlayer player, PuppetType type, Lunges.Lunge lunge) {
         for (LivingEntity e : player.serverLevel().getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(0.4),
                 e -> e != player && e.isAlive() && !e.isSpectator())) {
-            vindicatorLungeHit(player, type, e); // (the lunge stops dead on the first thing it reaches, with the swing)
+            vindicatorLungeHit(player, type, e);  // stops dead on the first thing it reaches
             Lunges.endLunge(player);
             aftermath(player);
             Puppets.cooldown(player, lungeCooldown(player, type));
@@ -270,25 +257,22 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a lunge that ran its course without connecting is a MISS — the commit's recovery lockout. */
     @Override
     public void lungeExpired(ServerPlayer player, PuppetType type) {
         if (LUNGE_BONUS.remove(player.getUUID()) != null) {
             aftermath(player);
             RECOVER_UNTIL.put(player.getUUID(), player.level().getGameTime() + Config.PUPPETEER_VINDICATOR_LUNGE_RECOVERY_TICKS.get());
             if (type == PuppetType.VINDICATOR) {
-                Puppets.cooldown(player, lungeCooldown(player, type)); // a vindicator's lunge cools down hit or miss
+                Puppets.cooldown(player, lungeCooldown(player, type));  // cools down hit or miss
             }
             player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_WEAK, SoundSource.PLAYERS, 0.8F, 0.7F);
         }
     }
 
-    /** the lunge spent: a heavy few moments after. */
     private static void aftermath(ServerPlayer player) {
         AFTERMATH_UNTIL.put(player.getUUID(), player.level().getGameTime() + Config.PUPPETEER_VINDICATOR_LUNGE_AFTER_SLOW_TICKS.get());
     }
 
-    /** locked out of swinging during a missed lunge's recovery. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return player instanceof ServerPlayer sp && recovering(sp);
@@ -299,7 +283,6 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         IronGolemBehaviour.recordSwing(player);
     }
 
-    /** weapon-style swing scaling, and Johnny's bonus. */
     @Override
     public float meleeDamage(ServerPlayer player, PuppetType type, @Nullable Float swingStrength) {
         float amount = IronGolemBehaviour.swingScaled(type.attackDamage(), swingStrength);
@@ -314,7 +297,6 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         applyVindicatorStats(player, type);
     }
 
-    /** Johnny's hits spark. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (johnny(player) && event.getSource().getDirectEntity() == player && event.getEntity() != player
@@ -335,7 +317,6 @@ public final class VindicatorBehaviour implements PuppetBehaviour {
         EffectUtil.removeModifier(player, Attributes.MOVEMENT_SPEED, AFTERMATH_SLOW_ID);
     }
 
-    /** the lunge — and, named Johnny, the warning. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);

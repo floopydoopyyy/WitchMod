@@ -24,26 +24,17 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * the more you dig, the faster you dig. Constantly
- * breaking blocks builds a mining-speed bonus that ramps and ramps ({@code excavationRampPerBlock} per block,
- * up to {@code excavationMaxBonus}) — great for mindlessly clearing out big areas, where it gets really fast.
- * Stop for {@code excavationDecayGraceTicks} and it bleeds back down.
- *
- * <p><b>Not the Haste effect</b> — no icon, no vanilla particles. It works the same WAY (multiplying your break
- * speed) via {@code PlayerEvent.BreakSpeed} in the listener below. The bonus lives on the synced
- * {@link WitchModAttachments#EXCAVATION_BONUS} attachment because break speed is computed CLIENT-side (mining
- * is client-authoritative), so the client needs the value to actually dig faster; the server drives it.
+ * the more you dig the faster you dig. breaking blocks builds a mining speed bonus that decays when you stop. basically
+ * haste without the icon
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingExcavation extends Effect {
-    /** player -> game tick of their last block break, for the decay grace (server-only). */
     private static final Map<UUID, Long> LAST_MINE = EffectState.saved("excavation/last_mine", Codec.LONG);
 
     public BlessingExcavation() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 28, () -> Items.IRON_PICKAXE);
     }
 
-    /** you find out the first time the digging starts to snowball (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -72,7 +63,6 @@ public final class BlessingExcavation extends Effect {
             target.setData(WitchModAttachments.EXCAVATION_BONUS,
                     Math.max(0.0F, bonus - Config.EXCAVATION_DECAY_PER_TICK.get().floatValue()));
         } else if (now % 3 == 0) {
-            // subtle sparks while actively digging — more of them the faster you're going.
             float frac = Math.min(1.0F, bonus / Config.EXCAVATION_MAX_BONUS.get().floatValue());
             ServerLevel level = target.serverLevel();
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.5,
@@ -80,7 +70,6 @@ public final class BlessingExcavation extends Effect {
         }
     }
 
-    /** called when an Excavation player breaks a block — ramps the bonus up and marks the mine time. */
     public void onBlockBroken(ServerPlayer player) {
         float bonus = Math.min(Config.EXCAVATION_MAX_BONUS.get().floatValue(),
                 Math.max(0.0F, player.getData(WitchModAttachments.EXCAVATION_BONUS))
@@ -90,16 +79,12 @@ public final class BlessingExcavation extends Effect {
         markDiscoveredByVictim(player);
     }
 
-    /** each block you break ramps the (invisible) mining-speed bonus up. */
     @Override
     public void onBlockBreak(ServerPlayer self, BlockEvent.BreakEvent event) {
         onBlockBroken(self);
     }
 
-    /**
-     * the ramped bonus applied to break speed: haste without the icon. reads the synced bonus rather than being
-     * a hook, so it runs on the client too — mining is client-authoritative, so that's the side that digs.
-     */
+    /** applied to break speed, reads the synced bonus so both sides agree */
     @SubscribeEvent
     static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
         float bonus = event.getEntity().getData(WitchModAttachments.EXCAVATION_BONUS);

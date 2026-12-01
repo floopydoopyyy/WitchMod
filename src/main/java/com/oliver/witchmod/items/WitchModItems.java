@@ -6,7 +6,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import com.oliver.witchmod.WitchMod;
 
-/** registers the mod's items (essence, compendium, voodoo doll, ward, mirror, effigy, coins, jars, etc.). */
+/** item registry */
 public final class WitchModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(WitchMod.MODID);
 
@@ -44,9 +44,7 @@ public final class WitchModItems {
             ITEMS.register("executioners_coin", () -> new ItemGambleCoin(new Item.Properties(),
                     com.oliver.witchmod.data.CoinGamble.Type.EXECUTIONER));
 
-    // the jar family is one dynamic item: an empty JAR collects Player Essence; once it holds a curse/blessing
-    // it renders + names itself as the Cursed / Blessed / Mixed variant (JarContents.itemFor) and is THROWN like
-    // a splash potion. All four are the same ItemJar behaviour — only texture + display name differ.
+    // the jar family is one dynamic item, the variant comes from contents
     public static final DeferredItem<ItemJar> JAR = ITEMS.register("jar",
             () -> new ItemJar(new Item.Properties().stacksTo(1)));
 
@@ -59,7 +57,6 @@ public final class WitchModItems {
     public static final DeferredItem<ItemJar> MIXED_JAR = ITEMS.register("mixed_jar",
             () -> new ItemJar(new Item.Properties().stacksTo(1)));
 
-    /** the Holy Hand Grenade — a rare special drop, thrown to fully cleanse (with a risk to everyone near). */
     public static final DeferredItem<HolyHandGrenadeItem> HOLY_HAND_GRENADE = ITEMS.register("holy_hand_grenade",
             () -> new HolyHandGrenadeItem(new Item.Properties().stacksTo(16)));
 

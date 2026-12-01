@@ -11,14 +11,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * sure-footed and forgiving. Parkour is easier:
- * <ul>
- *   <li><b>Coyote time</b> — you can still jump for {@code coyoteTicks} after walking off a ledge.</li>
- *   <li><b>Edge magnetism</b> — while airborne you're gently biased toward ledge edges you'd otherwise just
- *       miss, so jumps land.</li>
- * </ul>
- * Both are client-side off the synced flag (movement is client-authoritative — see
- * {@code ClientCurseHandler.tickCoyote}). The prototype's flat Jump Boost is dropped.
+ * parkour but forgiving. coyote time after walking off a ledge, and a gentle nudge toward ledges you'd just miss. both
+ * client side since movement is
  */
 public final class BlessingCoyote extends Effect {
     public BlessingCoyote() {

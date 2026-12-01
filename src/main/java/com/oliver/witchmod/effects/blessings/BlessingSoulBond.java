@@ -28,40 +28,25 @@ import com.oliver.witchmod.data.WitchModDamageTypes;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * you are spiritually tethered to whoever is nearest. The nearest living thing within {@code soulBondRadius} is marked with the {@code Soul Bound}
- * status effect and wreathed in constant golden particles; while bound, it takes {@code soulBondDamageShare}
- * (40%) of every hit YOU take, in your place, and a golden trail flicks out from you to it so everyone sees
- * who paid.
- *
- * <p>The bond continuously re-picks the nearest thing, which is what gives it teeth: in a one-on-one it
- * latches onto your OPPONENT (so hitting you up close feeds 40% back into them), and a pet trailing you into
- * a fight becomes the bound and eats your incoming — so it discourages exactly those two things.
- *
- * <p>This class (running on the caster) owns everything: it maintains the bond, applies/refreshes the marker,
- * and spits the constant particles. The damage split and the golden trail live in the hooks below
- * on the caster's damage event; it reads the current bond via {@link #boundEntity}.
+ * you're spiritually tethered to whoever's nearest. they take a share of every hit you take, in your place. they dont
+ * get a say
  */
 public final class BlessingSoulBond extends Effect {
-    /** caster -> the entity id it currently has bound, so the bond can move and be cleaned up. */
     private static final Map<UUID, Integer> BOUND = EffectState.session("soul_bond/bound");
 
-    /** gold, matching the Totem of Undying and the trail. */
     public static final DustParticleOptions GOLD =
             new DustParticleOptions(new Vector3f(1.0F, 0.82F, 0.24F), 1.0F);
 
     public BlessingSoulBond() {
-        // moved off Totem of Undying onto Enchanted Golden Apple (Last Stand's old item) — Oliver's call —
-        // so Last Stand can take the thematically-fitting Totem; clean 1:1 swap, both stay castable (§11).
+        // moved off the totem onto the enchanted golden apple, oliver's call
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 63, () -> Items.GOLD_BLOCK);
     }
 
-    /** you find out the first time your bond actually takes a share of a hit for you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** the living entity {@code caster} currently has bound, or null if none (out of range / gone). */
     @Nullable
     public static LivingEntity boundEntity(ServerLevel level, ServerPlayer caster) {
         Integer id = BOUND.get(caster.getUUID());
@@ -80,9 +65,7 @@ public final class BlessingSoulBond extends Effect {
     public void onTick(ServerPlayer target, int ticksRemaining) {
         ServerLevel level = target.serverLevel();
 
-        // the bond STICKS: only re-pick when the current bound is gone or has left the radius entirely, so it
-        // doesn't just snap to whoever hit you last (which would make it a worse Thorns). A bound that stays
-        // in range keeps the tether however close someone else gets.
+        // the bond sticks, only re-picks once the current one's gone or out of range
         if (ticksRemaining % Config.SOULBOND_REBIND_INTERVAL.get() == 0) {
             LivingEntity current = boundEntity(level, target);
             double radius = Config.SOULBOND_RADIUS.get();
@@ -100,7 +83,6 @@ public final class BlessingSoulBond extends Effect {
             }
         }
 
-        // keep the marker refreshed and pour the constant golden particles onto the bound entity.
         LivingEntity bound = boundEntity(level, target);
         if (bound != null) {
             int refresh = Config.SOULBOND_REBIND_INTERVAL.get() + 40;
@@ -120,7 +102,7 @@ public final class BlessingSoulBond extends Effect {
 .orElse(null);
     }
 
-    /** anything alive that isn't the caster, an armour stand, or a spectator. */
+    /** anything alive except you, armour stands and spectators */
     private static boolean isBindable(LivingEntity entity, ServerPlayer caster) {
         if (entity == caster || !entity.isAlive() || entity instanceof ArmorStand) {
             return false;
@@ -142,11 +124,6 @@ public final class BlessingSoulBond extends Effect {
         BOUND.remove(caster.getUUID());
     }
 
-    /**
-     * your bound eats a share of every hit you take, in your place, and a golden trail flicks out to show who
-     * paid. shared damage is never itself re-shared (its own type is skipped), so two bonded souls can't
-     * ping-pong a hit forever.
-     */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (event.getSource().is(WitchModDamageTypes.SOUL_BOND)) {
@@ -159,7 +136,7 @@ public final class BlessingSoulBond extends Effect {
         }
         double radius = Config.SOULBOND_RADIUS.get();
         if (bound.distanceToSqr(self) > radius * radius) {
-            return; // the tether only carries while they're actually near you
+            return;  // only carries while they're actually near
         }
         float shared = (float) (event.getAmount() * Config.SOULBOND_DAMAGE_SHARE.get());
         if (shared <= 0.0F) {
@@ -168,10 +145,9 @@ public final class BlessingSoulBond extends Effect {
         event.setAmount(event.getAmount() - shared);
         bound.hurt(WitchModDamageTypes.soulBond(level, self), shared);
         trail(level, self, bound);
-        markDiscoveredByVictim(self); // discovered the first time damage is shared
+        markDiscoveredByVictim(self);
     }
 
-    /** a golden trail from you to the entity that just took a share of your damage. */
     private static void trail(ServerLevel level, ServerPlayer caster, LivingEntity bound) {
         Vec3 from = caster.getEyePosition();
         Vec3 to = bound.position().add(0.0, bound.getBbHeight() * 0.5, 0.0);

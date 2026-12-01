@@ -36,18 +36,16 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetCamera;
 
 /**
- * blessing of Disguise (client half): render any player whose {@link WitchModAttachments#DISGUISE_TYPE} is set
- * as a cow / sheep / pig instead of their player model (and no nametag). A cached dummy mob per player mirrors
- * the player's facing + walk animation so the costume moves convincingly.
+ * disguise, client half. draws disguised players as their mob (or block, or fish, or someone else) and handles the
+ * bat's slow flight
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class DisguiseClient {
-    /** type 6 = random online player; type 7 = fish. */
+    /** 6 = random online player, 7 = fish */
     private static final int PLAYER = 6;
     private static final int FISH = 7;
     private static final Map<UUID, Mob> CACHE = new HashMap<>();
-    /** entity's "in water" flag — we mirror the player's onto the dummy fish so the CodRenderer swims it upright
-     * in water and lays it on its side out of water (its own flop pose), instead of always side-laid. */
+    /** the entity's in-water flag, mirrored onto the dummy so the cod swims right */
     private static final Field WAS_TOUCHING_WATER = resolveWaterField();
 
     private DisguiseClient() {}
@@ -63,13 +61,12 @@ public final class DisguiseClient {
         }
     }
 
-    /** mirror a real entity's water state onto a dummy render mob, so a cod swims upright / flops on its side. */
     public static void mirrorWaterState(Entity m, boolean inWater) {
         if (WAS_TOUCHING_WATER != null) {
             try {
                 WAS_TOUCHING_WATER.setBoolean(m, inWater);
             } catch (Exception ignored) {
-                // already logged once; leave it side-laid
+                // already logged once, leave it side-laid
             }
         }
     }
@@ -91,7 +88,7 @@ public final class DisguiseClient {
                 return null;
             }
             if (m instanceof net.minecraft.world.entity.ambient.Bat bat) {
-                bat.setResting(false); // a resting bat folds its wings and T-poses — keep it flying so they flap
+                bat.setResting(false);  // a resting bat folds its wings and t-poses
             }
             CACHE.put(p.getUUID(), m);
             cached = m;
@@ -109,31 +106,29 @@ public final class DisguiseClient {
         for (Player p : mc.level.players()) {
             int type = p.getData(WitchModAttachments.DISGUISE_TYPE);
             if (type < 0 || type == PLAYER) {
-                CACHE.remove(p.getUUID()); // no dummy mob for "real player" or the random-player disguise
+                CACHE.remove(p.getUUID());
                 continue;
             }
             Mob m = mobFor(p, type);
             if (m == null) {
                 continue;
             }
-            // drive the leg animation off the player's per-tick horizontal movement (like vanilla aiStep does).
+            // leg animation off the player's movement, like vanilla's aistep
             float dx = (float) (p.getX() - p.xOld);
             float dz = (float) (p.getZ() - p.zOld);
             float f = Math.min((float) Math.sqrt(dx * dx + dz * dz) * 4.0F, 1.0F);
             m.walkAnimation.update(f, 0.4F);
             m.tickCount = p.tickCount;
             if (m instanceof Bat bat) {
-                // the bat flaps off its AnimationState, which the render only advances while it's STARTED — since
-                // the dummy is never ticked, we start the fly state ourselves (and stop the resting one).
+                // the bat's anim only advances while started, and dummies never tick
                 bat.setResting(false);
                 bat.flyAnimationState.animateWhen(true, bat.tickCount);
                 bat.restAnimationState.stop();
             }
             if (m instanceof AbstractFish && WAS_TOUCHING_WATER != null) {
                 try {
-                    WAS_TOUCHING_WATER.setBoolean(m, p.isInWater()); // swim upright in water, flop on its side out of it
+                    WAS_TOUCHING_WATER.setBoolean(m, p.isInWater());
                 } catch (Exception ignored) {
-                    // reflection failed once already-logged; leave it side-laid
                 }
             }
         }
@@ -141,38 +136,30 @@ public final class DisguiseClient {
         CACHE.keySet().removeIf(id -> mc.level.getPlayerByUUID(id) == null);
     }
 
-    /** whether we've lowered the local player's fly speed for a bat disguise (so we can restore it). */
     private static boolean batSpeedApplied;
 
-    /**
-     * bat disguise flies SLOWLY and can't sprint-fly on its own — the Flight blessing is what unlocks a fast
-     * sprint dash. movement is client-authoritative, so the fly speed + sprint gate live here on the local player.
-     */
-    /** the sprint key is held (or sprint is still latched from last tick) — i.e. vanilla will sprint-fly next tick. */
+    /** bat flies slowly and cant sprint fly on its own, flight unlocks that */
     private static void tickBatFlightSpeed(Minecraft mc) {
         var p = mc.player;
         if (p != null && (p.getData(WitchModAttachments.DISGUISE_TYPE) == 3 || PuppetCamera.isFlyingPuppet(p)) && p.getAbilities().flying
                 && !p.isCreative() && !p.isSpectator()) {
             boolean hasFlight = p.getData(WitchModAttachments.FLIGHT_ACTIVE) >= 1;
-            // a slow flier (ghast, blaze, breeze) can NEVER sprint-fly — the Flight blessing only nudges its speed. the
-            // quick ones (bat, phantom) get the blessing's sprint dash, as the bat disguise does.
+            // slow fliers can never sprint fly
             boolean slowFlier = PuppetCamera.isSlowFlier(p);
             boolean canSprint = hasFlight && !slowFlier;
             if (!canSprint && p.isSprinting()) {
                 p.setSprinting(false);
             }
             boolean sprintFly = canSprint && p.isSprinting();
-            // the bat disguise / bat puppet use the bat's speeds; each other flying puppet has its own (and winding up a
-            // shot slows it right down).
             Double own = PuppetCamera.flySpeed(p, slowFlier ? hasFlight : sprintFly);
             float speed = (float) (double) (own != null ? own : sprintFly
                     ? com.oliver.witchmod.Config.BAT_FLIGHT_SPRINT_SPEED.get() : com.oliver.witchmod.Config.BAT_FLY_SPEED.get());
-            // (vanilla re-asserts sprint each tick and doubles fly speed for it — PlayerFlySpeedMixin takes that back)
+            // vanilla doubles fly speed for sprint each tick, playerflyspeedmixin deals with it
             p.getAbilities().setFlyingSpeed(speed);
             batSpeedApplied = true;
         } else if (batSpeedApplied) {
             if (p != null) {
-                p.getAbilities().setFlyingSpeed(0.05F); // restore vanilla creative fly speed
+                p.getAbilities().setFlyingSpeed(0.05F);  // restore vanilla fly speed
             }
             batSpeedApplied = false;
         }
@@ -180,7 +167,7 @@ public final class DisguiseClient {
 
     @SubscribeEvent
     static void onBatFov(net.neoforged.neoforge.client.event.ComputeFovModifierEvent event) {
-        // the sprint-fly FOV zoom only kicks in when the Flight blessing has unlocked the bat's fast dash.
+        // sprint fly fov zoom only once flight's unlocked it
         if ((event.getPlayer().getData(WitchModAttachments.DISGUISE_TYPE) == 3 || PuppetCamera.isFlyingPuppet(event.getPlayer()))
                 && event.getPlayer().getData(WitchModAttachments.FLIGHT_ACTIVE) >= 1
                 && event.getPlayer().getAbilities().flying && event.getPlayer().isSprinting()) {
@@ -191,7 +178,7 @@ public final class DisguiseClient {
     @SubscribeEvent
     static void onRenderPre(RenderPlayerEvent.Pre event) {
         Player p = event.getEntity();
-        // concealment flash: briefly unrendered (armour and all, no floating gear) right after a form change.
+        // concealment flash: briefly not drawn right after a form change
         long flash = p.getData(WitchModAttachments.CONCEAL_FLASH_END);
         if (flash > 0 && p.level().getGameTime() < flash) {
             event.setCanceled(true);
@@ -201,8 +188,7 @@ public final class DisguiseClient {
         if (type < 0) {
             return;
         }
-        // the random-player disguise renders as an ordinary player — the skin is swapped by UglySkinManager and
-        // the nametag by onNameTag, so we let vanilla draw the player normally rather than a dummy mob.
+        // random player renders as a normal player, uglyskinmanager swaps the skin
         if (type == PLAYER) {
             return;
         }
@@ -210,7 +196,7 @@ public final class DisguiseClient {
         if (m == null) {
             return;
         }
-        event.setCanceled(true); // no player model or nametag while disguised
+        event.setCanceled(true);
 
         float pt = event.getPartialTick();
         float bodyYaw = Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot);
@@ -232,15 +218,14 @@ public final class DisguiseClient {
 
         EntityRenderer<? super Mob> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(m);
         PoseStack pose = event.getPoseStack();
-        // a fish out of water FLAILS: the CodRenderer already lays it on its side, so on top we rock and twist it
-        // (the big up/down motion is the real physical bounce the server gives the player). in water it just swims.
+        // a fish out of water flails
         boolean flop = type == FISH && !p.isInWater();
         if (flop) {
             float t = (p.tickCount + pt) * 0.9F;
             pose.pushPose();
             pose.translate(0, 0.15, 0);
-            pose.mulPose(Axis.YP.rotationDegrees(Mth.sin(t) * 22.0F));      // twist left/right
-            pose.mulPose(Axis.XP.rotationDegrees(Mth.cos(t * 1.3F) * 20.0F)); // arch/curl the body
+            pose.mulPose(Axis.YP.rotationDegrees(Mth.sin(t) * 22.0F));
+            pose.mulPose(Axis.XP.rotationDegrees(Mth.cos(t * 1.3F) * 20.0F));
         }
         renderMob(renderer, m, bodyYaw, pt, event);
         if (flop) {
@@ -253,10 +238,6 @@ public final class DisguiseClient {
         renderer.render(m, bodyYaw, pt, event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
     }
 
-    /**
-     * replace a nametag with an impersonated player's name — for a random-player disguise (alone → keep own
-     * name), or for a real player the local Delusions curse is misidentifying as someone else.
-     */
     @SubscribeEvent
     static void onNameTag(RenderNameTagEvent event) {
         if (!(event.getEntity() instanceof Player p) || Minecraft.getInstance().getConnection() == null) {
@@ -274,11 +255,7 @@ public final class DisguiseClient {
         }
     }
 
-    /**
-     * which online player a random-player disguise impersonates — a deterministic pick over the sorted online
-     * list (so every client agrees), excluding the disguised player. null when nobody else is online (alone),
-     * in which case the disguise just shows your normal self. re-evaluates as players join/leave.
-     */
+    /** deterministic pick so every client agrees */
     @Nullable
     public static UUID playerDisguiseTargetId(Player p) {
         Minecraft mc = Minecraft.getInstance();

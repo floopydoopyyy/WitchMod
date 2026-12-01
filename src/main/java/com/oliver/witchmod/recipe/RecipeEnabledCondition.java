@@ -9,9 +9,8 @@ import net.neoforged.neoforge.common.conditions.ICondition;
 import com.oliver.witchmod.Config;
 
 /**
- * datapack condition on a witchmod recipe: it loads only while its {@code recipe} (the output item id) is NOT
- * in the server config's disabledRecipes list — so any mod item's crafting recipe can be switched off. read at
- * recipe-load, so it takes effect on world load / {@code /reload}.
+ * a datapack condition on every witchmod recipe, it only loads if the output isnt in the disabledrecipes config. read
+ * on world load and /reload
  */
 public record RecipeEnabledCondition(ResourceLocation recipe) implements ICondition {
     public static final MapCodec<RecipeEnabledCondition> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(

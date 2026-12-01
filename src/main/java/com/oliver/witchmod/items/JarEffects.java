@@ -33,21 +33,19 @@ import com.oliver.witchmod.data.WitchModRegistries;
 import com.oliver.witchmod.data.WitchModSounds;
 
 /**
- * a jar breaking open (thrown or destroyed in a hazard): its effects splash over an over-sized area; if no
- * player is caught, a homing lash surges out — so there's no clean way to just bin one.
+ * a jar breaking open (thrown or dumped in a hazard). its effects splash over a big area, and if nobody's in it a
+ * homing lash goes for the nearest player
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class JarEffects {
     private static final DustParticleOptions YELLOW = new DustParticleOptions(new Vector3f(1.0F, 0.95F, 0.4F), 1.3F);
     private static final DustParticleOptions PALE = new DustParticleOptions(new Vector3f(1.0F, 1.0F, 0.85F), 1.1F);
 
-    /** active lashes, ticked server-side. */
     private static final List<Lash> LASHES = new ArrayList<>();
     private static int hazardScanClock;
 
     private JarEffects() {}
 
-    /** A jar breaks at {@code pos}: splash its effects on nearby players, or lash out if it caught nobody. */
     public static void splash(ServerLevel level, Vec3 pos, ItemStack jar, @Nullable Entity owner) {
         List<CapturedEffect> effects = JarContents.contents(jar);
         if (effects.isEmpty()) {
@@ -63,19 +61,15 @@ public final class JarEffects {
                 AABB.ofSize(pos, r * 2, r * 2, r * 2), p -> p.isAlive() && p.distanceToSqr(pos) <= r * r);
         if (!caught.isEmpty()) {
             for (ServerPlayer p : caught) {
-                applyStored(level, p, effects, ownerName, pos, true); // a DIRECT splash — punches through protection
+                applyStored(level, p, effects, ownerName, pos, true);  // a direct splash punches through protection
             }
         } else {
-            // no one in the blast — it lashes out at the nearest player instead.
+            // nobody in the blast, it lashes out instead
             LASHES.add(new Lash(level, pos.add(0, 0.4, 0), new ArrayList<>(effects), kind, Config.LASH_EXPIRY_TICKS.get(), ownerName));
             level.playSound(null, pos.x, pos.y, pos.z, WitchModSounds.LASH_SPAWN.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
         }
     }
 
-    /**
-     * Applies a jar's stored effects to {@code player} and records each one in the Ledger (landed or blocked).
-     * {@code directHit} = a direct thrown-jar splash, which bypasses the Protected shield; a lash does not.
-     */
     private static void applyStored(ServerLevel level, ServerPlayer player, List<CapturedEffect> effects, String caster, Vec3 at, boolean directHit) {
         net.minecraft.core.GlobalPos gp = net.minecraft.core.GlobalPos.of(level.dimension(), net.minecraft.core.BlockPos.containing(at));
         EffectManager.ApplyOptions opts = directHit ? EffectManager.ApplyOptions.DIRECT_HIT : EffectManager.ApplyOptions.DEFAULT;
@@ -93,13 +87,13 @@ public final class JarEffects {
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         tickLashes();
-        if (++hazardScanClock >= 10) { // every ~0.5s, catch jars dropped into lava/fire/cactus
+        if (++hazardScanClock >= 10) {  // every ~0.5s, catch jars dropped in lava/fire/cactus
             hazardScanClock = 0;
             scanHazards(event.getServer());
         }
     }
 
-    /** the holy hand grenade snuffs any lash that strays near it while it's live — a bit of anti-magic aura. */
+    /** the grenade snuffs lashes that get near it */
     public static void killLashesNear(ServerLevel level, Vec3 pos, double radius) {
         if (LASHES.isEmpty()) {
             return;
@@ -128,8 +122,7 @@ public final class JarEffects {
                 it.remove();
                 continue;
             }
-            // prioritise the nearest UNPROTECTED player (a lash prefers an easy target). If only protected
-            // players are in reach it still homes on the nearest one, but its hit will be blocked (fizzles).
+            // prefers the nearest unprotected player
             ServerPlayer target = null;
             double best = range * range;
             ServerPlayer fallback = null;
@@ -146,17 +139,17 @@ public final class JarEffects {
                 }
             }
             if (target == null) {
-                target = fallback; // everyone nearby is protected — home in anyway, the hit will fizzle
+                target = fallback;  // everyone's protected, home in anyway, it'll fizzle
             }
             if (target == null) {
-                it.remove(); // no one in reach — it fizzles out (run far enough)
+                it.remove();  // nobody in reach, it fizzles out
                 continue;
             }
             Vec3 to = target.position().add(0, target.getBbHeight() * 0.5, 0);
             Vec3 dir = to.subtract(lash.pos);
             double dist = dir.length();
             if (dist <= 1.1) {
-                applyStored(lash.level, target, lash.effects, lash.ownerName, to, false); // a lash IS blocked by protection
+                applyStored(lash.level, target, lash.effects, lash.ownerName, to, false);  // a lash is blocked by protection
                 lashBurst(lash.level, to, lash.kind);
                 it.remove();
                 continue;
@@ -166,7 +159,7 @@ public final class JarEffects {
         }
     }
 
-    /** jars dropped into a hazard break the same way — you can't quietly bin them. */
+    /** jars dropped in a hazard break the same way, you cant quietly bin them */
     private static void scanHazards(MinecraftServer server) {
         List<ItemEntity> doomed = new ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
@@ -191,7 +184,7 @@ public final class JarEffects {
                 || item.level().getBlockState(item.blockPosition()).is(net.minecraft.world.level.block.Blocks.CACTUS);
     }
 
-    // --- particles ------------------------------------------------------------------------------------
+    // particles
     private static void splashParticles(ServerLevel level, Vec3 pos, int kind, double r) {
         int n = 60;
         for (ParticleOptions p : palette(kind)) {
@@ -212,7 +205,6 @@ public final class JarEffects {
         }
     }
 
-    /** cursed = purple witch stars; Blessed = warm yellow/white; Mixed = all of it. */
     private static ParticleOptions[] palette(int kind) {
         return switch (kind) {
             case JarContents.BLESSED -> new ParticleOptions[]{ParticleTypes.END_ROD, YELLOW, PALE};

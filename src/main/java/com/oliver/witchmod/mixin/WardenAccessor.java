@@ -7,8 +7,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.world.entity.monster.warden.Warden;
 
 /**
- * puppeteer: a warden's tendrils, heart and mood, driven by hand — on a warden puppet's model (the client-side dummy is
- * never ticked) and on the real one as it fights a possession.
+ * puppeteer: a warden's tendrils, heart and mood, driven by hand on the puppet and on a real one fighting a possession
  */
 @Mixin(Warden.class)
 public interface WardenAccessor {

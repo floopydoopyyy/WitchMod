@@ -29,61 +29,34 @@ import net.minecraft.world.phys.Vec3;
 import com.oliver.witchmod.Config;
 
 /**
- * one fake player: a {@link RemotePlayer} that exists ONLY in this client's {@code ClientLevel}, wearing a
- * real online player's skin and nametag.
- *
- * <p><b>Skin and name come free from vanilla, via two different routes.</b> The nametag is just
- * {@code Player.getName()}, which returns the GameProfile's name — so the profile is built with the mirrored
- * player's name but a FRESH random UUID, because reusing their real UUID would collide with the genuine
- * entity in the level's uuid lookup. The skin then can't come from the UUID any more, so {@link #getSkin()}
- * is overridden to hand back the mirrored {@code PlayerInfo}'s skin directly. That one override also settles
- * the body type: {@code EntityRenderDispatcher.getRenderer} picks the slim or wide player renderer from
- * {@code getSkin().model()}.
- *
- * <p><b>Movement is vanilla's, driven by fake key presses — nothing here is hand-rolled.</b> Each behaviour
- * sets only what a real player's inputs set: {@code zza}/{@code xxa} (WASD, as a throttle and a strafe), the
- * look angles (the mouse), {@code jumping}, sneak and sprint. {@link #aiStep()} then hands those to vanilla's
- * own {@code travel()}, which is what supplies acceleration, friction, inertia, gravity, terminal velocity,
- * the 0.6-block step-up, collision and fluid handling. Speed is never a number in this file: it comes from
- * {@code Attributes.MOVEMENT_SPEED}, and {@code setSprinting(true)} applies vanilla's own +30% sprint
- * modifier, so a delusion physically cannot move at a speed a real player couldn't.
- *
- * <p>That last point is load-bearing. An earlier version set the velocity directly and called {@code move()},
- * which meant no acceleration ramp, no friction, gravity that had to be reimplemented, and step-up that only
- * sometimes applied — they hit top speed instantly, skated over gaps and snagged on corners. Feeding vanilla
- * the inputs instead of the answer fixed all of it at once.
- *
- * <p>The one genuinely hand-written piece is the head/body split: real players' bodies lag their head and
- * snap when the twist passes ~50 degrees, and without that a delusion reads as a rotating statue.
+ * one fake player. a remoteplayer that only exists in this client's level, wearing a real player's skin and name
+ * (vanilla gives us both for free). it wanders, mines, dances, twerks, whatever real players do, and stares back if you
+ * watch it too long
  */
 public final class DelusionPlayer extends RemotePlayer {
-    /**
-     * fake entity ids are handed out from the top of the int range downwards. Client-created entities draw
-     * from the same counter the server's ids land in, and {@code ClientLevel.addEntity} DISCARDS whatever
-     * already holds an id — so a low id risks a delusion silently deleting a real entity (or vice versa).
-     */
+    /** fake ids come from the top of the int range down, well clear of real ones */
     private static final AtomicInteger FAKE_IDS = new AtomicInteger(Integer.MAX_VALUE - 1);
 
-    /** throttles, as a fraction of "holding W". Actual speed comes from the movement-speed attribute. */
+    /** fractions of holding w, actual speed is the attribute */
     private static final float FULL_THROTTLE = 1.0F;
-    private static final float SNEAK_THROTTLE = 0.3F;      // vanilla's own slow-movement factor
+    private static final float SNEAK_THROTTLE = 0.3F;       // vanilla's slow movement factor
     private static final float FLY_THROTTLE = 0.6F;
 
-    private static final int JUMP_COOLDOWN_TICKS = 10;     // vanilla's noJumpDelay, which is private
+    private static final int JUMP_COOLDOWN_TICKS = 10;      // vanilla's nojumpdelay, it's private
     private static final int STUCK_WINDOW_TICKS = 12;
-    private static final double STUCK_MIN_TRAVEL = 0.6;    // blocks covered over the window before we care
+    private static final double STUCK_MIN_TRAVEL = 0.6;
 
     private static final float BODY_YAW_LIMIT = 50.0F;
     private static final float BODY_TURN_RATE = 9.0F;
     private static final float LOOK_TURN_RATE = 12.0F;
 
-    /** the behaviours. REALISATION is never rolled — it's earned by being watched. */
+    /** realisation is never rolled, it's earned by watching */
     private enum State {
         IDLE, WANDERING, SPRINTING, SNEAKING, MINING, PUNCHING, WAVING,
         JUMPING, DANCING, TWERKING, SPINNING, FLYING, TELEPORTING, OBSERVING, REALISATION
     }
 
-    /** everything except REALISATION, weighted so the mundane ones carry the illusion. */
+    /** weighted so the boring ones sell it */
     private static final State[] ROLLABLE = {
             State.WANDERING, State.WANDERING, State.WANDERING,
             State.IDLE, State.IDLE,
@@ -109,17 +82,15 @@ public final class DelusionPlayer extends RemotePlayer {
     private int stateDuration = 40;
     private int lifeTicks;
 
-    /** builds while the victim has this one in view, decays when they look away. */
+    /** builds while watched, decays when you look away */
     private double seenScore;
     private int realisationRollCooldown;
 
-    // the "mouse": where it's looking, and where it's easing to.
     private float lookYaw;
     private float lookPitch;
     private float wishYaw;
     private float wishPitch;
 
-    // the "keyboard" for this tick.
     private float headingYaw;
     private float throttle;
     private boolean wishSprint;
@@ -131,7 +102,7 @@ public final class DelusionPlayer extends RemotePlayer {
     private Vec3 stuckAnchor = Vec3.ZERO;
     private int lastAnimatedTick = -1;
 
-    // sporadic-movement state: players don't hold W in a straight line for twenty seconds.
+    // real players dont hold w in a straight line for 20 seconds
     private int pauseTicks;
     private int burstTicks;
 
@@ -146,27 +117,22 @@ public final class DelusionPlayer extends RemotePlayer {
         this.mirrored = mirrored;
         this.rng = RandomSource.create(seed);
         setId(FAKE_IDS.getAndDecrement());
-        // remotePlayer's constructor turns physics off (real ones are positioned entirely by packets). These
-        // walk around under their own steam, so it goes back on. Player.tick re-asserts it every tick anyway,
-        // since isSpectator() is false here, so travel() always collides properly.
+        // remoteplayer turns physics off since packets move real ones, we need it back on
         this.noPhysics = false;
         setInvulnerable(true);
-        // which skin overlay layers to draw is normally SYNCED from the server, and its default is 0 — so
-        // without this every delusion renders with no hat, jacket or sleeve layer, i.e. visibly bald and
-        // wearing the wrong clothes. 0x7F turns on all seven PlayerModelParts.
+        // skin layers are normally synced and default to 0 (bald), so set them all
         getEntityData().set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) 0x7F);
     }
 
-    /** the whole point: this fake wears a real player's skin, and with it their slim/wide body type. */
+    /** wears their skin, so their slim/wide body type too */
     @Override
     public PlayerSkin getSkin() {
         return mirrored.getSkin();
     }
 
     /**
-     * never let vanilla's crosshair pick one. If it did, attacking would send the SERVER an interact packet
-     * naming an entity id it has never heard of — the swing is ray-traced against delusions separately in
-     * {@link DelusionManager} instead.
+     * never let vanilla's crosshair pick one, attacking it would send the server an interact for an entity that doesnt
+     * exist
      */
     @Override
     public boolean isPickable() {
@@ -178,31 +144,18 @@ public final class DelusionPlayer extends RemotePlayer {
         return false;
     }
 
-    /** they'd shove the real player around, which the server would immediately correct. */
+    /** they'd shove the real player and the server would correct it */
     @Override
     protected void pushEntities() {
     }
 
-    /**
-     * <b>Required, or they do not move at all.</b> {@code LivingEntity.travel} wraps its ENTIRE body in this
-     * check, and the default resolves to {@code !level.isClientSide} — false for anything client-side. Real
-     * remote players don't care, because their positions arrive in packets rather than being simulated; a
-     * delusion is simulated wholly and only by this client, so it genuinely IS locally controlled and has to
-     * say so. Without it {@code travel()} is called every tick and silently does nothing.
-     */
+    /** required or they dont move at all, travel skips non-controlled entities */
     @Override
     public boolean isControlledByLocalInstance() {
         return true;
     }
 
-    /**
-     * <b>Guarded to once per tick, or the limbs swing at double speed.</b> {@code LivingEntity.travel} ends
-     * by calling this itself, and {@code RemotePlayer.tick} then calls it a second time. For a genuine remote
-     * player that's harmless — their {@code travel()} never runs, which is exactly WHY RemotePlayer has that
-     * line — but a delusion runs both, and {@code WalkAnimationState.update} advances the limb phase on every
-     * call. Two calls per tick means arms and legs cycling twice as fast as the distance covered warrants,
-     * which is an instant tell. Whichever call lands first wins; the second is dropped.
-     */
+    /** guarded to once per tick or the limbs swing at double speed */
     @Override
     public void calculateEntityAnimation(boolean includeHeight) {
         if (lastAnimatedTick == tickCount) {
@@ -212,7 +165,7 @@ public final class DelusionPlayer extends RemotePlayer {
         super.calculateEntityAnimation(includeHeight);
     }
 
-    /** the mirrored player's gamemode is none of this fake's business — it must always render solid. */
+    /** always solid, the copied player's gamemode doesnt matter */
     @Override
     public boolean isSpectator() {
         return false;
@@ -223,10 +176,7 @@ public final class DelusionPlayer extends RemotePlayer {
         return false;
     }
 
-    /**
-     * pins this fake into a dead-still STARE at the victim (the Dweller mimic uses this): no wandering, no
-     * player-business — just an impostor standing unnaturally still, watching you. Behaviour, not a scare.
-     */
+    /** pins it in a dead still stare (the dweller mimic uses this) */
     private boolean stalkerStare;
 
     public void setStalkerStare(boolean v) {
@@ -242,7 +192,7 @@ public final class DelusionPlayer extends RemotePlayer {
         lifeTicks++;
 
         if (stalkerStare) {
-            // stand still and slowly turn to keep facing the victim — unblinking, unmoving, wrong.
+            // stand still and keep facing the victim, unblinking, wrong
             throttle = 0.0F;
             wishSprint = false;
             wishJump = false;
@@ -273,21 +223,12 @@ public final class DelusionPlayer extends RemotePlayer {
         applyRotation();
         applyInputs();
 
-        super.tick();   // vanilla ticks the player, aiStep below does the actual moving
+        super.tick();
 
         checkStuck();
     }
 
-    /**
-     * vanilla's movement, minus the parts that only make sense for a genuinely remote player.
-     *
-     * <p>{@code RemotePlayer.aiStep} exists to interpolate toward positions the server sent, and never calls
-     * {@code travel()} at all — so inheriting it means no physics whatsoever. {@code LivingEntity.aiStep}
-     * can't simply be called in its place either: on the client it damps velocity by 0.98 every tick (the
-     * drift correction for entities being lerped from packets), which would quietly make every delusion
-     * slower than the real thing. So this runs the parts that matter — jump, then {@code travel()} — and
-     * lets vanilla own acceleration, friction, gravity, step-up and collision.
-     */
+    /** vanilla movement minus the bits that only make sense for a real remote player */
     @Override
     public void aiStep() {
         this.oBob = this.bob;
@@ -300,8 +241,7 @@ public final class DelusionPlayer extends RemotePlayer {
             this.jumpFromGround();
             jumpCooldown = JUMP_COOLDOWN_TICKS;
         }
-        // creative-style flight gets its lift the same way LocalPlayer does — a direct nudge before travel,
-        // which Player.travel then decays by 0.6 each tick.
+        // flight gets its lift the same way localplayer does
         if (getAbilities().flying && flyClimb != 0) {
             setDeltaMovement(getDeltaMovement().add(0.0, flyClimb * getAbilities().getFlyingSpeed() * 3.0, 0.0));
         }
@@ -315,10 +255,6 @@ public final class DelusionPlayer extends RemotePlayer {
         this.bob = this.bob + (ground - this.bob) * 0.4F;
     }
 
-    /**
-     * turns "walk toward {@code headingYaw} while looking at {@code lookYaw}" into the strafe/forward pair a
-     * real player would be holding, since {@code moveRelative} rotates the input by the entity's yaw.
-     */
     private void applyInputs() {
         setSprinting(wishSprint);
         setJumping(wishJump);
@@ -333,15 +269,7 @@ public final class DelusionPlayer extends RemotePlayer {
         this.xxa = (float) (-Math.sin(offset) * throttle);
     }
 
-    /**
-     * terrain handling, and the reason they stop snagging on hillsides. Vanilla's step-up only clears 0.6 of
-     * a block, so a full block — a hill, a ledge, a single cobble someone left — stops a walker dead. Players
-     * don't stop, they jump, and they start the jump BEFORE they're touching the thing.
-     *
-     * <p>So this fires on either signal: a look-ahead that spots a full block in the way with clear air above
-     * it, and vanilla's own {@code horizontalCollision} from last tick as the backstop for anything the
-     * look-ahead misses (corners, fences, odd shapes).
-     */
+    /** vanilla step-up only clears half a block so it jumps over the rest */
     private void climbObstacles() {
         if (throttle <= 0.001F || getAbilities().flying || !onGround()) {
             return;
@@ -351,7 +279,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /** A full block at foot height in the direction of travel, with room to land on top of it. */
     private boolean blockedAhead() {
         double rad = Math.toRadians(headingYaw);
         double ahead = 0.7;
@@ -368,10 +295,7 @@ public final class DelusionPlayer extends RemotePlayer {
         return level().getBlockState(pos).getCollisionShape(level(), pos).isEmpty();
     }
 
-    /**
-     * last resort. If a run of jumping and shoving hasn't actually got us anywhere over the whole window,
-     * it's not a step — it's a wall — so give up on this direction and head somewhere else.
-     */
+    /** last resort: if it's still stuck after all that, teleport it a bit */
     private void checkStuck() {
         if (throttle <= 0.001F || getAbilities().flying) {
             stuckTicks = 0;
@@ -390,8 +314,6 @@ public final class DelusionPlayer extends RemotePlayer {
             wishYaw = headingYaw;
         }
     }
-
-    // --- The behaviours --------------------------------------------------------------------------------
 
     private void pickState() {
         enter(ROLLABLE[rng.nextInt(ROLLABLE.length)]);
@@ -414,8 +336,8 @@ public final class DelusionPlayer extends RemotePlayer {
             case TELEPORTING -> 20 + rng.nextInt(40);
             case WAVING -> 30 + rng.nextInt(40);
             case SPINNING -> 30 + rng.nextInt(50);
-            case OBSERVING -> 140 + rng.nextInt(180);   // a long, patient stare
-            case REALISATION -> Integer.MAX_VALUE;   // driven by its own phases
+            case OBSERVING -> 140 + rng.nextInt(180);
+            case REALISATION -> Integer.MAX_VALUE;
             default -> base / 2 + rng.nextInt(base);
         };
 
@@ -452,7 +374,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /** standing about, glancing around now and then — the small mouse movements nobody makes on purpose. */
     private void tickIdle() {
         if (stateTicks % (20 + rng.nextInt(40)) == 0) {
             wishYaw = lookYaw + (rng.nextFloat() - 0.5F) * 120.0F;
@@ -460,13 +381,7 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /**
-     * walking, but never in a clean line. Nobody holds W for twenty seconds: they stop to look at something,
-     * break into a jog, hop over nothing in particular, and drift off course constantly. The irregularity is
-     * doing as much work here as the speed is.
-     */
     private void tickWalk(boolean sprint) {
-        // stopped to look at something.
         if (pauseTicks > 0) {
             pauseTicks--;
             wishPitch = (float) Math.sin(stateTicks / 9.0) * 14.0F;
@@ -478,7 +393,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
 
         throttle = FULL_THROTTLE;
-        // an unprompted jog, even mid-walk — and a walker who breaks into one is very hard to read as fake.
         if (burstTicks > 0) {
             burstTicks--;
             wishSprint = true;
@@ -488,16 +402,13 @@ public final class DelusionPlayer extends RemotePlayer {
                 burstTicks = 20 + rng.nextInt(45);
             }
         }
-        // A hop over nothing, the way people idly do.
         if (rng.nextInt(280) == 0) {
             wishJump = true;
         }
 
-        // A course correction every couple of seconds — real players don't hold one heading forever.
         if (stateTicks % (wishSprint ? 60 : 40) == 0) {
             headingYaw += (rng.nextFloat() - 0.5F) * (wishSprint ? 40.0F : 80.0F);
         }
-        // the head drifts a little off the direction of travel, as though watching the scenery go past.
         wishYaw = headingYaw + (float) Math.sin(stateTicks / 22.0) * 12.0F;
         wishPitch = (float) Math.sin(stateTicks / 31.0) * 6.0F;
         footsteps(wishSprint ? 6 : 9);
@@ -517,11 +428,6 @@ public final class DelusionPlayer extends RemotePlayer {
         footsteps(14);
     }
 
-    /**
-     * chipping away at a block: the arm swings on the vanilla mining cadence, the block's own hit sound
-     * plays, and the cracking overlay really does creep across it — {@code destroyBlockProgress} is a
-     * client-side renderer call, so the illusion costs the world nothing.
-     */
     private void tickMining() {
         if (miningPos == null) {
             miningPos = findMinableBlock();
@@ -542,7 +448,6 @@ public final class DelusionPlayer extends RemotePlayer {
             swing(InteractionHand.MAIN_HAND);
             playAt(mined.getSoundType(level(), miningPos, this).getHitSound(), 0.25F, 0.5F);
         }
-        // crack it open over ~2s, break it, then start on it again — as if working through a seam.
         if (stateTicks % 8 == 0) {
             miningStage++;
             if (miningStage > 9) {
@@ -567,7 +472,7 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /** locked onto you, arm going like a metronome. There is no wave animation — this IS how players wave. */
+    /** there's no wave animation, this is how players wave */
     private void tickWaving(LocalPlayer victim) {
         faceEntity(victim);
         if (stateTicks % 4 == 0) {
@@ -582,7 +487,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /** strafe-spam plus jumps and a swinging camera — the universal "I'm bored in a lobby" dance. */
     private void tickDancing() {
         headingYaw = lookYaw + ((stateTicks / 6) % 2 == 0 ? 90.0F : -90.0F);
         throttle = FULL_THROTTLE;
@@ -597,7 +501,7 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    /** crouch spam, aimed squarely at you. Authenticity demanded it. */
+    /** authenticity demanded it */
     private void tickTwerking(LocalPlayer victim) {
         faceEntity(victim);
         boolean down = (stateTicks / 3) % 2 == 0;
@@ -605,14 +509,12 @@ public final class DelusionPlayer extends RemotePlayer {
         setPose(down ? Pose.CROUCHING : Pose.STANDING);
     }
 
-    /** someone yanking the mouse in a circle. The body chases the head, which is what sells it. */
     private void tickSpinning() {
         lookYaw += 24.0F + rng.nextFloat() * 10.0F;
         wishYaw = lookYaw;
         wishPitch = (float) Math.sin(stateTicks / 8.0) * 20.0F;
     }
 
-    /** drifting along a few blocks up, holding jump or sneak to hold its height, exactly like creative flight. */
     private void tickFlying() {
         getAbilities().flying = true;
         throttle = FLY_THROTTLE;
@@ -627,12 +529,6 @@ public final class DelusionPlayer extends RemotePlayer {
         wishYaw = headingYaw;
     }
 
-    /**
-     * closes the distance and then just... watches. Deliberately the quietest state in the set: it walks in
-     * at an ordinary pace with ordinary footsteps, and once it's near enough it stops dead and does nothing
-     * at all — no swinging, no fidgeting, no sound. Everything else a delusion does is a person being
-     * oblivious to you; this is the one that isn't.
-     */
     private void tickObserving(LocalPlayer victim) {
         faceEntity(victim);
         double want = Config.DELUSIONS_OBSERVE_DISTANCE.get();
@@ -641,10 +537,8 @@ public final class DelusionPlayer extends RemotePlayer {
             throttle = FULL_THROTTLE;
             footsteps(9);
         }
-        // otherwise: stand perfectly still and stare. The stillness IS the behaviour.
     }
 
-    /** A couple of pearl-style hops, with the sound and particles at BOTH ends so it reads as a teleport. */
     private void tickTeleporting() {
         if (stateTicks % 14 != 0) {
             return;
@@ -661,7 +555,7 @@ public final class DelusionPlayer extends RemotePlayer {
             if (ny != null) {
                 setPos(nx, ny, nz);
                 setDeltaMovement(Vec3.ZERO);
-                // without this it INTERPOLATES across the gap and slides there like a ghost on rails.
+                // or it interpolates across the gap and slides there
                 setOldPosAndRot();
                 stuckAnchor = position();
                 break;
@@ -671,10 +565,7 @@ public final class DelusionPlayer extends RemotePlayer {
         playAt(SoundEvents.ENDERMAN_TELEPORT, 0.7F, 1.0F);
     }
 
-    /**
-     * it knows. Turn (fast, but not a snap — a snap looks like a teleport), stare, then either evaporate
-     * where it stands or come straight at you.
-     */
+    /** it knows. turn, stare, then either vanish or come closer */
     private void tickRealisation(LocalPlayer victim) {
         faceEntity(victim);
         switch (realisePhase) {
@@ -709,8 +600,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
     }
 
-    // --- Rotation, and the small world queries the behaviours need --------------------------------------
-
     private void applyRotation() {
         lookYaw = approach(lookYaw, wishYaw, LOOK_TURN_RATE);
         lookPitch = Mth.clamp(approach(lookPitch, wishPitch, LOOK_TURN_RATE), -80.0F, 80.0F);
@@ -721,7 +610,7 @@ public final class DelusionPlayer extends RemotePlayer {
         if (throttle > 0.001F) {
             this.yBodyRot = approach(this.yBodyRot, headingYaw, BODY_TURN_RATE);
         }
-        // A real player's body only follows once the neck runs out of twist.
+        // the body only follows once the neck runs out of twist
         float twist = Mth.wrapDegrees(lookYaw - this.yBodyRot);
         if (Math.abs(twist) > BODY_YAW_LIMIT) {
             this.yBodyRot += twist - Math.copySign(BODY_YAW_LIMIT, twist);
@@ -747,7 +636,6 @@ public final class DelusionPlayer extends RemotePlayer {
         wishPitch = (float) (-(Mth.atan2(delta.y, flat) * (180.0 / Math.PI)));
     }
 
-    /** A solid block within arm's reach — preferring one at foot level, like someone digging in. */
     private BlockPos findMinableBlock() {
         BlockPos origin = blockPosition();
         for (int attempt = 0; attempt < 24; attempt++) {
@@ -764,15 +652,13 @@ public final class DelusionPlayer extends RemotePlayer {
 
     private void clearMining() {
         if (miningPos != null) {
-            // anything outside 0..9 removes the overlay. Leaving it set would stick a crack on that block
-            // for the rest of the session.
+            // outside 0..9 clears it, otherwise the crack sticks around forever
             Minecraft.getInstance().levelRenderer.destroyBlockProgress(getId(), miningPos, -1);
             miningPos = null;
         }
         miningStage = 0;
     }
 
-    /** called when the delusion goes away, however it goes away. */
     void cleanUp() {
         clearMining();
     }
@@ -788,7 +674,6 @@ public final class DelusionPlayer extends RemotePlayer {
         return getY();
     }
 
-    /** the Y a player would stand at over this column, or null if there's nowhere sensible nearby. */
     private Double standableY(double x, double z, double nearY) {
         BlockPos base = BlockPos.containing(x, nearY, z);
         for (int dy = 3; dy >= -6; dy--) {
@@ -802,8 +687,6 @@ public final class DelusionPlayer extends RemotePlayer {
         }
         return null;
     }
-
-    // --- Presentation ----------------------------------------------------------------------------------
 
     private void footsteps(int interval) {
         if (!onGround() || stateTicks % interval != 0) {
@@ -858,9 +741,7 @@ public final class DelusionPlayer extends RemotePlayer {
         level().playLocalSound(getX(), getY(), getZ(), sound, SoundSource.PLAYERS, volume, pitch, false);
     }
 
-    // --- Being watched ---------------------------------------------------------------------------------
-
-    /** feeds the realisation timer. Builds fast while watched, bleeds away slowly when you look elsewhere. */
+    /** builds fast while watched, bleeds away slowly */
     void updateSeen(boolean visible) {
         if (visible) {
             seenScore += 1.0;

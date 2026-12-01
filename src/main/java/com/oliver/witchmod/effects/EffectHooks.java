@@ -50,13 +50,8 @@ import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * the one listener per game event that hands it to the {@link Effect} hooks of whoever it concerns — the
- * victim, the attacker, the breaker. each player's active effects are walked in hook order (cached on
- * {@link ActiveEffects}), so an event costs one attachment lookup however many effects there are. dispatch stops
- * once an effect cancels the event, the same rule neoforge applies between listeners.
- *
- * <p>events that aren't about the effect holder (a mob's death, a spawn, a nearby explosion) stay as small
- * listeners in the effect's own class.
+ * one listener per game event that hands it to the hooks of whoever's involved. keeps every effect from registering its
+ * own listeners
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class EffectHooks {
@@ -67,22 +62,13 @@ public final class EffectHooks {
         void call(Effect effect, ServerPlayer self);
     }
 
-    /** set by {@link #consumeHit()} during a damage dispatch. */
     private static boolean consumed;
 
-    /**
-     * from {@link Effect#onHurt}: this hit is held back for later (bedrock moment's bluetooth / delay), so no other
-     * effect reacts to it now — they will when it's really delivered.
-     */
+    /** from onhurt: this hit's held back for later (bedrock's delayed damage) */
     public static void consumeHit() {
         consumed = true;
     }
 
-    /**
-     * calls {@code hook} on each of {@code entity}'s active effects, if it's a server player.
-     *
-     * @return true if dispatch stopped early (the event was cancelled or the hit consumed)
-     */
     private static boolean dispatch(@Nullable Entity entity, @Nullable Event event, Hook hook) {
         if (!(entity instanceof ServerPlayer self)) {
             return false;
@@ -94,7 +80,7 @@ public final class EffectHooks {
         ICancellableEvent cancellable = event instanceof ICancellableEvent c ? c : null;
         for (ActiveEffects.Hooked entry : active.hooked()) {
             if (!active.isActive(entry.id())) {
-                continue; // removed by an earlier hook this event
+                continue;  // removed by an earlier hook this event
             }
             hook.call(entry.effect(), self);
             if (consumed || cancellable != null && cancellable.isCanceled()) {
@@ -103,8 +89,6 @@ public final class EffectHooks {
         }
         return false;
     }
-
-    // ---- damage ----
 
     @SubscribeEvent
     static void onIncomingDamage(LivingIncomingDamageEvent event) {
@@ -138,7 +122,7 @@ public final class EffectHooks {
     static void onDeath(LivingDeathEvent event) {
         LivingEntity dead = event.getEntity();
         if (dead instanceof ServerPlayer player) {
-            // anything that cheats death goes first; a death that didn't happen isn't heard by anything else
+            // death cheats go first, a death that didnt happen isn't heard by anything else
             if (dispatch(player, event, (e, self) -> {
                 if (e.cheatsDeath(self, event)) {
                     event.setCanceled(true);
@@ -183,8 +167,6 @@ public final class EffectHooks {
     static void onMobEffect(MobEffectEvent.Applicable event) {
         dispatch(event.getEntity(), event, (e, self) -> e.onMobEffect(self, event));
     }
-
-    // ---- doing things ----
 
     @SubscribeEvent
     static void onAttack(AttackEntityEvent event) {

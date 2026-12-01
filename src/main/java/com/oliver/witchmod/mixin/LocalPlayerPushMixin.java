@@ -10,8 +10,8 @@ import net.minecraft.client.player.LocalPlayer;
 import com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetSenses;
 
 /**
- * puppeteer: a silverfish puppet hidden inside a stone block (or an endermite burrowing through rock) must stay there —
- * vanilla nudges a local player out of any block it's stuck in, so that nudge is skipped meanwhile.
+ * puppeteer: vanilla nudges the local player out of blocks, skip that while a silverfish is hiding or an endermite's
+ * burrowing
  */
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerPushMixin {

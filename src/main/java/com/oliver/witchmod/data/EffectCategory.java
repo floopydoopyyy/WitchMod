@@ -1,6 +1,6 @@
 package com.oliver.witchmod.data;
 
-/** curse vs blessing — the only thing that distinguishes them; everything else (items, machinery) is shared. */
+/** curse or blessing, that's literally the only difference */
 public enum EffectCategory {
     CURSE,
     BLESSING

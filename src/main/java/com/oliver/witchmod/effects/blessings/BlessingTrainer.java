@@ -17,24 +17,17 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerData;
 import com.oliver.witchmod.WitchMod;
 
-/**
- * A coach for your trade partners: villagers gain {@code trainerVillagerXpMultiplier}× the XP from YOUR trades, so they level up
- * their profession far faster. Applied in the hook below on
- * {@code TradeWithVillagerEvent}. The old prototype's trickle of player XP is dropped — the spec is about the
- * villager's XP, not yours.
- */
+/** a coach for your trade partners. villagers get way more xp from your trades and level up fast */
 public final class BlessingTrainer extends Effect {
     public BlessingTrainer() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 24, () -> Items.EXPERIENCE_BOTTLE);
     }
 
-    /** you find out the first time a trade juices a villager's progress (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** villagers gain extra xp from your trades and level up fast — the whole crowd learns. */
     @Override
     public void onTrade(ServerPlayer self, TradeWithVillagerEvent event) {
         if (!(event.getAbstractVillager() instanceof Villager villager)) {
@@ -56,7 +49,6 @@ public final class BlessingTrainer extends Effect {
         markDiscoveredByVictim(self);
     }
 
-    /** add coached xp to one villager, schedule its fast level-up, and (for the traded one) live-update the screen. */
     private static void coachVillager(ServerPlayer player, Villager villager, int extra, boolean traded) {
         villager.setVillagerXp(villager.getVillagerXp() + extra);
         scheduleVillagerLevelUp(villager);
@@ -64,17 +56,14 @@ public final class BlessingTrainer extends Effect {
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(),
                 villager.getY() + villager.getBbHeight() * 0.6, villager.getZ(), traded ? 14 : 8, 0.4, 0.5, 0.4, 0.0);
         level.playSound(null, villager.blockPosition(), SoundEvents.VILLAGER_CELEBRATE, SoundSource.NEUTRAL, 0.6F, 1.2F);
-        // the traded villager's screen keeps the xp it synced at open — re-push so its bar fills live (showProgress
-        // hard true: a villager always shows the bar; the server menu's own flag reads false and hid it)
+        // the open screen keeps the xp it synced at open, re-push so the bar fills live
         if (traded && player.containerMenu instanceof net.minecraft.world.inventory.MerchantMenu menu) {
             player.sendMerchantOffers(menu.containerId, villager.getOffers(),
                     villager.getVillagerData().getLevel(), villager.getVillagerXp(), true, menu.canRestock());
         }
     }
 
-    // villager's private level-up scheduling fields, resolved once. the same pair vanilla's rewardTradeXp writes:
-    // the flag says "level up on the next merchant update" and the timer (which only counts down while you're NOT
-    // trading with it) delays it a beat, so trades don't regenerate out from under your open screen.
+    // villager's private level up fields, same ones vanilla's rewardtradexp uses, resolved once
     private static java.lang.reflect.Field villagerLevelUpFlag;
     private static java.lang.reflect.Field villagerUpdateTimer;
     private static boolean villagerFieldsResolved;
@@ -95,10 +84,6 @@ public final class BlessingTrainer extends Effect {
         }
     }
 
-    /**
-     * if the villager's xp is now at/over its level-up threshold, schedule the profession level-up exactly the
-     * way vanilla does — needed because vanilla's own check ran on the base xp before this event fired.
-     */
     private static void scheduleVillagerLevelUp(Villager villager) {
         int level = villager.getVillagerData().getLevel();
         if (!VillagerData.canLevelUp(level) || villager.getVillagerXp() < VillagerData.getMaxXpPerLevel(level)) {
@@ -109,7 +94,7 @@ public final class BlessingTrainer extends Effect {
             return;
         }
         try {
-            if (!villagerLevelUpFlag.getBoolean(villager)) { // don't reset an already-scheduled level-up
+            if (!villagerLevelUpFlag.getBoolean(villager)) {  // dont reset one that's already scheduled
                 villagerLevelUpFlag.setBoolean(villager, true);
                 villagerUpdateTimer.setInt(villager, Config.TRAINER_LEVELUP_DELAY_TICKS.get());
             }

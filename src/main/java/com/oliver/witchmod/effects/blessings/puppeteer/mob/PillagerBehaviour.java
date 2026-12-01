@@ -14,18 +14,16 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Possession.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetCombat.*;
 
-/** puppeteer: the pillager puppet. */
+/**
+ * the pillager. a crossbow in every hotbar slot, a bottomless quiver, no melee. bolts hit a bit harder and nobody keeps
+ * them
+ */
 public final class PillagerBehaviour implements PuppetBehaviour {
     public static final PillagerBehaviour INSTANCE = new PillagerBehaviour();
 
     private PillagerBehaviour() {}
 
-    // --- pillager -----------------------------------------------------------------------------------
-
-    /**
-     * pillager: a real crossbow in every hotbar slot (unbreakable puppet tools) and a quiver that never runs dry — so
-     * loading, firing and every crossbow blessing work exactly as normal. its bolts are boosted in onArrowSpawn.
-     */
+    /** unbreakable puppet tools, a quiver that never runs out */
     private static void giveCrossbowKit(ServerPlayer player) {
         ItemStack crossbow = new ItemStack(Items.CROSSBOW);
         crossbow.set(net.minecraft.core.component.DataComponents.UNBREAKABLE, new net.minecraft.world.item.component.Unbreakable(false));
@@ -36,7 +34,6 @@ public final class PillagerBehaviour implements PuppetBehaviour {
         refillQuiver(player);
     }
 
-    /** the pillager's bottomless quiver: a puppet-tool stack of arrows, topped back up as it's used. */
     private static void refillQuiver(ServerPlayer player) {
         ItemStack quiver = player.getInventory().getItem(9);
         if (quiver.is(Items.ARROW) && isPuppetTool(quiver) && quiver.getCount() >= 32) {
@@ -53,13 +50,11 @@ public final class PillagerBehaviour implements PuppetBehaviour {
         refillQuiver(player);
     }
 
-    /** real crossbows on the hotbar. */
     @Override
     public void giveKit(ServerPlayer player, PuppetType type) {
         giveCrossbowKit(player);
     }
 
-    /** no melee: the crossbow's the weapon. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
@@ -70,7 +65,6 @@ public final class PillagerBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** its bolts hit a little harder — and nobody gets to keep them. */
     @Override
     public void arrowFired(ServerPlayer player, PuppetType type, Arrow arrow) {
         arrow.setBaseDamage(arrow.getBaseDamage() * Config.PUPPETEER_PILLAGER_BOLT_DAMAGE.get());

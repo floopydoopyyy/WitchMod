@@ -26,19 +26,11 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * boing. You're
- * made of rubber:
- * <ul>
- *   <li><b>Fall-immune and you REBOUND</b>, and repeatedly jumping BUILDS height (the movement physics —
- *       floor/wall/ceiling rebounds — run client-side off the synced flag, see {@code ClientCurseHandler.tickBouncy}).</li>
- *   <li><b>Barge into a crowd</b> and they ping off; even WALKING into something gives it a nudge, and sprinting
- *       flings it. Things that sprint into you bounce off too.</li>
- *   <li><b>A built-in "get off me"</b> — anything that melees you bounces straight back.</li>
- * </ul>
- * Custom boing sound (3 variants) supplied.
+ * boing. you're made of rubber: no fall damage, you rebound off everything (client side physics), bump into people and
+ * they ping off, hit you and you ping back. jumping repeatedly builds height
  */
 public final class CurseBouncy extends Effect {
-    /** entity uuid -> game tick it may be bounced again (so a pinned entity isn't launched every tick). */
+    /** so a pinned entity isnt launched every tick */
     private static final Map<UUID, Long> BOUNCE_COOLDOWN = EffectState.saved("bouncy/bounce_cooldown", Codec.LONG);
     private static final int BOUNCE_COOLDOWN_TICKS = 8;
 
@@ -49,7 +41,6 @@ public final class CurseBouncy extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 28, () -> Items.SLIME_BALL);
     }
 
-    /** you find out the first time you boing off anything — a floor, a wall, or somebody (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -68,7 +59,6 @@ public final class CurseBouncy extends Effect {
                 net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH, JUMP_ID);
     }
 
-    /** rubber legs: you spring HIGHER too. A transient JUMP_STRENGTH modifier, re-asserted each tick. */
     private static void applyJump(ServerPlayer target) {
         var jump = target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
         if (jump != null && !jump.hasModifier(JUMP_ID)) {
@@ -80,8 +70,8 @@ public final class CurseBouncy extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        applyJump(target); // re-assert the transient jump modifier (survives reload)
-        // 2 = the low-gravity synergy is live (client reads it to rebound harder); 1 = plain bouncy.
+        applyJump(target);  // reassert the transient jump modifier
+        // 2 = low gravity synergy (rebounds harder), 1 = plain
         target.setData(WitchModAttachments.BOUNCY_ACTIVE,
                 com.oliver.witchmod.synergy.Synergies.BOUNCINESS.activeFor(target) ? 2 : 1);
         ServerLevel level = target.serverLevel();
@@ -96,14 +86,13 @@ public final class CurseBouncy extends Effect {
                 target.getBoundingBox().inflate(0.25), e -> e != target && e.isAlive())) {
             boolean otherCharging = closingSpeedSqr(other, target) > collisionSpeedSqr;
             if (sprinting || otherCharging) {
-                bounceAway(target, other, force);           // full fling
+                bounceAway(target, other, force);            // full fling
             } else if (walking) {
-                bounceAway(target, other, walkForce);        // a slight nudge just from walking into them
+                bounceAway(target, other, walkForce);         // a slight nudge just from walking into them
             }
         }
     }
 
-    /** the squared speed at which {@code mover} is closing on {@code toward} (0 if moving away). */
     private static double closingSpeedSqr(LivingEntity mover, LivingEntity toward) {
         Vec3 vel = mover.getDeltaMovement();
         Vec3 dir = toward.position().subtract(mover.position());
@@ -114,7 +103,6 @@ public final class CurseBouncy extends Effect {
         return closing > 0 ? closing * closing : 0.0;
     }
 
-    /** fling {@code victim} away from {@code source} horizontally (plus a hop), with a boing. Respects a short cooldown. */
     public static void bounceAway(ServerPlayer source, LivingEntity victim, double force) {
         long now = source.serverLevel().getGameTime();
         Long ready = BOUNCE_COOLDOWN.get(victim.getUUID());
@@ -136,7 +124,7 @@ public final class CurseBouncy extends Effect {
         victim.setDeltaMovement(victim.getDeltaMovement().add(push));
         victim.hurtMarked = true;
         boing(source.serverLevel(), victim.getX(), victim.getY() + victim.getBbHeight() * 0.5, victim.getZ());
-        Curses.BOUNCY.get().markDiscoveredByVictim(source); // discover on entity bounces too, not just falls
+        Curses.BOUNCY.get().markDiscoveredByVictim(source);  // discovered on entity bounces too
     }
 
     private static void boing(ServerLevel level, double x, double y, double z) {
@@ -145,7 +133,6 @@ public final class CurseBouncy extends Effect {
         level.sendParticles(ParticleTypes.ITEM_SLIME, x, y + 0.2, z, 8, 0.3, 0.2, 0.3, 0.02);
     }
 
-    /** "get off me": whatever melees you pings straight back off your rubbery hide. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (event.getSource().getDirectEntity() instanceof LivingEntity attacker && attacker != self) {
@@ -154,7 +141,7 @@ public final class CurseBouncy extends Effect {
         }
     }
 
-    /** fall damage negated; the rebound itself is client-side (ClientCurseHandler.tickBouncy) so jumps can build height. */
+    /** the rebound's client side so jumps feel right */
     @Override
     public void onFall(ServerPlayer self, LivingFallEvent event) {
         event.setDamageMultiplier(0.0F);

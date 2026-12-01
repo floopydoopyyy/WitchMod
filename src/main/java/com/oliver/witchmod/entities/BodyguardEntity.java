@@ -42,22 +42,16 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.BodyguardLines;
 
 /**
- * the bodyguard — an armoured sunglasses-skeleton bound to the blessed player (the anchor). escalates
- * warning → aggression → attacking on anyone who crowds/hits the anchor, narrating as it goes; never
- * retaliates against the anchor. a {@link PathfinderMob}, not an {@code Enemy}, so golems ignore it and it
- * doesn't burn; all movement is manual so nothing vanilla can make it target the anchor by accident.
+ * the bodyguard. an armoured skeleton in sunglasses bound to whoever hired him. warns people crowding you, gets
+ * aggressive, then draws steel. narrates the whole time. never turns on you. a pathfindermob not an enemy so golems
+ * leave him alone
  */
 public final class BodyguardEntity extends PathfinderMob {
     public enum State { FOLLOWING, WARNING, AGGRESSION, ATTACKING }
 
     private static final double REACH = 2.5;
 
-    /**
-     * anchor UUID -> the ONE bodyguard that currently belongs to them. A freshly-summoned bodyguard
-     * {@link #claim}s its anchor here; any older one, on its next tick, sees the entry no longer points at it
-     * and discards itself. That self-healing is what actually kills the duplication across death/relog — the
-     * newest summon always wins and leftovers evaporate, no matter how they came to coexist.
-     */
+    /** anchor -> the one bodyguard that's theirs, a newer one claims it and older ones vanish */
     private static final Map<UUID, UUID> CANONICAL = new HashMap<>();
 
     public static void claim(UUID anchorId, UUID bodyguardId) {
@@ -81,8 +75,7 @@ public final class BodyguardEntity extends PathfinderMob {
 
     private final List<String> pendingLines = new ArrayList<>();
     private int lineGap;
-    /** ticks until the next dialogue TREE may start. Only ever set when a tree starts (or an ATTACK forces
-     *  a line) — never on a plain state change, which is what stopped the constant chatter. */
+    /** only set when a tree starts, so state flicker cant spam lines */
     private int speakCooldown;
     private int warningHitCooldown;
     private int attackCooldown;
@@ -90,13 +83,12 @@ public final class BodyguardEntity extends PathfinderMob {
     private int struggleCooldown;
     private int recentTeleports;
     private long teleportWindowStart;
-    /** how long the current intruder has been crowding in AGGRESSION — past patience, steel comes out. */
     private int aggressionTicks;
-    /** verbal warnings actually delivered to the current focus — patience won't draw steel below the minimum. */
+    /** patience wont draw steel below a minimum number of warnings */
     private int warningsSpoken;
     @Nullable
     private UUID warnedFocus;
-    /** true when the current focus is a genuine attacker (chase it on the longer threat leash), not an intruder. */
+    /** a real attacker (longer leash) vs someone just crowding */
     private boolean focusIsThreat;
     private boolean configured;
 
@@ -108,23 +100,13 @@ public final class BodyguardEntity extends PathfinderMob {
         equipArmour();
     }
 
-    /**
-     * ⚠ TRANSIENT — never written to disk. This is what stops it duplicating: the entity keeps up with the
-     * anchor by teleporting, so it only ever unloads when the anchor's chunks do (logout / death far away /
-     * dimension change) — and because it isn't saved, it simply vanishes then, leaving no orphan for the
-     * blessing to double up on when it re-summons. (Earlier it was persistence-required and saved, so a
-     * relog/death left a copy behind AND a fresh one got summoned.)
-     */
+    /** never saved to disk, that's what stops him duplicating. the blessing resummons him */
     @Override
     public boolean shouldBeSaved() {
         return false;
     }
 
-    /**
-     * ⚠ Built at MOD-LOAD time, before configs exist — so these are plain literals (the config defaults). The
-     * config-tunable values are re-applied from {@link Config} at spawn time in {@link #applyConfig}, once the
-     * config is actually loaded (same reason the Tax Man's attributes are literals).
-     */
+    /** built at mod load before configs exist, so literals here, the real values get pushed in later */
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 60.0)
@@ -136,7 +118,6 @@ public final class BodyguardEntity extends PathfinderMob {
                 .add(Attributes.STEP_HEIGHT, 1.0);
     }
 
-    /** push the config-tunable attribute values onto this instance (config IS loaded by spawn time). */
     private void applyConfig() {
         setBase(Attributes.MAX_HEALTH, Config.BODYGUARD_HEALTH.get());
         setBase(Attributes.ATTACK_DAMAGE, Config.BODYGUARD_DAMAGE.get());
@@ -155,22 +136,21 @@ public final class BodyguardEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        goalSelector.addGoal(0, new FloatGoal(this)); // don't drown; everything else is manual
+        goalSelector.addGoal(0, new FloatGoal(this));  // dont drown, everything else is manual
     }
 
     private void equipArmour() {
-        // black-dyed leather — a bouncer's blacks, not plate. Toughness comes from the ARMOR attribute, so
-        // the leather is purely the look. Bare head so the shades read.
+        // black dyed leather, a bouncer's blacks. toughness comes from the armour attribute
         setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
         setItemSlot(EquipmentSlot.CHEST, dyedBlack(Items.LEATHER_CHESTPLATE));
         setItemSlot(EquipmentSlot.LEGS, dyedBlack(Items.LEATHER_LEGGINGS));
         setItemSlot(EquipmentSlot.FEET, dyedBlack(Items.LEATHER_BOOTS));
         for (EquipmentSlot slot : EquipmentSlot.values()) {
-            setDropChance(slot, 0.0F); // the gear is cosmetic — it never drops
+            setDropChance(slot, 0.0F);  // cosmetic, never drops
         }
     }
 
-    /** vanilla's black-dye colour (0x1D1D21) — near-black, so the leather still catches a little light. */
+    /** vanilla's black dye colour */
     private static final int BLACK_DYE = 0x1D1D21;
 
     private static ItemStack dyedBlack(net.minecraft.world.item.Item leather) {
@@ -179,7 +159,6 @@ public final class BodyguardEntity extends PathfinderMob {
         return stack;
     }
 
-    /** steel comes out when it means business — the visible "this is now a real threat". */
     private void drawWeapon() {
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
     }
@@ -201,39 +180,32 @@ public final class BodyguardEntity extends PathfinderMob {
         return state;
     }
 
-    // --- Never turn on the anchor -----------------------------------------------------------------------
+    // never turn on the anchor
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
         boolean took = super.hurt(source, amount);
         if (took && level() instanceof ServerLevel && source.getEntity() instanceof LivingEntity attacker) {
-            // someone hit the bodyguard — that's a straight ticket to ATTACKING (unless it was the anchor).
+            // hitting the bodyguard is a straight ticket to attacking
             escalateToAttacking(attacker, true);
         }
         return took;
     }
 
-    /** an intruder who won't leave (patience path) — pursued only within the normal leash. */
     public void escalateToAttacking(LivingEntity attacker) {
         escalateToAttacking(attacker, false);
     }
 
-    /**
-     * Latch onto {@code attacker} and commit — called when the anchor or the bodyguard is struck by anything
-     * (a player, a zombie, a golem). It'll never turn on the anchor or itself. A genuine ATTACKER (isThreat) is
-     * chased on the longer threat leash, so aggro on "anything that attacks you" actually sticks rather than
-     * standing down the moment they back off a step.
-     */
     public void escalateToAttacking(LivingEntity attacker, boolean isThreat) {
         if (attacker == this || attacker.getUUID().equals(anchorId)) {
-            return; // never the anchor, never itself
+            return;  // never the anchor, never himself
         }
         focusId = attacker.getUUID();
         focusIsThreat = isThreat;
         setState(State.ATTACKING);
     }
 
-    // --- The brain --------------------------------------------------------------------------------------
+    // the brain
 
     @Override
     public void tick() {
@@ -241,7 +213,7 @@ public final class BodyguardEntity extends PathfinderMob {
         if (!(level() instanceof ServerLevel level)) {
             return;
         }
-        // self-heal duplicates: if a newer bodyguard has claimed my anchor, I'm a leftover — vanish.
+        // self heal: a newer one claimed my anchor, i'm a leftover
         if (anchorId != null) {
             UUID canonical = CANONICAL.get(anchorId);
             if (canonical != null && !canonical.equals(getUUID())) {
@@ -268,7 +240,7 @@ public final class BodyguardEntity extends PathfinderMob {
 
         ServerPlayer anchor = anchorId == null ? null : level.getServer().getPlayerList().getPlayer(anchorId);
 
-        // bound to the anchor like a tamed wolf: if it's strayed (or the anchor pearled/flew off), blink back.
+        // bound like a tamed wolf, blink back if he strays
         if (anchor != null) {
             double tp = Config.BODYGUARD_TELEPORT_DISTANCE.get();
             if (distanceToSqr(anchor) > tp * tp) {
@@ -291,7 +263,7 @@ public final class BodyguardEntity extends PathfinderMob {
         }
 
         if (!intruder.getUUID().equals(focusId)) {
-            aggressionTicks = 0; // a different intruder — start their patience clock fresh
+            aggressionTicks = 0;  // a different intruder, fresh patience
         }
         focusId = intruder.getUUID();
         getLookControl().setLookAt(intruder, 30.0F, 30.0F);
@@ -299,7 +271,6 @@ public final class BodyguardEntity extends PathfinderMob {
         boolean tooClose = anchor != null && intruder.distanceToSqr(anchor) <= aggro * aggro;
         setState(tooClose ? State.AGGRESSION : State.WARNING);
 
-        // interpose: walk toward the intruder and hold at arm's length.
         if (distanceToSqr(intruder) > REACH * REACH) {
             getNavigation().moveTo(intruder, 1.0);
         } else {
@@ -309,12 +280,7 @@ public final class BodyguardEntity extends PathfinderMob {
             }
         }
 
-        // patience runs out: someone who WON'T take the hint gets the sword drawn on them, no attack from them
-        // required (needs BODYGUARD_WARNINGS_BEFORE_ATTACK spoken warnings first, so it never jumps to violence
-        // silently). The clock builds while the SAME intruder is present at all — WARNING or AGGRESSION — so a
-        // warning-shove bumping them out to WARNING range no longer resets it (which is why it used to only
-        // attack while you actively kept crowding it). It resets only when they leave entirely or a new
-        // intruder takes over (above / in setState → FOLLOWING).
+        // patience runs out, the sword comes out
         if (++aggressionTicks >= Config.BODYGUARD_PATIENCE.get()
                 && warningsSpoken >= Config.BODYGUARD_WARNINGS_BEFORE_ATTACK.get()) {
             escalateToAttacking(intruder);
@@ -327,7 +293,7 @@ public final class BodyguardEntity extends PathfinderMob {
         boolean lost = target == null || !target.isAlive()
                 || (anchor != null && target.distanceToSqr(anchor) > leash * leash);
         if (lost) {
-            setState(State.FOLLOWING); // it guards a place, it doesn't chase forever
+            setState(State.FOLLOWING);  // he guards a place, doesnt chase forever
             followAnchor(anchor);
             return;
         }
@@ -361,8 +327,7 @@ public final class BodyguardEntity extends PathfinderMob {
         swing(InteractionHand.MAIN_HAND);
         warningHitCooldown = Config.BODYGUARD_WARNING_HIT_INTERVAL.get();
         if (intruder instanceof Villager) {
-            // villagers get SHOVED, not hurt — a warning hit would just sic the iron golem on us and slowly
-            // murder the village, which isn't the bit. The push still makes the point.
+            // villagers get shoved not hurt, hurting them sets the golem on us
             intruder.knockback(0.5, getX() - intruder.getX(), getZ() - intruder.getZ());
             intruder.hurtMarked = true;
         } else {
@@ -370,11 +335,6 @@ public final class BodyguardEntity extends PathfinderMob {
         }
     }
 
-    /**
-     * The nearest thing crowding the anchor that the bodyguard should confront — a non-anchor player (not a
-     * spectator/creative one) or a villager. Villagers count "like players" so it isn't dead weight when no
-     * second player is around; actual THREATS (anything that attacks you) are handled separately, by escalation.
-     */
     @Nullable
     private LivingEntity nearestIntruder(ServerLevel level, @Nullable ServerPlayer anchor) {
         if (anchor == null) {
@@ -412,7 +372,7 @@ public final class BodyguardEntity extends PathfinderMob {
         return level.getEntity(focusId) instanceof LivingEntity living && living.isAlive() ? living : null;
     }
 
-    /** blink to a safe spot at the anchor's side (wolf-style), trying a few nearby cells before giving up. */
+    /** wolf style blink to your side */
     private void teleportToAnchor(ServerPlayer anchor) {
         BlockPos base = anchor.blockPosition();
         for (int i = 0; i < 10; i++) {
@@ -425,12 +385,12 @@ public final class BodyguardEntity extends PathfinderMob {
                 return;
             }
         }
-        teleportTo(anchor.getX(), anchor.getY(), anchor.getZ()); // fallback: right on top of them
+        teleportTo(anchor.getX(), anchor.getY(), anchor.getZ());  // fallback: right on top of them
         getNavigation().stop();
         noteStruggle();
     }
 
-    /** repeated blink-backs in a short window (usually the anchor is airborne) earn a grumbled 'struggle' line. */
+    /** repeated blink backs (you're usually flying) earn a grumbled line */
     private void noteStruggle() {
         if (!(level() instanceof ServerLevel level) || state == State.ATTACKING) {
             return;
@@ -458,13 +418,13 @@ public final class BodyguardEntity extends PathfinderMob {
         BlockPos pos = new BlockPos(x, y, z);
         BlockState below = level().getBlockState(pos.below());
         if (below.isAir() || !below.getFluidState().isEmpty()) {
-            return false; // need real ground, not air or liquid
+            return false;  // needs real ground
         }
         AABB box = getDimensions(getPose()).makeBoundingBox(x + 0.5, y, z + 0.5);
         return level().noCollision(this, box);
     }
 
-    // --- Speaking ---------------------------------------------------------------------------------------
+    // speaking
 
     private void setState(State next) {
         if (state == next) {
@@ -473,15 +433,13 @@ public final class BodyguardEntity extends PathfinderMob {
         State prev = state;
         state = next;
         if (next == State.FOLLOWING) {
-            aggressionTicks = 0; // only a real loss of the intruder resets patience — NOT a WARNING⇄AGGRESSION flip
+            aggressionTicks = 0;  // only actually losing the intruder resets patience, not a state flip
         }
-        // ⚠ Deliberately does NOT touch speakCooldown for WARNING/AGGRESSION/FOLLOWING. Those states flicker
-        // as an intruder hovers near a radius boundary, and resetting the cooldown on each flip is exactly
-        // what made it talk over itself nonstop. Timing is owned solely by tickDialogue now.
+        // deliberately doesnt touch speakcooldown for the flickery states, or it'd spam
         if (next == State.ATTACKING) {
             drawWeapon();
             pendingLines.clear();
-            speakCooldown = 0; // ONE prompt reaction to the escalation (setState can't re-enter ATTACKING)
+            speakCooldown = 0;  // one reaction to the escalation
             lineGap = 0;
             level().playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 0.8F, 0.9F);
         } else if (prev == State.ATTACKING) {
@@ -493,7 +451,6 @@ public final class BodyguardEntity extends PathfinderMob {
         if (lineGap > 0) {
             lineGap--;
         }
-        // still delivering the current tree, one line per gap.
         if (!pendingLines.isEmpty()) {
             if (lineGap <= 0) {
                 say(anchor, pendingLines.remove(0));
@@ -501,7 +458,7 @@ public final class BodyguardEntity extends PathfinderMob {
             }
             return;
         }
-        // between trees: a single global cooldown, immune to state flicker (only reset when a tree STARTS).
+        // one global cooldown between trees, immune to flicker
         if (speakCooldown > 0) {
             speakCooldown--;
             return;
@@ -513,18 +470,14 @@ public final class BodyguardEntity extends PathfinderMob {
             case FOLLOWING -> "ambient";
         };
         int base = Config.BODYGUARD_DIALOGUE_COOLDOWN.get();
-        speakCooldown = state == State.FOLLOWING ? base * 3 : base; // idle chatter is sparse either way
+        speakCooldown = state == State.FOLLOWING ? base * 3 : base;
         List<String> tree = BodyguardLines.pickTree(key, getRandom());
         if (!tree.isEmpty()) {
             pendingLines.addAll(tree);
         }
     }
 
-    /**
-     * the guardian angel whips the bodyguard into a frenzy (guarded_ally synergy): a burst of combat buffs, a
-     * war cry and drawn steel. {@code strong} is the full version (you're under attack + the angel is alive);
-     * the softer version fires when the angel dies. cooldown-gated so a run of hits can't re-buff every tick.
-     */
+    /** guarded ally synergy: the angel whips him into a frenzy */
     public void frenzy(boolean strong) {
         if (!(level() instanceof ServerLevel level) || frenzyCooldown > 0) {
             return;
@@ -537,13 +490,12 @@ public final class BodyguardEntity extends PathfinderMob {
         addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, dur, amp, false, true, true));
         if (strong) {
             addEffect(new MobEffectInstance(MobEffects.REGENERATION, dur, 0, false, true, true));
-            drawWeapon(); // spoiling for a fight
+            drawWeapon();
         }
         level.sendParticles(strong ? ParticleTypes.ANGRY_VILLAGER : ParticleTypes.CRIT,
                 getX(), getY() + getBbHeight() * 0.85, getZ(), strong ? 18 : 10, 0.3, 0.4, 0.3, strong ? 0.12 : 0.02);
         level.playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 1.0F, strong ? 0.75F : 1.1F);
-        // only the STRONG (under-attack) frenzy gets a war cry — the soft one on the angel's death stays silent
-        // (he already reacts to that in the companionship banter).
+        // only the strong frenzy gets a war cry
         if (strong) {
             List<String> tree = BodyguardLines.pickTree("frenzy", getRandom());
             if (!tree.isEmpty()) {
@@ -555,7 +507,6 @@ public final class BodyguardEntity extends PathfinderMob {
         }
     }
 
-    /** speak a companionship-banter line (already filled), as {@code <Bodyguard> line}, to nearby players. */
     public void speakBanter(String line) {
         if (!(level() instanceof ServerLevel level)) {
             return;
@@ -577,7 +528,7 @@ public final class BodyguardEntity extends PathfinderMob {
         String name = focus != null ? focus.getName().getString()
                 : (anchor != null ? anchor.getName().getString() : "you");
 
-        // count warnings actually delivered to THIS focus, so patience can require a couple before it attacks.
+        // count warnings actually delivered to this person
         if (state == State.WARNING || state == State.AGGRESSION) {
             if (!Objects.equals(focusId, warnedFocus)) {
                 warnedFocus = focusId;
@@ -596,7 +547,7 @@ public final class BodyguardEntity extends PathfinderMob {
         }
     }
 
-    // --- Housekeeping -----------------------------------------------------------------------------------
+    // housekeeping
 
     @Override
     public boolean removeWhenFarAway(double distance) {

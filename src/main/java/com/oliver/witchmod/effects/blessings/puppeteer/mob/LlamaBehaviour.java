@@ -14,21 +14,18 @@ import net.minecraft.world.phys.Vec3;
 import com.oliver.witchmod.Config;
 import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
-/** puppeteer: the llama puppet. */
+/** the llama. right click spits. 1 damage, mostly an insult */
 public final class LlamaBehaviour implements PuppetBehaviour {
     public static final LlamaBehaviour INSTANCE = new LlamaBehaviour();
 
     private LlamaBehaviour() {}
 
-    // --- llama --------------------------------------------------------------------------------------
-
-    /** llama: Spit (right-click) — the real llama's spit, from its mouth along your aim (1 damage; mostly an insult). */
     public static void spit(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         net.minecraft.world.entity.projectile.LlamaSpit spit = new net.minecraft.world.entity.projectile.LlamaSpit(EntityType.LLAMA_SPIT, level);
         spit.setOwner(player);
         float yaw = player.yBodyRot * Mth.DEG_TO_RAD;
-        double out = (EntityType.LLAMA.getWidth() + 1.0) * 0.5; // vanilla's mouth offset for a llama
+        double out = (EntityType.LLAMA.getWidth() + 1.0) * 0.5;  // vanilla's mouth offset
         spit.setPos(player.getX() - out * Mth.sin(yaw), player.getEyeY() - 0.1, player.getZ() + out * Mth.cos(yaw));
         Vec3 look = player.getLookAngle();
         spit.shoot(look.x, look.y, look.z, 1.5F, 1.0F);
@@ -37,7 +34,6 @@ public final class LlamaBehaviour implements PuppetBehaviour {
                 1.0F + (level.random.nextFloat() - level.random.nextFloat()) * 0.2F);
     }
 
-    /** the real spit — 1 damage, mostly an insult. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {

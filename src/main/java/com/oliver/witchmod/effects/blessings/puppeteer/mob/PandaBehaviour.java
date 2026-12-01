@@ -26,23 +26,19 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
 /**
- * puppeteer: the panda. no bite — left-click SNEEZES (vanilla's wind-up, the sneeze cloud, the slimeball it sometimes
- * blows out, every panda nearby jumping) and the force of it sends you back a step. right-click ROLLS you, vanilla's
- * tumble, the way you're looking (your own client drives it, see PuppetMovement). both animate on the model as the
- * real one's do. PUPPET_DASH_POWER is the sneeze's counter (synced for the model); PUPPET_LUNGE_START the roll's start.
+ * the panda. no bite, left click sneezes (pandas nearby jump, sometimes a slimeball comes out), right click rolls. the
+ * client drives the roll
  */
 public final class PandaBehaviour implements PuppetBehaviour {
     public static final PandaBehaviour INSTANCE = new PandaBehaviour();
 
     private PandaBehaviour() {}
 
-    /** the sneeze's wind-up so far (0 = not sneezing). */
     public static int sneezeCounter(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PANDA
                 ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : 0;
     }
 
-    /** ticks into a roll (0 the first), or -1 when not rolling (both sides). */
     public static int rollTick(Player player) {
         if (PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) != PuppetType.PANDA) {
             return -1;
@@ -52,13 +48,13 @@ public final class PandaBehaviour implements PuppetBehaviour {
         try {
             return start != 0L && t >= 0 && t < Config.PUPPETEER_PANDA_ROLL_TICKS.get() ? (int) t : -1;
         } catch (IllegalStateException e) {
-            return -1; // config not synced yet
+            return -1;  // config not synced yet
         }
     }
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        FarmAnimalBehaviour.lure(player, type); // bamboo draws it in
+        FarmAnimalBehaviour.lure(player, type);  // bamboo draws it in
         int counter = sneezeCounter(player);
         if (counter <= 0) {
             return;
@@ -72,7 +68,7 @@ public final class PandaBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** vanilla's afterSneeze — the cloud, the sound, nearby pandas jumping, the gift — and the kick back. */
+    /** vanilla's aftersneeze plus a kick back */
     private static void sneeze(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         float yaw = player.yBodyRot * Mth.DEG_TO_RAD;
@@ -97,7 +93,6 @@ public final class PandaBehaviour implements PuppetBehaviour {
                 player.spawnAtLocation(stack);
             }
         }
-        // the force of it: a hop back from where you're facing
         double kick = Config.PUPPETEER_PANDA_SNEEZE_KNOCKBACK.get();
         if (kick > 0.0) {
             Vec3 back = new Vec3(Mth.sin(yaw), 0.0, -Mth.cos(yaw)).scale(kick);
@@ -107,7 +102,6 @@ public final class PandaBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** left-click: the sneeze winds up (vanilla's pre-sneeze, then the real thing). */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (sneezeCounter(player) > 0 || !Puppets.ready2(player)) {
@@ -119,7 +113,6 @@ public final class PandaBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.PANDA_PRE_SNEEZE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** right-click: roll the way you're looking. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (rollTick(player) >= 0 || !Puppets.ready(player)) {
@@ -130,7 +123,6 @@ public final class PandaBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** no bite: left-click is its sneeze. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return false;
@@ -148,7 +140,6 @@ public final class PandaBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** left-click sneezes, right-click rolls. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.add(tap(Key.USE), PuppetMove.ROLL.labelKey(), PuppetControls.ready(player));

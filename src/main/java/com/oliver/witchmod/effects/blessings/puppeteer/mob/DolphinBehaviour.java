@@ -33,18 +33,18 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.EndermiteBehav
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the dolphin puppet. */
+/**
+ * the dolphin. really fast swimmer that breathes air, eats fish, inspires everyone nearby with dolphin's grace, dries
+ * out on land
+ */
 public final class DolphinBehaviour implements PuppetBehaviour {
     public static final DolphinBehaviour INSTANCE = new DolphinBehaviour();
 
     private DolphinBehaviour() {}
 
-    // --- dolphin / axolotl --------------------------------------------------------------------------
-
-    /** a dolphin / axolotl puppet's moisture (ticks left out of water before it dries out). */
     private static final Map<UUID, Integer> MOISTURE = EffectState.sessionConcurrent("puppeteer/dolphin/moisture");
 
-    /** out of water (rain counts as water) the moisture runs down, then you dry out: the puppet takes dryOut damage. */
+    /** out of water (rain counts) moisture runs down, then you dry out */
     public static void tickMoisture(ServerPlayer player, int max) {
         if (player.isInWaterRainOrBubble()) {
             MOISTURE.put(player.getUUID(), max);
@@ -57,11 +57,7 @@ public final class DolphinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * dolphins: very fast swimmers that breathe AIR — underwater your air lasts 16x as long (a real dolphin's 4800
-     * ticks) but you must surface. on land you're slow and flop about, and eventually dry out. you eat fish: swim
-     * into a dropped one, or be fed one.
-     */
+    /** underwater your air lasts 16x as long, like a real dolphin */
     private static void tickDolphin(ServerPlayer player) {
         boolean wet = player.isInWater();
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -73,18 +69,18 @@ public final class DolphinBehaviour implements PuppetBehaviour {
                         AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
             }
         }
-        // vanilla takes 1 air a tick underwater; give 15 of every 16 back.
+        // vanilla takes 1 air a tick underwater, give 15 of every 16 back
         if (player.isUnderWater() && player.getAirSupply() < player.getMaxAirSupply() && player.tickCount % 16 != 0) {
             player.setAirSupply(player.getAirSupply() + 1);
         }
         tickMoisture(player, Config.PUPPETEER_DOLPHIN_MOISTURE_TICKS.get());
         if (!wet && player.onGround() && !player.getAbilities().flying) {
             player.setDeltaMovement(player.getDeltaMovement().add((player.getRandom().nextFloat() * 2.0F - 1.0F) * 0.2,
-                    0.5, (player.getRandom().nextFloat() * 2.0F - 1.0F) * 0.2)); // a beached dolphin's hop (vanilla)
+                    0.5, (player.getRandom().nextFloat() * 2.0F - 1.0F) * 0.2));  // a beached dolphin's hop, vanilla
             player.hurtMarked = true;
             player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.DOLPHIN_JUMP, SoundSource.PLAYERS, 0.8F, 1.0F);
         }
-        // eat any fish you swim into, like a real dolphin picking one up.
+        // eats fish you swim into
         for (ItemEntity item : player.level().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(0.8),
                 i -> i.isAlive() && i.getItem().is(ItemTags.FISHES))) {
             item.getItem().shrink(1);
@@ -104,7 +100,6 @@ public final class DolphinBehaviour implements PuppetBehaviour {
                 3, 0.3, 0.2, 0.3, 0.0);
     }
 
-    /** dolphin: Inspire — every player and water creature near you gets Dolphin's Grace (fast swimming). */
     private static void inspire(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         double r = Config.PUPPETEER_DOLPHIN_INSPIRE_RADIUS.get();
@@ -124,7 +119,6 @@ public final class DolphinBehaviour implements PuppetBehaviour {
         tickDolphin(player);
     }
 
-    /** inspire: Dolphin's Grace to the players and water mobs around. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -135,7 +129,6 @@ public final class DolphinBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** feeding a dolphin, like the real thing. */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (stack.is(ItemTags.FISHES)) {
@@ -148,7 +141,6 @@ public final class DolphinBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** (the axolotl's moisture too) */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         MOISTURE.remove(player.getUUID());

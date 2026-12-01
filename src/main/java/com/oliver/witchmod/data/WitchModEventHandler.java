@@ -8,7 +8,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/** common server hooks: ticks effects each player tick, records grace-period first-join, re-syncs wrappers on respawn. */
+/** general server hooks. ticks effects, records first joins, resyncs wrappers after death, etc */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class WitchModEventHandler {
     private WitchModEventHandler() {}
@@ -24,12 +24,11 @@ public final class WitchModEventHandler {
     static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             GracePeriod.markFirstSeenIfAbsent(player);
-            DiscoveryManager.grantStarterDiscoveries(player); // one-time starter compendium entries
+            DiscoveryManager.grantStarterDiscoveries(player);
         }
     }
 
-    // effects persist through death (copy-on-death), but death clears the vanilla wrapper effects — re-sync
-    // them on respawn or the victim loses the status icon while still cursed
+    // effects survive death but death wipes the vanilla wrappers, put them back
     @SubscribeEvent
     static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {

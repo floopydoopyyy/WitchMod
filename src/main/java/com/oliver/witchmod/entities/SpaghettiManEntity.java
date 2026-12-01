@@ -17,9 +17,8 @@ import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.Level;
 
 /**
- * the spaghetti man (the dweller curse) — a tall silent stalker driven entirely by {@code CurseTheDweller}
- * (no ai). immortal, transient, phases through walls, and only ever rendered for its victim (synced uuid);
- * everyone else sees just the aftermath.
+ * the spaghetti man. a tall silent stalker driven entirely by the dweller curse, no ai. immortal, not saved, phases
+ * through walls, only ever drawn for its victim
  */
 public final class SpaghettiManEntity extends PathfinderMob {
     private static final EntityDataAccessor<Optional<UUID>> VICTIM =
@@ -32,7 +31,7 @@ public final class SpaghettiManEntity extends PathfinderMob {
         setSilent(true);
         setInvulnerable(true);
         setCustomNameVisible(false);
-        this.noPhysics = true; // it moves through walls when it wants to
+        this.noPhysics = true;  // walks through walls when it wants
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -57,15 +56,13 @@ public final class SpaghettiManEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        // none — the curse drives everything
+        // none, the curse drives everything
     }
 
     @Override
     public void tick() {
         super.tick();
-        // it CANNOT use boats — and any boat it so much as touches during a HUNT is torn apart in a blast (a boat
-        // is no escape). Gated on physics/chase mode (!noPhysics): while it's the floaty watch/bed illusion it
-        // never explodes anything, so a bed vigil can never set off a blast.
+        // it cant use boats, and any boat it touches mid-hunt gets torn apart
         if (!level().isClientSide && !this.noPhysics) {
             for (Boat boat : level().getEntitiesOfClass(Boat.class, getBoundingBox().inflate(0.85))) {
                 level().explode(this, boat.getX(), boat.getY() + 0.3, boat.getZ(), 2.5F, Level.ExplosionInteraction.MOB);
@@ -76,7 +73,7 @@ public final class SpaghettiManEntity extends PathfinderMob {
 
     @Override
     public boolean startRiding(Entity vehicle, boolean force) {
-        return false; // never boards anything — boats especially
+        return false;  // never boards anything
     }
 
     @Override
@@ -86,7 +83,7 @@ public final class SpaghettiManEntity extends PathfinderMob {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        return false; // unstoppable
+        return false;  // unstoppable
     }
 
     @Override

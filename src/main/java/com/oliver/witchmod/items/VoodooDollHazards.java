@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,12 +23,8 @@ import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
 /**
- * "Sympathetic magic" — what happens to a bound Voodoo Doll happens to its owner. A periodic scan catches
- * bound dolls dropped into the world:
- * <ul>
- *   <li>FIRE / LAVA → the bound player bursts into flame (and the doll is destroyed).</li>
- *   <li>POWDER SNOW → the bound player rapidly freezes while the doll sits in it (non-destructive).</li>
- * </ul>
+ * sympathetic magic: what happens to a dropped doll happens to its owner. a scan checks dolls on the ground for potion
+ * clouds, arrows, water, and so on
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class VoodooDollHazards {
@@ -39,7 +34,7 @@ public final class VoodooDollHazards {
 
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
-        if (++clock < 10) { // ~0.5s
+        if (++clock < 10) {  // ~0.5s
             return;
         }
         clock = 0;
@@ -71,7 +66,7 @@ public final class VoodooDollHazards {
                     continue;
                 }
 
-                // LINGERING POTION CLOUD over the doll → its effects land on the victim (a little durability).
+                // lingering potion cloud over the doll -> effects land on the victim
                 if (target != null) {
                     boolean fromCloud = false;
                     for (net.minecraft.world.entity.AreaEffectCloud cloud : level.getEntitiesOfClass(
@@ -96,14 +91,14 @@ public final class VoodooDollHazards {
                     }
                 }
 
-                // ARROW shot into the grounded doll → the victim is stuck with the arrow.
+                // arrow in the doll -> one in the victim
                 if (target != null) {
                     for (net.minecraft.world.entity.projectile.AbstractArrow arrow : level.getEntitiesOfClass(
                             net.minecraft.world.entity.projectile.AbstractArrow.class, item.getBoundingBox().inflate(0.7),
-                            a -> a.isAlive() && a.getDeltaMovement().lengthSqr() > 0.1)) { // fast = still in flight
+                            a -> a.isAlive() && a.getDeltaMovement().lengthSqr() > 0.1)) {  // fast = still flying
                         target.hurt(target.serverLevel().damageSources().arrow(arrow, arrow.getOwner()),
                                 (float) Math.max(2.0, arrow.getBaseDamage()));
-                        target.setArrowCount(target.getArrowCount() + 1); // it visibly sticks out of them
+                        target.setArrowCount(target.getArrowCount() + 1);  // it visibly sticks out of them
                         target.serverLevel().playSound(null, target.blockPosition(), SoundEvents.ARROW_HIT,
                                 SoundSource.PLAYERS, 1.0F, 1.1F);
                         arrow.discard();
@@ -118,7 +113,7 @@ public final class VoodooDollHazards {
                             target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.3, 0.5, 0.3, 0.01);
                 }
 
-                // WATER / RAIN / water cauldron: the victim goes visibly wet and any fire on them is put out. No cost.
+                // water/rain: the victim goes wet and any fire's put out
                 boolean wet = item.isInWaterOrRain()
                         || level.getBlockState(item.blockPosition()).is(Blocks.WATER_CAULDRON);
                 if (target != null && wet) {
@@ -137,7 +132,7 @@ public final class VoodooDollHazards {
         }
     }
 
-    // areaEffectCloud.potionContents is private with no getter, so read it reflectively (cached).
+    // potioncontents is private with no getter, reflection, cached
     private static java.lang.reflect.Field cloudPotionField;
 
     private static Iterable<net.minecraft.world.effect.MobEffectInstance> cloudEffects(

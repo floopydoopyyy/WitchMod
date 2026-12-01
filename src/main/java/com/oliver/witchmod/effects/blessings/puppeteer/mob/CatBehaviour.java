@@ -35,19 +35,19 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SquidBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the cat puppet. */
+/**
+ * the cat. meows, scares creepers off, gets spooked into the air by fireworks and explosions, lands on its feet, and
+ * sits on chests so nobody can open them
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CatBehaviour implements PuppetBehaviour {
     public static final CatBehaviour INSTANCE = new CatBehaviour();
 
     private CatBehaviour() {}
 
-    // --- cat ----------------------------------------------------------------------------------------
-
-    /** cat puppets → firework rocket ids near them last tick; one vanishing means it went off → a forced Scare. */
+    /** firework ids near each cat last tick, one vanishing means it went off */
     private static final Map<UUID, Set<Integer>> CAT_ROCKETS = EffectState.sessionConcurrent("puppeteer/cat/cat_rockets");
 
-    /** left-click: a meow (its own light cooldown on ACTION2). */
     public static void catMeow(ServerPlayer player) {
         if (!ready2(player)) {
             return;
@@ -59,7 +59,7 @@ public final class CatBehaviour implements PuppetBehaviour {
         player.swing(InteractionHand.MAIN_HAND, true);
     }
 
-    /** the startled cat: flung backwards and up with a loud comical hiss, like a cat that's just been spooked. */
+    /** flung back and up with a loud hiss, like a cat that's just seen a cucumber */
     private static void catScared(ServerPlayer player) {
         Vec3 look = player.getLookAngle();
         Vec3 back = new Vec3(-look.x, 0.0, -look.z);
@@ -73,13 +73,11 @@ public final class CatBehaviour implements PuppetBehaviour {
         level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.3, player.getZ(), 8, 0.2, 0.1, 0.2, 0.02);
     }
 
-    /** cat upkeep: scaring creepers off, and being spooked airborne by a nearby firework going off. */
     private static void tickCat(ServerPlayer player) {
         scareCreepers(player);
         catLoudScare(player);
     }
 
-    /** nearby creepers deflate and back away, as a real cat scares them. */
     public static void scareCreepers(ServerPlayer player) {
         double r = Config.PUPPETEER_CAT_CREEPER_SCARE_RADIUS.get();
         if (r <= 0 || player.tickCount % 5 != 0) {
@@ -88,8 +86,8 @@ public final class CatBehaviour implements PuppetBehaviour {
         for (net.minecraft.world.entity.monster.Creeper creeper : player.serverLevel().getEntitiesOfClass(
                 net.minecraft.world.entity.monster.Creeper.class, player.getBoundingBox().inflate(r), LivingEntity::isAlive)) {
             creeper.setTarget(null);
-            creeper.setSwellDir(-1); // stop fusing and deflate
-            // actually RUN away, like vanilla's AvoidEntityGoal: path to a spot away from the cat, fast.
+            creeper.setSwellDir(-1);
+            // actually run away like avoidentitygoal
             Vec3 flee = net.minecraft.world.entity.ai.util.DefaultRandomPos.getPosAway(creeper, 16, 7, player.position());
             if (flee != null) {
                 creeper.getNavigation().moveTo(flee.x, flee.y, flee.z, 1.4);
@@ -97,7 +95,6 @@ public final class CatBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a firework rocket going off nearby spooks the cat (explosions are handled in onExplosion). */
     private static void catLoudScare(ServerPlayer player) {
         double r = Config.PUPPETEER_CAT_SCARE_LOUD_RADIUS.get();
         if (r <= 0) {
@@ -113,7 +110,7 @@ public final class CatBehaviour implements PuppetBehaviour {
             return;
         }
         for (int id : was) {
-            if (!present.contains(id)) { // one that was close is gone — it went off
+            if (!present.contains(id)) {  // a close one's gone, it went off
                 cooldown(player, Config.PUPPETEER_CAT_SCARE_COOLDOWN_TICKS.get());
                 catScared(player);
                 return;
@@ -121,7 +118,6 @@ public final class CatBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a nearby explosion spooks a cat puppet into the air — its forced Scare, respecting the cooldown. */
     @SubscribeEvent
     public static void onExplosion(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate event) {
         double r = Config.PUPPETEER_CAT_SCARE_LOUD_RADIUS.get();
@@ -137,7 +133,6 @@ public final class CatBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whether a crouched cat puppet is sitting on top of {@code chestPos} (blocking others from opening it). */
     public static boolean catSittingOnChest(net.minecraft.world.level.Level level, BlockPos chestPos) {
         for (Player p : level.players()) {
             if (p instanceof ServerPlayer sp && possessed(sp) == PuppetType.CAT && sp.isCrouching()
@@ -153,7 +148,6 @@ public final class CatBehaviour implements PuppetBehaviour {
         tickCat(player);
     }
 
-    /** scare: flung backwards and up with a loud hiss. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -164,19 +158,16 @@ public final class CatBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** left-click: a meow. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         catMeow(player);
     }
 
-    /** no bite at all. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
     }
 
-    /** cats always land on their feet. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypeTags.IS_FALL)) {
@@ -189,7 +180,6 @@ public final class CatBehaviour implements PuppetBehaviour {
         CAT_ROCKETS.remove(player.getUUID());
     }
 
-    /** left-click: a meow. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;

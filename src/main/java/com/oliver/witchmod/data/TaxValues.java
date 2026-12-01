@@ -11,16 +11,14 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * what the tax man thinks things are worth — per-item weighting so a haul cap means the same across copper
- * vs netherite. values come from config (parsed once + cached); an untagged-but-valuable item falls back to
- * the default, so modded ores get a sensible worth for free.
+ * what the tax man thinks things are worth, so a haul cap means the same for copper and netherite. from config, parsed
+ * once and cached. unknown valuables get the default so modded ores sort of work
  */
 public final class TaxValues {
     private static Map<ResourceLocation, Integer> values;
 
     private TaxValues() {}
 
-    /** worth of a whole stack. */
     public static int valueOf(ItemStack stack) {
         return valuePerItem(stack) * stack.getCount();
     }
@@ -40,7 +38,7 @@ public final class TaxValues {
         return values;
     }
 
-    /** re-parse on config reload so edits apply without a restart. */
+    /** reparse on config reload */
     public static void invalidate() {
         values = null;
     }

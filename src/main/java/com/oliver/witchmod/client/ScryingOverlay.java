@@ -15,27 +15,25 @@ import com.oliver.witchmod.items.WitchModItems;
 import com.oliver.witchmod.network.WitchModNetwork.ScryEntry;
 
 /**
- * the Scrying Mirror result — a translucent glassy side panel of the revealed curses/blessings (coloured
- * tags, names, timers, and the extra "specifics" some effects expose). it stays up while you HOLD the mirror
- * and lingers only LINGER_TICKS after you lower it. names clip, details wrap, so nothing overruns the frame.
+ * the scrying mirror's result panel, the revealed curses and blessings with timers. stays while you hold the mirror and
+ * lingers a bit after
  */
 public final class ScryingOverlay implements LayeredDraw.Layer {
-    private static final int LINGER_TICKS = 10; // frames the panel stays after you stop peering (then it's gone)
+    private static final int LINGER_TICKS = 10;
 
-    // translucent "scrying glass" palette (RRGGBB; alpha OR'd in at draw time).
-    private static final int GLASS_TOP = 0x241636;   // deep indigo, panel top
-    private static final int GLASS_BOT = 0x120A20;   // darker, panel bottom
-    private static final int FRAME = 0x8A5CC0;       // soft arcane purple border
-    private static final int HEADER = 0xD8C7F0;      // light lavender header text
-    private static final int INK_SOFT = 0x9A8CB4;    // muted detail/timer text
-    private static final int CURSE = 0xC77BE0;       // purple
-    private static final int BLESS = 0xF0C24C;       // gold
+    private static final int GLASS_TOP = 0x241636;
+    private static final int GLASS_BOT = 0x120A20;
+    private static final int FRAME = 0x8A5CC0;
+    private static final int HEADER = 0xD8C7F0;
+    private static final int INK_SOFT = 0x9A8CB4;
+    private static final int CURSE = 0xC77BE0;
+    private static final int BLESS = 0xF0C24C;
 
     private static final int WIDTH = 190;
     private static final int PAD = 8;
     private static final int NAME_LINE_H = 11;
     private static final int DETAIL_LINE_H = 9;
-    private static final float BASE_ALPHA = 0.82f;   // translucent
+    private static final float BASE_ALPHA = 0.82f;
 
     private static String title = "";
     private static List<ScryEntry> entries = List.of();
@@ -47,9 +45,9 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
         Minecraft mc = Minecraft.getInstance();
         title = newTitle;
         entries = newEntries;
-        hasData = true; // an empty list is still a real result ("no afflictions")
+        hasData = true;  // an empty list is still a result ("no afflictions")
         long now = mc.level == null ? 0 : mc.level.getGameTime();
-        hideAt = now + LINGER_TICKS; // holding will keep pushing this forward; a fallback if it isn't
+        hideAt = now + LINGER_TICKS;
     }
 
     @Override
@@ -59,10 +57,9 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
             return;
         }
         long now = mc.level.getGameTime();
-        // while the local player is peering through the mirror, keep the panel alive; otherwise it counts down.
         boolean peering = mc.player.isUsingItem() && mc.player.getUseItem().is(WitchModItems.SCRYING_MIRROR.get());
         if (peering && !wasPeering) {
-            // a fresh peer session — drop the previous target's data until this one's reveal arrives.
+            // new peer session, drop the old target's data
             entries = List.of();
             hasData = false;
             hideAt = 0;
@@ -84,7 +81,6 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
         Font font = mc.font;
         int innerW = WIDTH - PAD * 2;
 
-        // pre-wrap each detail so the panel sizes to real content height.
         List<List<FormattedCharSequence>> details = new ArrayList<>();
         int contentH = entries.isEmpty() ? NAME_LINE_H : 0;
         for (ScryEntry e : entries) {
@@ -99,11 +95,9 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
         int x = g.guiWidth() - WIDTH - 8;
         int y = (g.guiHeight() - height) / 2;
 
-        // translucent glass panel: a vertical gradient body inside a thin arcane border.
         g.fill(x - 1, y - 1, x + WIDTH + 1, y + height + 1, av | FRAME);
         g.fillGradient(x, y, x + WIDTH, y + height, av | GLASS_TOP, av | GLASS_BOT);
 
-        // header + a soft rule beneath.
         g.drawString(font, Component.literal(clip(font, "✦ Scrying: " + title, innerW)), x + PAD, y + 6, av | HEADER, false);
         g.fill(x + PAD, y + 16, x + WIDTH - PAD, y + 17, (av >>> 1 & 0x7F000000) | FRAME);
 
@@ -117,7 +111,6 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
             int colour = e.kind() == 1 ? BLESS : CURSE;
             String timer = e.seconds() + "s";
             int timerW = font.width(timer);
-            // coloured tag + clipped name (room left for the timer) + timer on the right.
             g.fill(x + PAD, ry + 1, x + PAD + 4, ry + 9, av | colour);
             String name = clip(font, e.name(), innerW - 10 - timerW - 4);
             g.drawString(font, Component.literal(name), x + PAD + 8, ry, av | colour, false);
@@ -131,7 +124,6 @@ public final class ScryingOverlay implements LayeredDraw.Layer {
         }
     }
 
-    /** trim {@code s} with an ellipsis until it fits {@code maxW} pixels. */
     private static String clip(Font font, String s, int maxW) {
         if (font.width(s) <= maxW) {
             return s;

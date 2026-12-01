@@ -23,17 +23,14 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * idle banter between a player's bodyguard, solicitor and guardian angel — the "companionship" jar's flavour.
- * lines are data ({@code data/witchmod/text/companionship.json}); a category only fires while its speakers are
- * actually present, so it stops the instant one is removed. an "argue" category speaks an opener now and the
- * other party's reply a couple of seconds later.
+ * idle banter between your bodyguard, solicitor and guardian angel when you've got more than one. occasionally they
+ * argue
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CompanionshipBanter {
     private static final Map<UUID, Long> NEXT = EffectState.saved("companionship_banter/next", Codec.LONG);
     private static final Map<UUID, Pending> PENDING = EffectState.session("companionship_banter/pending");
 
-    /** a scheduled reply in an argue exchange (true = the bodyguard speaks it, false = the solicitor). */
     private record Pending(long fireAt, boolean bodyguardSpeaks, String line) {}
 
     private CompanionshipBanter() {}
@@ -45,7 +42,6 @@ public final class CompanionshipBanter {
         }
         long now = anchor.level().getGameTime();
 
-        // deliver a due argue reply first.
         Pending pending = PENDING.get(anchor.getUUID());
         if (pending != null && now >= pending.fireAt()) {
             PENDING.remove(anchor.getUUID());
@@ -73,11 +69,7 @@ public final class CompanionshipBanter {
         banter(anchor);
     }
 
-    /**
-     * a companion died — the surviving one occasionally remarks on it. {@code deadKind} is
-     * {@code solicitor}/{@code bodyguard}/{@code guardian}; only fires at {@code companionshipDeathReactChancePercent}
-     * so it stays a rare touch, and only if a suitable reactor is actually present.
-     */
+    /** a companion died, the survivor sometimes says something */
     public static void reactToDeath(ServerPlayer anchor, String deadKind) {
         if (anchor.getRandom().nextInt(100) >= Config.COMPANIONSHIP_DEATH_REACT_CHANCE_PERCENT.get()) {
             return;
@@ -99,7 +91,7 @@ public final class CompanionshipBanter {
             category = "guardian_died_solicitor";
             bodyguardSpeaks = false;
         } else {
-            return; // no suitable survivor present to react
+            return;
         }
         List<String> lines = CompanionshipLines.pick(category, anchor.getRandom());
         if (lines.isEmpty()) {
@@ -133,7 +125,7 @@ public final class CompanionshipBanter {
             options.add("full_house_bodyguard");
             options.add("full_house_solicitor");
         }
-        options.removeIf(category -> !CompanionshipLines.has(category)); // only categories with lines
+        options.removeIf(category -> !CompanionshipLines.has(category));
         if (options.isEmpty()) {
             return;
         }
@@ -152,7 +144,7 @@ public final class CompanionshipBanter {
         };
         speak(anchor, bodyguard, openerIsBodyguard, fill(lines.get(0), anchor, traderName));
 
-        // an argue exchange has a second line, spoken back by the OTHER party after a short delay.
+        // an argument has a reply, spoken by the other one after a bit
         boolean isArgue = category.equals("argue_bodyguard") || category.equals("argue_solicitor");
         if (isArgue && lines.size() >= 2) {
             long fireAt = anchor.level().getGameTime() + Config.COMPANIONSHIP_ARGUE_DELAY_TICKS.get();

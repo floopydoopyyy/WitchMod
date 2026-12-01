@@ -16,14 +16,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * master builder: the little cooldowns vanilla puts
- * between placing and breaking blocks are gone, so you can lay down and tear through blocks as fast as you can
- * click. Great for big builds and fast teardown.
- *
- * <p>Those delays live entirely client-side ({@code Minecraft.rightClickDelay} for place/use,
- * {@code MultiPlayerGameMode.destroyDelay} after a break), so the whole effect is a client one driven off the
- * synced {@link WitchModAttachments#BUILDER_ACTIVE} flag — the server just flips the flag and
- * {@code client/ClientCurseHandler} zeroes the two counters each tick. Discovered on apply.
+ * master builder. vanilla's little place/break delays are gone so you build as fast as you can click. the delays are
+ * client side so the client zeroes them off a synced flag
  */
 public final class BlessingBuilder extends Effect {
     private static final TagKey<Item> PLANKS = ItemTags.PLANKS;
@@ -34,7 +28,7 @@ public final class BlessingBuilder extends Effect {
 
     @Override
     public Optional<TagKey<Item>> sacrificialTag() {
-        return Optional.of(PLANKS); // any plank variant selects Builder at the Table
+        return Optional.of(PLANKS);  // any plank works
     }
 
     @Override
@@ -45,7 +39,7 @@ public final class BlessingBuilder extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.BUILDER_ACTIVE) != 1) {
-            target.setData(WitchModAttachments.BUILDER_ACTIVE, 1); // self-heal after a respawn/relog
+            target.setData(WitchModAttachments.BUILDER_ACTIVE, 1);  // self heal after respawn
         }
     }
 

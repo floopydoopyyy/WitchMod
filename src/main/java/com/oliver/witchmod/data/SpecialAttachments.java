@@ -9,9 +9,8 @@ import net.minecraft.world.entity.player.Player;
 import com.oliver.witchmod.Config;
 
 /**
- * the secret attachments' gate. a special effect is unlocked for a player once they've discovered every other
- * (non-special) effect of its category. usable on both sides — the client compendium reads the synced
- * discovered set the same way. with specialAttachmentsGated off, everything is unlocked and rollable.
+ * the secrets' gate. one unlocks once you've discovered every other effect in its category. works on both sides, the
+ * compendium reads the same synced set. turn gating off and everything's open
  */
 public final class SpecialAttachments {
     private SpecialAttachments() {}
@@ -24,7 +23,6 @@ public final class SpecialAttachments {
         }
     }
 
-    /** whether {@code player} may see / cast {@code effect}. always true for ordinary effects. */
     public static boolean unlockedFor(Player player, Effect effect) {
         if (!effect.special() || !gated() || !Config.discoveryEnabled()) {
             return true;
@@ -32,7 +30,6 @@ public final class SpecialAttachments {
         return allDiscovered(player, effect.category());
     }
 
-    /** every selectable, non-special effect of {@code category} is in the player's discovered set. */
     public static boolean allDiscovered(Player player, EffectCategory category) {
         Set<ResourceLocation> discovered = player.getData(WitchModAttachments.DISCOVERED_EFFECTS);
         for (Effect e : WitchModRegistries.EFFECT_REGISTRY) {
@@ -46,15 +43,12 @@ public final class SpecialAttachments {
         return true;
     }
 
-    /** whether a random roll (redstone, coins, bell, backfire, starter discovery…) may pick {@code effect}. */
+    /** can a random roll (redstone, coins, bell, backfire...) pick it */
     public static boolean inRandomPools(Effect effect) {
         return effect.selectable() && (!effect.special() || !gated());
     }
 
-    /**
-     * records an unknowing attempt. @return true if this was the FIRST try (warn only), false if they'd already
-     * been warned (so this one backfires).
-     */
+    /** true on the first unknowing try (just a warning), false after */
     public static boolean firstAttempt(ServerPlayer player, ResourceLocation id) {
         Set<ResourceLocation> attempts = player.getData(WitchModAttachments.SPECIAL_ATTEMPTS);
         if (!attempts.add(id)) {

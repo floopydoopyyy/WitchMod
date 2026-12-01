@@ -5,7 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.phys.Vec3;
 
-/** A whisper right at your ear — the never-fails fallback moment. */
+/** a whisper right at your ear, the never-fails fallback */
 public final class WhisperEvent implements DwellerEvent {
     @Override
     public String id() {

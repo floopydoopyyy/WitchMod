@@ -10,13 +10,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerPlayer;
 
-/**
- * you know your way around an anvil. Repairs and enchants come cheap.
- *
- * <p>The anvil cost reduction (and lifting the "Too Expensive!" cap) is applied in
- * the anvil hook below. This class only
- * declares cost/sacrificial item.
- */
+/** anvils are cheap and never too expensive. it's all in the anvil hook */
 public final class BlessingBlacksmith extends Effect {
     public static final float ANVIL_COST_MULT = 0.4F;
 
@@ -26,14 +20,11 @@ public final class BlessingBlacksmith extends Effect {
 
     @Override
     public void onAnvil(ServerPlayer self, AnvilUpdateEvent event) {
-        // "too expensive!" is the anvil's cost cap: lift it on the live menu so no repair is ever blocked (on the
-        // menu directly, because the event fires before vanilla recomputes the cost)
+        // lift the too expensive cap on the live menu
         if (self.containerMenu instanceof net.minecraft.world.inventory.AnvilMenu anvil) {
             anvil.setMaximumCost(Integer.MAX_VALUE);
         }
-        // much cheaper: wipe the inputs' accumulated "prior work" penalty — the exponential driver of anvil costs
-        // (1,3,7,15,...) that a skilled blacksmith just doesn't rack up. vanilla then recomputes the now-low cost;
-        // the event cost is set too, for any custom-recipe output path.
+        // wipe the prior work penalty, that's what makes anvils get stupid
         clearPriorWork(event.getLeft());
         clearPriorWork(event.getRight());
         event.setCost(Math.max(1L, Math.round(event.getCost() * ANVIL_COST_MULT)));

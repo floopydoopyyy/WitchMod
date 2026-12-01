@@ -9,10 +9,7 @@ import net.minecraft.sounds.SoundSource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
-/**
- * bedrock Moment (Nightcore bug): a thin wrapper around any {@link SoundInstance} that just plays it back at a
- * higher pitch. Everything else delegates straight through.
- */
+/** bedrock moment's nightcore bug, wraps any sound and plays it higher pitched */
 @OnlyIn(Dist.CLIENT)
 public final class NightcoreSoundInstance implements SoundInstance {
     private final SoundInstance wrapped;

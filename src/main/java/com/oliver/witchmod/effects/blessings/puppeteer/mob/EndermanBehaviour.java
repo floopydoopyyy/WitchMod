@@ -34,20 +34,20 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
-/** puppeteer: the enderman puppet. */
+/**
+ * the enderman. teleports on charges, picks up and puts down blocks (contents and all), water hurts, anyone who looks
+ * you in the eye makes you angry, and projectiles just get dodged
+ */
 public final class EndermanBehaviour implements PuppetBehaviour {
     public static final EndermanBehaviour INSTANCE = new EndermanBehaviour();
 
     private EndermanBehaviour() {}
 
-    // --- enderman -----------------------------------------------------------------------------------
+    private static final String CARRIED_KEY = "carriedBlockState";  // the enderman's own key so the mob comes back holding it
 
-    private static final String CARRIED_KEY = "carriedBlockState"; // the enderman's own key — so it comes back holding it
-
-    /** a carried block's contents (a chest's items, a sign's text...), so it's put down exactly as it was picked up. */
+    /** contents of a carried block so it's put down exactly as it was */
     private static final String CARRIED_BE_KEY = "witchmod_carried_block_entity";
 
-    /** everyone who's stared at each enderman puppet → until when (they're purple on its screen; teleporting near one is free). */
     private static final java.util.Map<java.util.UUID, java.util.Map<java.util.UUID, Long>> STARED =
             com.oliver.witchmod.data.EffectState.sessionConcurrent("puppeteer/enderman/stared");
 
@@ -55,10 +55,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return player.getData(WitchModAttachments.PUPPET_RAGE_END) > player.level().getGameTime();
     }
 
-    /**
-     * vanilla's stare check (EnderMan.isLookingAtMe): {@code looker} is looking {@code at} in the eye — a narrow cone,
-     * tighter the further away, with line of sight. a carved pumpkin on the looker's head makes it safe, as in vanilla.
-     */
+    /** vanilla's enderman.islookingatme */
     public static boolean staresAt(Player looker, LivingEntity at) {
         if (looker == at || looker.isSpectator() || looker.getItemBySlot(EquipmentSlot.HEAD).is(Items.CARVED_PUMPKIN)) {
             return false;
@@ -72,10 +69,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return view.dot(to.normalize()) > 1.0 - 0.025 / dist && looker.hasLineOfSight(at);
     }
 
-    /**
-     * enderman upkeep: water and rain hurt; anyone who looks you in the eye enrages you (Speed, more and faster
-     * teleport charges, the dropped jaw); teleport charges recharge one at a time.
-     */
     private static void tickEnderman(ServerPlayer player, int ticksRemaining) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
@@ -104,7 +97,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         int max = rage ? Config.PUPPETEER_ENDERMAN_RAGE_CHARGES.get() : 1;
         int charges = player.getData(WitchModAttachments.PUPPET_TP_CHARGES);
         if (charges > max) {
-            player.setData(WitchModAttachments.PUPPET_TP_CHARGES, max); // calmed down: back to one
+            player.setData(WitchModAttachments.PUPPET_TP_CHARGES, max);
         } else if (charges < max && ready(player)) {
             player.setData(WitchModAttachments.PUPPET_TP_CHARGES, charges + 1);
             if (charges + 1 < max) {
@@ -117,7 +110,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return enraged(player) ? Config.PUPPETEER_ENDERMAN_RAGE_COOLDOWN_TICKS.get() : Config.PUPPETEER_ENDERMAN_TELEPORT_COOLDOWN_TICKS.get();
     }
 
-    /** enderman right-click: the smart teleport, spending a charge (the recharge starts if it wasn't already running). */
     private static void endermanTeleport(ServerPlayer player) {
         int charges = player.getData(WitchModAttachments.PUPPET_TP_CHARGES);
         if (charges <= 0) {
@@ -130,7 +122,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         }
         blink(player, spot);
         if (nearStarer(player, spot)) {
-            // landed right by someone who stared you down: that one's free
+            // landed right by someone who stared you down, that one's free
             player.playNotifySound(SoundEvents.ENDERMAN_AMBIENT, SoundSource.PLAYERS, 0.8F, 1.6F);
             return;
         }
@@ -140,7 +132,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** someone who's stared at you, within puppeteerEndermanStarerRefundRadius of {@code spot}. */
     private static boolean nearStarer(ServerPlayer player, Vec3 spot) {
         java.util.Map<java.util.UUID, Long> stared = STARED.get(player.getUUID());
         if (stared == null) {
@@ -158,11 +149,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /**
-     * where a teleport goes (shared by the server and your client's marker): along your look — and when your look runs
-     * into a wall (a side face, up to puppeteerEndermanThroughWallBlocks thick), to the far side of it, if you'd fit
-     * there. never into a block.
-     */
+    /** shared by the server and the client's marker */
     @Nullable
     public static Vec3 teleportTarget(Player player) {
         Vec3 eye = player.getEyePosition();
@@ -172,7 +159,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         net.minecraft.world.phys.BlockHitResult hit = player.level().clip(new net.minecraft.world.level.ClipContext(eye, end,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
         if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS && hit.getDirection().getAxis().isHorizontal()) {
-            // a wall: look for open air just beyond it, along the same line
+            // a wall: look for open air just beyond it
             double into = hit.getLocation().distanceTo(eye);
             int thick = Config.PUPPETEER_ENDERMAN_THROUGH_WALL_BLOCKS.get();
             for (double d = into + 0.5; d <= Math.min(range, into + thick + 1.5); d += 0.5) {
@@ -190,10 +177,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return landingSpot(player, aim, (int) Math.ceil(range));
     }
 
-    /**
-     * where you'd land teleporting at {@code aim}: biased to the ground — looks down from there (up to {@code down}
-     * blocks) for the first spot you fit standing on something solid, then a little up; never into water.
-     */
+    /** biased to the ground */
     @Nullable
     private static Vec3 landingSpot(Player player, BlockPos aim, int down) {
         for (int dy = 0; dy >= -down; dy--) {
@@ -225,7 +209,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return level.noCollision(player, player.getBoundingBox().move(at.subtract(player.position()))) ? at : null;
     }
 
-    /** the teleport itself: vanilla's enderman sound and portal puffs at both ends. */
     public static void blink(ServerPlayer player, Vec3 to) {
         ServerLevel level = player.serverLevel();
         Vec3 from = player.position();
@@ -239,7 +222,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         level.playSound(null, to.x, to.y, to.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** a projectile would hit you: like the real thing you blink a few blocks away instead (free). */
+    /** a projectile would hit: blink a few blocks away instead, free */
     public static boolean dodge(ServerPlayer player) {
         for (int attempt = 0; attempt < 16; attempt++) {
             BlockPos aim = BlockPos.containing(player.getX() + (player.getRandom().nextDouble() - 0.5) * 16.0,
@@ -253,12 +236,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /**
-     * enderman crouch + right-click on a block: pick it up (anything a real enderman can carry) or put the one you're
-     * carrying down there. it's kept in the puppet data under the enderman's own key, so it shows in your hands and
-     * the real enderman is still holding it when you step out. @return false when you weren't aiming at a block (so
-     * crouch + right-click at nothing still leaves).
-     */
     private static boolean endermanCarry(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         Vec3 eye = player.getEyePosition();
@@ -277,7 +254,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
             carried = net.minecraft.world.level.block.Block.updateFromNeighbourShapes(carried, level, at);
             if (!player.mayBuild() || !level.mayInteract(player, at) || !level.getBlockState(at).canBeReplaced()
                     || !carried.canSurvive(level, at) || !level.isUnobstructed(carried, at, net.minecraft.world.phys.shapes.CollisionContext.empty())) {
-                return true; // nowhere to put it there — but don't leave the puppet over it
+                return true;  // nowhere to put it, but dont leave the puppet hovering over it
             }
             putDown(level, at, carried, tag);
             level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_PLACE, at,
@@ -292,7 +269,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
             tag.put(CARRIED_KEY, net.minecraft.nbt.NbtUtils.writeBlockState(state));
             net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
             if (be != null) {
-                // its contents go with it (in the puppet data — so a crash keeps them too), emptied out of the world
+                // contents go in the puppet data so a crash keeps them too
                 tag.put(CARRIED_BE_KEY, be.saveWithFullMetadata(level.registryAccess()));
                 net.minecraft.world.Clearable.tryClear(be);
             }
@@ -306,11 +283,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /**
-     * what it can lift: anything softer than obsidian (puppeteerEndermanMaxCarryHardness) that you could break here —
-     * not bedrock-like blocks, fluids, or the two-part ones (beds, doors, tall plants) — and the break's allowed
-     * (claims, spawn protection: the same check as mining it).
-     */
     private static boolean carriable(ServerPlayer player, BlockPos pos, BlockState state) {
         ServerLevel level = player.serverLevel();
         if (state.isAir() || !state.getFluidState().isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
@@ -330,7 +302,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
                 .isCanceled();
     }
 
-    /** set the carried block down at {@code at}, contents and all, and forget it. */
     private static void putDown(ServerLevel level, BlockPos at, BlockState carried, CompoundTag tag) {
         level.setBlock(at, carried, 3);
         if (tag.contains(CARRIED_BE_KEY)) {
@@ -344,11 +315,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         tag.remove(CARRIED_BE_KEY);
     }
 
-    /**
-     * stepping out (or dying, or logging out, or after a crash) carrying something with contents: it's put down right
-     * there (or close by) — never left in the mob's arms, where its contents would be lost. if there's truly nowhere,
-     * it drops as an item with everything that was in it.
-     */
+    /** leaving (or dying, or a crash) while carrying something: it's put down nearby */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         STARED.remove(player.getUUID());
@@ -365,7 +332,7 @@ public final class EndermanBehaviour implements PuppetBehaviour {
                 return;
             }
         }
-        // nowhere at all: the block and everything in it spill out
+        // nowhere at all, it all spills out
         net.minecraft.world.Containers.dropItemStack(level, player.getX(), player.getY(), player.getZ(), new net.minecraft.world.item.ItemStack(carried.getBlock()));
         net.minecraft.nbt.ListTag items = data.getCompound(CARRIED_BE_KEY).getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < items.size(); i++) {
@@ -383,13 +350,11 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         tickEnderman(player, ticksRemaining);
     }
 
-    /** teleport (on its charges, not the plain cooldown). */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         endermanTeleport(player);
     }
 
-    /** crouch + right-click on a block: pick up / put down (at nothing: step out, as ever). */
     @Override
     public boolean crouchUse(ServerPlayer player, PuppetType type) {
         return endermanCarry(player);
@@ -401,7 +366,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_RAGE_END, 0L);
     }
 
-    /** blinks out of a projectile's way, like a real enderman. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypeTags.IS_PROJECTILE) && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)
@@ -410,7 +374,6 @@ public final class EndermanBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** teleport charges (usable whenever one's ready, even while the next recharges), carrying, and the rage. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         int charges = player.getData(WitchModAttachments.PUPPET_TP_CHARGES);

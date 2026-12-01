@@ -18,23 +18,12 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * you're rough with your gear. Tools and
- * armour lose durability far faster than they should — {@code DURABILITY_MULT} (4x) as fast.
- *
- * <p><b>There's no event to modify a durability hit's amount</b>, so this watches instead: each tick it
- * remembers the damage value of everything you're holding or wearing, and when one of those goes UP (the
- * item just got used), it applies the shortfall again as EXTRA wear. Because the extra goes through
- * {@code ItemStack.hurtAndBreak}, Unbreaking still mitigates it and a piece that crosses its limit breaks
- * properly — you're careless, not enchantment-proof. Recording the value AFTER the extra is applied is what
- * stops the top-up being seen as fresh damage next tick and compounding.
- *
- * <p>Only the six slots that actually take wear are watched — both hands and the four armour pieces — so it
- * stays cheap and never touches idle inventory items, which don't lose durability anyway.
+ * you're rough with your gear, it wears down 4x as fast. no event to change a durability hit, so this watches what you
+ * hold and wear and adds the extra wear on top
  */
 public final class CurseHeavyHanded extends Effect {
     private record Tracked(Item item, int damage) {}
 
-    /** victim -> last-seen (item, damage) per watched slot, so a rise can be detected and topped up. */
     private static final Map<UUID, Map<EquipmentSlot, Tracked>> LAST = EffectState.session("heavy_handed/last");
 
     private static final EquipmentSlot[] WATCHED = {
@@ -46,7 +35,6 @@ public final class CurseHeavyHanded extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 40, () -> Items.FLINT);
     }
 
-    /** you find out the first time your gear wears down faster than it should (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -74,7 +62,7 @@ public final class CurseHeavyHanded extends Effect {
             Tracked previous = slots.get(slot);
             int damage = stack.getDamageValue();
 
-            // same item as last tick, and it took some wear? Match that wear again (times the extra factor).
+            // same item and it took wear, match it again times the extra
             if (previous != null && previous.item() == stack.getItem() && damage > previous.damage()) {
                 int extra = (int) Math.round((damage - previous.damage()) * extraFactor);
                 if (extra > 0) {
@@ -82,7 +70,7 @@ public final class CurseHeavyHanded extends Effect {
                     markDiscoveredByVictim(target);
                 }
             }
-            // record AFTER the top-up, so our own extra isn't mistaken for fresh damage next tick.
+            // record after the top up so ours isnt mistaken for fresh damage
             slots.put(slot, new Tracked(stack.getItem(),
                     stack.isEmpty() ? 0 : stack.getDamageValue()));
         }

@@ -51,20 +51,12 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * an allergy that turns places into no-go zones. the diet comes from the time of day it was cast (so casters can
- * aim for one) and the caster is told which. being near your allergen — certain blocks, mobs, players, or the
- * forbidden food itself on the ground or in someone's pockets — builds an {@link AllergicReaction} of up to three
- * tiers; eating it goes straight to the worst. the only counter is keeping away.
- *
- * <ul>
- *   <li><b>vegetarian</b> — meat.</li>
- *   <li><b>carnivore</b> — plant food.</li>
- *   <li><b>clean eater</b> — magic food and potions.</li>
- * </ul>
- * food categories come from item data (meat tag / food effects), so modded foods work too.
+ * an allergy that turns places into no-go zones. the diet depends on the time of day it was cast (so casters can aim
+ * for one) and they're told which. being near your allergen (blocks, mobs, players, the food itself lying about or in
+ * pockets) builds up a reaction. eating it is worse
  */
 public final class CurseAllergic extends Effect {
-    /** ordinals are persisted in {@link WitchModAttachments#ALLERGIC_DIET} — don't reorder. */
+    /** ordinals are saved, dont reorder */
     public enum Diet {
         VEGETARIAN, CARNIVORE, CLEAN_EATER;
 
@@ -73,9 +65,8 @@ public final class CurseAllergic extends Effect {
         }
     }
 
-    /** built-up mob exposure in ticks (fractional, vegetarians build faster). */
     private static final Map<UUID, Float> EXPOSURE = EffectState.saved("allergic/exposure", Codec.FLOAT);
-    /** target → {caster most/least bits, game tick to tell them}. */
+    /** caster uuid bits, and when to tell them */
     private static final Map<UUID, long[]> PENDING_CAST_MESSAGE = EffectState.sessionConcurrent("allergic/pending_cast_message");
 
     public CurseAllergic() {
@@ -112,7 +103,7 @@ public final class CurseAllergic extends Effect {
         }
         int tier = AllergicReaction.tierOf(target);
         if (tier > 0) {
-            // other effects can move max health about, so keep the heart loss exact.
+            // other effects move max health, keep the heart loss exact
             AllergicReaction.applyModifiers(target.getAttributes(), tier);
             reactionSynergies(target, tier, interval);
         }
@@ -124,14 +115,13 @@ public final class CurseAllergic extends Effect {
         return Optional.of(Component.translatable("witchmod.scry.allergic." + dietOf(target).key()));
     }
 
-    /** discovered on the first reaction, not on landing. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
     @Override
-    /** arg = "[tier] [seconds]" (defaults 1 and 20); "clear" ends any reaction. */
+    /** "[tier] [seconds]", "clear" ends it */
     public String debugForce(ServerPlayer target, @Nullable String arg) {
         String[] parts = arg == null ? new String[0] : arg.trim().split("\\s+");
         if (parts.length > 0 && parts[0].equalsIgnoreCase("clear")) {
@@ -155,7 +145,7 @@ public final class CurseAllergic extends Effect {
         if (tier < 1 || tier > 3 || seconds < 1) {
             return "usage: <tier 1-3> [seconds], or clear";
         }
-        // replace outright so a lower tier or shorter time isn't swallowed by an active reaction.
+        // replace outright so a lower tier isnt swallowed
         target.removeEffect(WitchModMobEffects.ALLERGIC_REACTION);
         react(target, tier, seconds * 20);
         return "tier " + tier + " reaction for " + seconds + "s (" + dietOf(target).key() + ")";
@@ -166,9 +156,9 @@ public final class CurseAllergic extends Effect {
         return List.of("1", "2", "3", "clear");
     }
 
-    // --- diet ------------------------------------------------------------------------------------------
+    // diet
 
-    /** the diet whose start time is the latest one at or before this time of day, wrapping round midnight. */
+    /** the latest start time at or before now, wrapping midnight */
     public static Diet dietForTime(long dayTime) {
         int time = (int) Math.floorMod(dayTime, 24000L);
         int[] starts = {Config.ALLERGIC_VEGETARIAN_START.get(), Config.ALLERGIC_CARNIVORE_START.get(),
@@ -190,7 +180,7 @@ public final class CurseAllergic extends Effect {
     public static Diet dietOf(ServerPlayer player) {
         int index = player.getData(WitchModAttachments.ALLERGIC_DIET);
         if (index < 0 || index >= Diet.values().length) {
-            // unset (old save) — take it from the current time instead.
+            // unset (old save), use the current time
             Diet diet = dietForTime(player.server.overworld().getDayTime());
             player.setData(WitchModAttachments.ALLERGIC_DIET, diet.ordinal());
             return diet;
@@ -198,7 +188,6 @@ public final class CurseAllergic extends Effect {
         return Diet.values()[index];
     }
 
-    /** whether {@code stack} is off-limits for {@code diet}. */
     public static boolean isForbidden(Diet diet, ItemStack stack) {
         if (stack.isEmpty()) {
             return false;
@@ -215,9 +204,9 @@ public final class CurseAllergic extends Effect {
         };
     }
 
-    // --- eating ----------------------------------------------------------------------------------------
+    // eating
 
-    /** called after vanilla fed the player an allergen: take the benefit back and go straight to a bad reaction. */
+    /** after vanilla fed them: take it back and go straight to a bad reaction */
     public static void onAteAllergen(ServerPlayer player, ItemStack stack, float @Nullable [] beforeEating) {
         if (beforeEating != null) {
             reduceGain(player, (int) beforeEating[0], beforeEating[1]);
@@ -226,7 +215,7 @@ public final class CurseAllergic extends Effect {
         react(player, Config.ALLERGIC_EAT_TIER.get(), Config.ALLERGIC_EAT_SECONDS.get() * 20);
     }
 
-    /** keeps only allergicNutritionPercent of the real gain, measured from the pre-eat snapshot. */
+    /** keeps only a percent of the real gain, from the pre-eat snapshot */
     private static void reduceGain(ServerPlayer player, int foodBefore, float saturationBefore) {
         FoodData data = player.getFoodData();
         int keptPercent = Config.ALLERGIC_NUTRITION_PERCENT.get();
@@ -240,7 +229,6 @@ public final class CurseAllergic extends Effect {
         }
     }
 
-    /** removes the beneficial effects the food or potion just granted. */
     private static void stripBeneficialEffects(ServerPlayer player, ItemStack stack) {
         List<Holder<MobEffect>> granted = new ArrayList<>();
         PotionContents potion = stack.get(DataComponents.POTION_CONTENTS);
@@ -258,12 +246,9 @@ public final class CurseAllergic extends Effect {
         }
     }
 
-    // --- reaction --------------------------------------------------------------------------------------
+    // reaction
 
-    /**
-     * adds (or tops up) a reaction. vanilla's effect merging does the rest: a higher tier replaces a lower one,
-     * the same tier keeps the longer timer, and a lower tier never downgrades an active higher one.
-     */
+    /** vanilla's effect merging does the rest */
     public static void react(ServerPlayer player, int tier, int durationTicks) {
         boolean fresh = AllergicReaction.tierOf(player) == 0;
         player.addEffect(new MobEffectInstance(WitchModMobEffects.ALLERGIC_REACTION, durationTicks,
@@ -274,7 +259,7 @@ public final class CurseAllergic extends Effect {
         }
     }
 
-    /** mirrors the reaction tier into the synced attachment (skin tint) and clamps health to the new max. */
+    /** synced for the skin tint */
     private static void syncTier(ServerPlayer player) {
         int tier = AllergicReaction.tierOf(player);
         if (player.getData(WitchModAttachments.ALLERGY_TIER) != tier) {
@@ -298,10 +283,7 @@ public final class CurseAllergic extends Effect {
         }
     }
 
-    /**
-     * mob-type hazards build exposure (tier 1 → 2 → 3 the longer you stay), and drain it once you're clear.
-     * allergen blocks only ever give a short tier 1. every hit re-tops the timer.
-     */
+    /** mob hazards build exposure, tier 1 -> 2 -> 3 the longer you stay */
     private static void checkExposure(ServerPlayer target, int interval) {
         Diet diet = dietOf(target);
         UUID id = target.getUUID();
@@ -379,7 +361,7 @@ public final class CurseAllergic extends Effect {
         return false;
     }
 
-    /** a positive effect from anywhere but this mod (the cursed/blessed/etc. markers don't count). */
+    /** from anywhere but this mod */
     private static boolean hasPotionBuff(ServerPlayer player) {
         for (MobEffectInstance instance : player.getActiveEffects()) {
             Holder<MobEffect> effect = instance.getEffect();
@@ -404,7 +386,7 @@ public final class CurseAllergic extends Effect {
         return false;
     }
 
-    // --- config list matching (ids or #tags), cached until the list changes ------------------------------
+    // config list matching (ids or #tags), cached till the list changes
 
     private static final Map<Diet, Object[]> BLOCK_CACHE = new ConcurrentHashMap<>();
     private static final Map<Diet, Object[]> MOB_CACHE = new ConcurrentHashMap<>();
@@ -486,9 +468,9 @@ public final class CurseAllergic extends Effect {
         return matcher;
     }
 
-    // --- synergies -------------------------------------------------------------------------------------
+    // synergies
 
-    /** allergic + gassy / hiccups: the reaction shakes farts and hiccups loose, more often the worse it gets. */
+    /** the reaction shakes farts and hiccups loose */
     private static void reactionSynergies(ServerPlayer target, int tier, int interval) {
         RandomSource rng = target.getRandom();
         if (Synergies.ALLERGIC_GAS.activeFor(target)) {

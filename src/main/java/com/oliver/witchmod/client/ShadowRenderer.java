@@ -22,12 +22,10 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.entities.ShadowEntity;
 
 /**
- * the shadow: a player model wearing its owner's real skin, drawn translucent purple (colour from
- * {@link EntityTints}). it climbs up out of the ground while summoning, and once risen trails a string of
- * fading afterimages at its recent positions ({@link ShadowClient#echoes}).
+ * the shadow, a translucent purple player model with its owner's skin. climbs out of the ground when summoned and
+ * leaves afterimages
  */
 public final class ShadowRenderer extends MobRenderer<ShadowEntity, PlayerModel<ShadowEntity>> {
-    /** opacity of the newest afterimage; older ones fade from there. */
     private static final float ECHO_ALPHA = 0.45F;
 
     public ShadowRenderer(EntityRendererProvider.Context context) {
@@ -53,7 +51,6 @@ public final class ShadowRenderer extends MobRenderer<ShadowEntity, PlayerModel<
                     pose.popPose();
                 }
             }
-            // summoning: claw up out of the ground, fading in.
             EntityTints.shadowAlpha = rise;
             pose.pushPose();
             pose.translate(0.0, -(1.0F - rise) * 1.9F, 0.0);

@@ -15,11 +15,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import com.oliver.witchmod.entities.WatcherEyesEntity;
 
-/**
- * A single small "face" plate for the {@link WatcherEyesEntity}. Its main texture is fully transparent — only
- * the emissive {@link WatcherEyesEyesLayer} draws anything, so all you ever see is a pair of glowing eyes
- * hanging in the dark.
- */
+/** one small face plate for the watcher, the main texture's transparent so only the eyes show */
 @OnlyIn(Dist.CLIENT)
 public final class WatcherEyesModel<T extends WatcherEyesEntity> extends EntityModel<T> {
     private final ModelPart root;

@@ -14,20 +14,18 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.curses.AllergicReaction;
 
-/** client side of the allergic reaction: the green skin tint (read by the render mixins) and the fov squeeze. */
+/** client side of the allergic reaction, the green skin tint the render mixins read */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class AllergyClient {
-    /** skin multiply colours per tier (rgb). tier 3 pulses between the last two. */
+    /** tier 3 pulses between the last two */
     private static final int[] TIER_TINT = {0xD2FFC4, 0x9EEB86, 0x6FD455, 0x9BF26E};
 
     private AllergyClient() {}
 
-    /** synced tier for any player (0 for everything else). */
     public static int tierOf(Entity entity) {
         return entity instanceof Player player ? player.getData(WitchModAttachments.ALLERGY_TIER) : 0;
     }
 
-    /** multiplies the tier's green into a model colour (keeps its alpha); unchanged when not reacting. */
     public static int tint(Entity entity, int color) {
         int tier = tierOf(entity);
         if (tier <= 0) {

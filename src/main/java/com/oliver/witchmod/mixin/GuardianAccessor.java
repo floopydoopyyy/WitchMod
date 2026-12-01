@@ -4,7 +4,7 @@ import net.minecraft.world.entity.monster.Guardian;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** a guardian puppet's tail swish and spikes, animated by hand (the client-side dummy is never ticked). */
+/** a guardian puppet's tail and spikes, run by hand */
 @Mixin(Guardian.class)
 public interface GuardianAccessor {
     @Accessor("clientSideTailAnimation")

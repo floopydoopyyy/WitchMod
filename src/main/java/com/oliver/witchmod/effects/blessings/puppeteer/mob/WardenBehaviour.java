@@ -52,31 +52,16 @@ import com.oliver.witchmod.network.WitchModNetwork;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
 /**
- * puppeteer: the warden. a power fantasy that can't see: blind past a few blocks (WardenSenses' fog and sight shader),
- * it hunts by ear and by nose (WardenHearing). left-click is its swing — vanilla's damage and knockback, on a weapon-style
- * cooldown, shields disabled, more against the marked. right-click is a belt you scroll, like an evoker's:
- * <ul>
- * <li><b>Shriek</b> — hold: the sonic boom winds up (34 ticks, a slight slow and zoom), then fires down your aim
- * through walls, hitting everything on its line; harder on the marked.</li>
- * <li><b>Sniff</b> — hold: the longer, the wider and further the cone; let go and everyone in it, through walls, gives
- * a point away (the counter to standing still).</li>
- * <li><b>Dig</b> — hold: vanilla's whole dig, then you're burrowed: unseen and untouchable, creeping below the ground
- * still listening (players can't be marked meanwhile), on a timer. right-click climbs out — vanilla's emergence —
- * and everyone near gives a point away.</li>
- * </ul>
- * every vanilla animation plays (WardenFx): the swing, the boom, the roar, the sniff, the dig and the emergence, the
- * tendrils twitching as it hears, the heart beating with its anger. it pulses Darkness out to players nearby, as the
- * real one does; possessing one is a struggle that ends in its roar.
- * <p>
- * PUPPET_DASH_POWER is its state (synced: the model's pose), PUPPET_LUNGE_START when that state began, PUPPET_SPELL_SELECT
- * the belt, PUPPET_RAGE_END the dig's cooldown, PUPPET_WARDEN_FX its one-off animations, PUPPET_WARDEN_ANGER its mood.
+ * the warden. a power fantasy that cant see: blind past a few blocks, hunts by ear and nose (wardenhearing). left click
+ * is its swing (shield breaking, harder on the marked). the belt is shriek (sonic boom), sniff, roar and dig (burrow
+ * underground, come back up somewhere else). possessing one is a fight
  */
 public final class WardenBehaviour implements PuppetBehaviour {
     public static final WardenBehaviour INSTANCE = new WardenBehaviour();
 
     private WardenBehaviour() {}
 
-    // states (PUPPET_DASH_POWER)
+    // states, in dash power
     public static final int IDLE = 0;
     public static final int ROARING = 1;
     public static final int SNIFFING = 2;
@@ -85,14 +70,14 @@ public final class WardenBehaviour implements PuppetBehaviour {
     public static final int BURROWED = 5;
     public static final int ROAR_WINDUP = 6;
 
-    // the belt (PUPPET_SPELL_SELECT)
+    // the belt
     public static final int SHRIEK = 0;
     public static final int SNIFF = 1;
     public static final int DIG = 2;
     public static final int ROAR = 3;
     private static final String[] BELT = {"warden_shriek", "warden_sniff", "warden_dig", "warden_roar"};
 
-    // one-off animations (PUPPET_WARDEN_FX): vanilla's entity events, and a few of our own
+    // one-off animations, vanilla's entity events plus a few of ours
     public static final int FX_SWING = 4;
     public static final int FX_TENDRILS = 61;
     public static final int FX_SONIC = 62;
@@ -100,7 +85,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
     public static final int FX_BOOM = 100;
     public static final int FX_EMERGE = 101;
 
-    /** vanilla's roar: 84 ticks. */
+    /** vanilla's roar is 84 ticks */
     private static final int ROAR_TICKS = 84;
 
     private static final String BURROW_KEY = "witchmod_warden_burrow";
@@ -110,25 +95,23 @@ public final class WardenBehaviour implements PuppetBehaviour {
     private static final ResourceLocation ATTACK_KB_ID = EffectUtil.modifierId("puppeteer_warden_attack_kb");
     private static final ResourceLocation BURROW_SPEED_ID = EffectUtil.modifierId("puppeteer_warden_burrow_speed");
 
-    /** every warden puppet (so the hearing does nothing at all when there are none). */
+    /** so the hearing does nothing at all when there are none */
     public static final Set<UUID> WARDENS = EffectState.sessionSet("puppeteer/warden/wardens");
 
-    /** ticks in the current state. */
     private static final Map<UUID, Integer> IN_STATE = EffectState.sessionConcurrent("puppeteer/warden/in_state");
 
-    /** right-click was held last tick (a new press climbs out of the ground). */
+    /** a new press climbs out of the ground */
     private static final Set<UUID> WAS_HELD = EffectState.sessionSet("puppeteer/warden/was_held");
 
-    /** the held move already went off (a boom, a full sniff, the dig): nothing more until right-click's let go. */
+    /** the held move already went off, nothing more till it's let go */
     private static final Set<UUID> SPENT = EffectState.sessionSet("puppeteer/warden/spent");
 
-    /** whoever the last swing was at (so its damage knows if they're marked). */
+    /** so the damage knows if they're marked */
     private static final Map<UUID, Entity> SWUNG_AT = EffectState.sessionConcurrent("puppeteer/warden/swung_at");
 
-    /** how far it's walked since its last heavy footfall. */
     private static final Map<UUID, Float> STRIDE = EffectState.sessionConcurrent("puppeteer/warden/stride");
 
-    // --- reading it (both sides) ----------------------------------------------------------------------
+    // reading it, both sides
 
     public static boolean wardenPuppet(Player p) {
         return PuppetType.byId(p.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.WARDEN;
@@ -142,13 +125,13 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return state(p) == BURROWED;
     }
 
-    /** digging in or climbing out: going nowhere, doing nothing else (your client holds you too). */
+    /** your client holds you too */
     public static boolean rooted(Player p) {
         int s = state(p);
         return s == DIGGING || s == EMERGING;
     }
 
-    /** under, or on the way in or out: nothing can touch it. */
+    /** under, or on the way in or out, nothing can touch it */
     private static boolean untouchable(Player p) {
         int s = state(p);
         return s == DIGGING || s == EMERGING || s == BURROWED;
@@ -158,23 +141,20 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return Mth.clamp(p.getData(WitchModAttachments.PUPPET_SPELL_SELECT), 0, BELT.length - 1);
     }
 
-    /** ticks since the current state began (synced, for the hud and the model). */
     public static long inState(Player p) {
         return p.level().getGameTime() - p.getData(WitchModAttachments.PUPPET_LUNGE_START);
     }
 
-    /** the model's pose for its state. */
     public static Pose pose(Player p) {
         return switch (state(p)) {
             case ROARING -> Pose.ROARING;
             case SNIFFING -> Pose.SNIFFING;
             case DIGGING -> Pose.DIGGING;
             case EMERGING -> Pose.EMERGING;
-            default -> p.getPose() == Pose.CROUCHING ? Pose.STANDING : p.getPose(); // (a warden never crouches)
+            default -> p.getPose() == Pose.CROUCHING ? Pose.STANDING : p.getPose();  // a warden never crouches
         };
     }
 
-    /** the hud's bar: the charge being held, the climb in or out, or the burrow's time running down. */
     public static float hudProgress(Player p) {
         int hold = p.getData(WitchModAttachments.PUPPET_FUSE);
         try {
@@ -192,7 +172,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** how far through digging in or climbing out (0..1), or -1 if neither — the camera and the dirt over your view. */
     public static float digProgress(Player p, float partialTick) {
         try {
             return switch (state(p)) {
@@ -206,7 +185,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the boom's charge as 0..1 (the zoom), or -1. */
     public static float shriekCharge(Player p) {
         int hold = p.getData(WitchModAttachments.PUPPET_FUSE);
         if (!wardenPuppet(p) || hold <= 0 || selection(p) != SHRIEK || state(p) != IDLE && state(p) != ROARING) {
@@ -219,7 +197,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- changing it -----------------------------------------------------------------------------------
+    // changing it
 
     private static void setState(ServerPlayer player, int state) {
         int was = state(player);
@@ -231,12 +209,12 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** states whose body isn't its standing one: sinking, under, rising. */
+    /** states whose body isnt the standing one */
     private static boolean sized(int state) {
         return state == DIGGING || state == BURROWED || state == EMERGING;
     }
 
-    /** a one-off animation on every client (a counter, so each plays once). */
+    /** a counter, so each plays once on every client */
     public static void fx(ServerPlayer player, int id) {
         int seq = (player.getData(WitchModAttachments.PUPPET_WARDEN_FX) >>> 8) + 1;
         player.setData(WitchModAttachments.PUPPET_WARDEN_FX, (seq & 0xFFFFFF) << 8 | id);
@@ -246,10 +224,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(), sound, SoundSource.HOSTILE, volume, pitch);
     }
 
-    /**
-     * Roar (the belt's): after its wind-up, vanilla's roar — everyone close by who can see it gives a point away, and the
-     * warden surges forward (Speed) for a few seconds.
-     */
+    /** roar: vanilla's roar, everyone close who can see it gives themselves away */
     private static void roarAtThem(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         setState(player, ROARING);
@@ -258,14 +233,13 @@ public final class WardenBehaviour implements PuppetBehaviour {
         double r = Config.PUPPETEER_WARDEN_ROAR_RADIUS.get();
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(r),
                 e -> e.distanceToSqr(player) <= r * r && player.hasLineOfSight(e))) {
-            WardenHearing.addPoints(player, e, 1);
+            WardenHearing.addPoints(player, e, Config.PUPPETEER_WARDEN_ACTION_POINTS.get());
         }
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Config.PUPPETEER_WARDEN_ROAR_SPEED_TICKS.get(),
                 Math.max(0, Config.PUPPETEER_WARDEN_ROAR_SPEED_LEVEL.get() - 1), false, true, true));
         level.sendParticles(ParticleTypes.SCULK_SOUL, player.getX(), player.getEyeY(), player.getZ(), 12, 0.6, 0.4, 0.6, 0.08);
     }
 
-    /** roar (it found someone): vanilla's roar animation and sound — on the move, it doesn't stop to. @return if it did. */
     public static boolean roar(ServerPlayer player) {
         if (state(player) != IDLE || player.getData(WitchModAttachments.PUPPET_FUSE) > 0) {
             return false;
@@ -275,7 +249,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    // --- every tick ------------------------------------------------------------------------------------
+    // every tick
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
@@ -293,11 +267,11 @@ public final class WardenBehaviour implements PuppetBehaviour {
             WAS_HELD.remove(id);
         }
         if (state != BURROWED && player.getData(WitchModAttachments.PUPPET_HIDDEN)) {
-            resurface(player, player.getData(WitchModAttachments.PUPPET_DATA)); // never left hidden once it's up
+            resurface(player, player.getData(WitchModAttachments.PUPPET_DATA));  // never left hidden once it's up
             player.setData(WitchModAttachments.PUPPET_HIDDEN, false);
             player.setInvisible(player.hasEffect(MobEffects.INVISIBILITY));
         }
-        // it sees by sound, not light: darkness and blindness don't touch it
+        // it sees by sound, darkness and blindness dont touch it
         player.removeEffect(MobEffects.DARKNESS);
         player.removeEffect(MobEffects.BLINDNESS);
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
@@ -308,7 +282,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
                 }
             }
             case ROAR_WINDUP -> {
-                // it draws itself up: tendrils thrashing, a growl building
                 if (in % 8 == 0) {
                     fx(player, FX_TENDRILS);
                 }
@@ -321,14 +294,14 @@ public final class WardenBehaviour implements PuppetBehaviour {
             }
             case SNIFFING -> {
                 if (!held && in > 2) {
-                    setState(player, IDLE); // (let go between ticks)
+                    setState(player, IDLE);  // let go between ticks
                 } else if (hold >= Config.PUPPETEER_WARDEN_SNIFF_CHARGE_TICKS.get()) {
-                    sniff(player, hold); // as wide and far as it goes: it lets the breath out itself
+                    sniff(player, hold);  // as wide and far as it goes, it lets the breath out itself
                 }
             }
             case DIGGING -> {
                 player.setDeltaMovement(0.0, Math.min(0.0, player.getDeltaMovement().y), 0.0);
-                player.refreshDimensions(); // the eyes sink as it digs
+                player.refreshDimensions();  // the eyes sink as it digs
                 if (thrownOut(player)) {
                     kickOut(player);
                 } else if (!held && in > 2) {
@@ -342,7 +315,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
             case BURROWED -> tickBurrowed(player, in, pressed);
             case EMERGING -> {
                 player.setDeltaMovement(0.0, Math.min(0.0, player.getDeltaMovement().y), 0.0);
-                player.refreshDimensions(); // and rise as it climbs
+                player.refreshDimensions();  // and rise as it climbs
                 if (in % 8 == 0 && in < 100) {
                     groundCrumble(player, 10, in % 16 == 0);
                 }
@@ -374,18 +347,18 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
         if (!untouchable(player)) {
             if ((player.tickCount + player.getId()) % 120 == 0) {
-                darkness(player); // vanilla's pulse
+                darkness(player);  // vanilla's pulse
             }
             if (player.tickCount % 4 == 0) {
-                // anything inside its body (its real width) is marked at once
-                AABB body = net.minecraft.world.entity.EntityType.WARDEN.getDimensions().makeBoundingBox(player.position());
+                // anything right against its body is marked at once
+                AABB body = net.minecraft.world.entity.EntityType.WARDEN.getDimensions().makeBoundingBox(player.position())
+                        .inflate(Config.PUPPETEER_WARDEN_TOUCH_RADIUS.get());
                 for (LivingEntity touching : level.getEntitiesOfClass(LivingEntity.class, body, e -> e != player)) {
                     WardenHearing.markNow(player, touching);
                 }
             }
             footfalls(player);
             if (state == IDLE && player.getRandom().nextInt(240) == 0) {
-                // its mood, aloud: calm, agitated or angry
                 SoundEvent mood = AngerLevel.byAnger(player.getData(WitchModAttachments.PUPPET_WARDEN_ANGER)).getAmbientSound();
                 sound(player, mood, 2.0F, 1.0F);
             }
@@ -393,7 +366,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         WardenHearing.tick(player);
     }
 
-    /** a warden's heavy tread (the player's own footsteps are light): one thud a stride. */
+    /** a player's own steps are light, so this is the heavy tread */
     private static void footfalls(ServerPlayer player) {
         Vec3 last = Puppets.LAST_POS.put(player.getUUID(), player.position());
         if (last == null || !player.onGround()) {
@@ -408,7 +381,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** vanilla's Darkness pulse, to the players around it (survival and adventure, as vanilla). */
+    /** vanilla's darkness pulse, survival and adventure only like vanilla */
     private static void darkness(ServerPlayer player) {
         double r = Config.PUPPETEER_WARDEN_DARKNESS_RADIUS.get();
         if (r <= 0.0) {
@@ -425,19 +398,16 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- shriek ------------------------------------------------------------------------------------------
+    // shriek
 
-    /**
-     * vanilla's sonic boom, aimed: down your look for puppeteerWardenShriekRange, straight through walls, the shock
-     * rings along it, everything on the line struck (sonic damage ignores armour) and flung back — harder if marked.
-     */
+    /** vanilla's sonic boom, aimed down your look, through walls */
     private static void boom(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         SPENT.add(player.getUUID());
         player.setData(WitchModAttachments.PUPPET_FUSE, 0);
         Puppets.cooldown(player, Config.PUPPETEER_WARDEN_SHRIEK_COOLDOWN_TICKS.get());
         double range = Config.PUPPETEER_WARDEN_SHRIEK_RANGE.get();
-        Vec3 from = player.getEyePosition(); // from your eyes, so it goes exactly where you aim
+        Vec3 from = player.getEyePosition();  // from your eyes so it goes where you aim
         Vec3 dir = player.getLookAngle();
         Vec3 to = from.add(dir.scale(range));
         for (int i = 1; i <= Mth.floor(range); i++) {
@@ -460,7 +430,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
             } finally {
                 Puppets.SPECIAL_DAMAGE.remove(player.getUUID());
             }
-            // vanilla's fling: away from the warden, scaled by what the target resists
+            // vanilla's fling, scaled by what they resist
             double resist = 1.0 - target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
             Vec3 away = target.position().subtract(player.position()).normalize();
             target.push(away.x * 2.5 * resist, away.y * 0.5 * resist + 0.1 * resist, away.z * 2.5 * resist);
@@ -468,12 +438,9 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- sniff -------------------------------------------------------------------------------------------
+    // sniff
 
-    /**
-     * let the breath out: a cone down your look, as wide and as far as you held it, through walls. everyone in it gives
-     * a point away, and your client lights them up (WardenSenses).
-     */
+    /** a cone down your look, as wide and far as you held it, through walls */
     private static void sniff(ServerPlayer player, int charge) {
         ServerLevel level = player.serverLevel();
         SPENT.add(player.getUUID());
@@ -495,9 +462,9 @@ public final class WardenBehaviour implements PuppetBehaviour {
                 continue;
             }
             if (WardenHearing.marked(player, e)) {
-                WardenHearing.renewMark(player, e); // still on its trail: the mark's back to full
+                WardenHearing.renewMark(player, e);  // still on its trail, mark back to full
             } else {
-                WardenHearing.addPoints(player, e, 1);
+                WardenHearing.addPoints(player, e, Config.PUPPETEER_WARDEN_ACTION_POINTS.get());
             }
             caught.add(e.getId());
         }
@@ -507,16 +474,16 @@ public final class WardenBehaviour implements PuppetBehaviour {
                 player.getYRot(), player.getXRot(), (float) range, (float) half, caught));
     }
 
-    // --- dig / burrow / emerge -------------------------------------------------------------------------
+    // dig / burrow / emerge
 
-    /** let go before it's under: it climbs back out of the half-dug hole (a short cooldown, no burrow). */
+    /** let go before it's under: climbs back out, short cooldown, no burrow */
     private static void cancelDig(ServerPlayer player) {
         setState(player, IDLE);
         player.setData(WitchModAttachments.PUPPET_RAGE_END,
                 player.level().getGameTime() + Config.PUPPETEER_WARDEN_DIG_CANCEL_COOLDOWN_TICKS.get());
     }
 
-    /** under: hidden, untouchable, creeping below the ground — on a timer (the data key brings you back up after a crash). */
+    /** under: hidden, untouchable, creeping about below, on a timer */
     private static void burrow(ServerPlayer player) {
         SPENT.add(player.getUUID());
         player.setData(WitchModAttachments.PUPPET_FUSE, 0);
@@ -531,16 +498,12 @@ public final class WardenBehaviour implements PuppetBehaviour {
         sound(player, SoundEvents.WARDEN_DIG, 1.0F, 0.7F);
     }
 
-    /**
-     * below ground: it tunnels about (quickly) and still hears. the ground churns where it goes — dust and the sound of
-     * digging, the only sign anything's there. a new press of right-click, or the time limit, brings it up.
-     */
     private static void tickBurrowed(ServerPlayer player, int in, boolean pressed) {
         if (thrownOut(player)) {
             kickOut(player);
             return;
         }
-        player.setInvisible(true); // (effects changing would show it again)
+        player.setInvisible(true);  // effects changing would show it again
         player.resetFallDistance();
         Vec3 last = Puppets.LAST_POS.put(player.getUUID(), player.position());
         boolean moving = last != null && last.distanceToSqr(player.position()) > 1.0E-3;
@@ -553,7 +516,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         boolean timeUp = in >= Config.PUPPETEER_WARDEN_BURROW_MAX_TICKS.get();
         if (timeUp || (pressed && in >= 10)) {
             if (!roomToStand(player, player.position())) {
-                // somewhere too low for a warden (it slipped under something): it tunnels on to the nearest spot it fits
+                // slipped somewhere too low for a warden, tunnel on to the nearest spot it fits
                 Vec3 spot = standingRoom(player);
                 player.teleportTo(spot.x, spot.y, spot.z);
             }
@@ -561,10 +524,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * the nearest spot a whole warden fits standing on solid ground: around it on its own level first (then a little up
-     * or down), widening; failing that, straight up out of wherever it is.
-     */
     private static Vec3 standingRoom(ServerPlayer player) {
         Vec3 from = player.position();
         net.minecraft.world.level.Level level = player.level();
@@ -588,7 +547,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return Puppets.freeSpot(level, player, standingBox(from), from);
     }
 
-    /** the whole warden standing at {@code at} (it rises to full height as it climbs out). */
     private static AABB standingBox(Vec3 at) {
         float h = net.minecraft.world.entity.EntityType.WARDEN.getDimensions().height();
         return new AABB(at.x - 0.3, at.y, at.z - 0.3, at.x + 0.3, at.y + h, at.z + 0.3);
@@ -598,10 +556,9 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return player.level().noCollision(player, standingBox(at));
     }
 
-    /** ticks each warden's been off the ground while digging or under. */
     private static final Map<UUID, Integer> AIRBORNE = EffectState.sessionConcurrent("puppeteer/warden/airborne");
 
-    /** dug into water or lava, or fell (off a ledge, the ground gone) for too long: the dig can't hold. */
+    /** dug into water or lava or fell too long, the dig cant hold */
     private static boolean thrownOut(ServerPlayer player) {
         if (player.isInWater() || player.isInLava()) {
             return true;
@@ -611,7 +568,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return air > Config.PUPPETEER_WARDEN_BURROW_FALL_TICKS.get();
     }
 
-    /** out of the dig at once — no climb, no burst of points, no Darkness — and the dig's cooldown starts. */
+    /** out at once, no climb, no points, no darkness */
     private static void kickOut(ServerPlayer player) {
         resurface(player, player.getData(WitchModAttachments.PUPPET_DATA));
         setState(player, IDLE);
@@ -622,26 +579,23 @@ public final class WardenBehaviour implements PuppetBehaviour {
         player.displayClientMessage(Component.translatable("witchmod.puppeteer.warden_thrown_out").withStyle(ChatFormatting.GRAY), true);
     }
 
-    /**
-     * vanilla's emergence: the ground splits, it hauls itself up (rooted, untouchable), and everyone close by when it
-     * breaks the surface gives a point away — then Darkness rolls out, and the dig's cooldown starts once it's up.
-     */
+    /** vanilla's emergence: the ground splits, it hauls itself up and everyone near gets found */
     private static void emerge(ServerPlayer player) {
         resurface(player, player.getData(WitchModAttachments.PUPPET_DATA));
         setState(player, EMERGING);
-        player.refreshDimensions(); // (again, now it's no longer burrowed: its eyes back up where they belong)
+        player.refreshDimensions();  // again, now it's not burrowed, eyes back where they belong
         fx(player, FX_EMERGE);
         sound(player, SoundEvents.WARDEN_EMERGE, 3.0F, 1.0F);
         groundCrumble(player, 40, true);
         double r = Config.PUPPETEER_WARDEN_EMERGE_RADIUS.get();
         for (LivingEntity e : player.serverLevel().getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(r),
                 e -> e.distanceToSqr(player) <= r * r)) {
-            WardenHearing.addPoints(player, e, 1);
+            WardenHearing.addPoints(player, e, Config.PUPPETEER_WARDEN_ACTION_POINTS.get());
         }
         darkness(player);
     }
 
-    /** up out of the ground: seen and solid again (also on stepping out, or logging in after a crash). */
+    /** also on stepping out, or logging in after a crash */
     private static void resurface(ServerPlayer player, CompoundTag tag) {
         boolean was = state(player) == BURROWED || tag.getBoolean(BURROW_KEY);
         if (!was) {
@@ -654,7 +608,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         player.refreshDimensions();
     }
 
-    /** digging, under the ground where it is: the block's own dig and break sounds, rough and low. */
     private static void digSound(ServerPlayer player, boolean moving) {
         ServerLevel level = player.serverLevel();
         BlockPos below = BlockPos.containing(player.getX(), player.getY() - 0.2, player.getZ());
@@ -670,7 +623,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the ground under it breaking up: its own block's dust, and (with {@code knock}) the thud of it. */
     private static void groundCrumble(ServerPlayer player, int count, boolean knock) {
         ServerLevel level = player.serverLevel();
         BlockPos below = BlockPos.containing(player.getX(), player.getY() - 0.2, player.getZ());
@@ -685,14 +637,13 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- the belt --------------------------------------------------------------------------------------
+    // the belt
 
     @Override
     public boolean scrolls(PuppetType type) {
         return true;
     }
 
-    /** scroll the belt — not mid-charge, nor while digging, under or climbing out. */
     @Override
     public void scroll(ServerPlayer player, PuppetType type, int dir) {
         int s = state(player);
@@ -729,7 +680,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
         switch (selection(player)) {
             case SHRIEK -> {
-                fx(player, FX_SONIC); // vanilla's sonic boom animation: the chest swells, then it bellows
+                fx(player, FX_SONIC);  // vanilla's sonic boom animation: chest swells, then it bellows
                 sound(player, SoundEvents.WARDEN_SONIC_CHARGE, 3.0F, 1.0F);
             }
             case SNIFF -> {
@@ -737,7 +688,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
                 sound(player, SoundEvents.WARDEN_SNIFF, 2.0F, 1.0F);
             }
             case ROAR -> {
-                setState(player, ROAR_WINDUP); // committed: it builds whether or not you keep holding
+                setState(player, ROAR_WINDUP);  // committed, it builds whether you hold or not
                 sound(player, SoundEvents.WARDEN_AGITATED, 3.0F, 0.8F);
                 fx(player, FX_TENDRILS);
             }
@@ -748,7 +699,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** let go: a sniff goes off (if held long enough), a dig's abandoned, an unfinished boom fizzles. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (SPENT.remove(player.getUUID())) {
@@ -769,7 +719,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- its swing -------------------------------------------------------------------------------------
+    // its swing
 
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
@@ -780,11 +730,11 @@ public final class WardenBehaviour implements PuppetBehaviour {
     public void meleeSwung(Player player, PuppetType type) {
         IronGolemBehaviour.recordSwing(player);
         if (player instanceof ServerPlayer sp) {
-            fx(sp, FX_SWING); // vanilla's attack: both arms
+            fx(sp, FX_SWING);  // vanilla's attack, both arms
         }
     }
 
-    /** vanilla's shield-breaker: a raised shield is knocked aside before the blow lands. */
+    /** vanilla's shield breaker */
     @Override
     public boolean takesOverMelee(ServerPlayer player, PuppetType type, Entity target) {
         SWUNG_AT.put(player.getUUID(), target);
@@ -801,12 +751,11 @@ public final class WardenBehaviour implements PuppetBehaviour {
                 ? amount * (1.0F + Config.PUPPETEER_WARDEN_MARKED_DAMAGE_BONUS.get().floatValue()) : amount;
     }
 
-    /** the blow's crunch; a marked target's sent flying further. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         LivingEntity victim = event.getEntity();
         if (victim != player && event.getSource().getEntity() == player) {
-            WardenHearing.markNow(player, victim); // whatever it hits, it knows
+            WardenHearing.markNow(player, victim);  // whatever it hits, it knows
         }
         if (event.getSource().getDirectEntity() != player || victim == player || Puppets.SPECIAL_DAMAGE.contains(player.getUUID())) {
             return;
@@ -823,9 +772,8 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- its body ----------------------------------------------------------------------------------------
+    // its body
 
-    /** a warden's frame: unshakeable, a heavy fist, a weapon-style swing. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         WARDENS.add(player.getUUID());
@@ -844,10 +792,10 @@ public final class WardenBehaviour implements PuppetBehaviour {
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().getEntity() instanceof LivingEntity attacker && attacker != player) {
-            WardenHearing.markNow(player, attacker); // whoever hits it, it knows exactly where they are
+            WardenHearing.markNow(player, attacker);  // whoever hits it, it knows exactly where they are
         }
         if (untouchable(player) && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-            event.setCanceled(true); // vanilla: invulnerable while digging and emerging (and, here, below)
+            event.setCanceled(true);  // vanilla: invulnerable digging and emerging (and here, below)
         }
     }
 
@@ -856,7 +804,6 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return burrowed(player);
     }
 
-    /** digging, its eyes sink to the floor; climbing out, they rise back up. */
     @Override
     public float bodyScale(Player player, PuppetType type) {
         float low = 0.15F;
@@ -868,7 +815,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         };
     }
 
-    /** under, it's a low mound a block across and a block high: it slips through one-block gaps. */
+    /** under it's a low mound so it slips through one block gaps */
     @Override
     public net.minecraft.world.entity.EntityDimensions size(Player player, PuppetType type, net.minecraft.world.entity.EntityDimensions dims) {
         if (!burrowed(player)) {
@@ -877,10 +824,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
         return new net.minecraft.world.entity.EntityDimensions(0.9F, 0.9F, 0.45F, dims.attachments(), dims.fixed());
     }
 
-    /**
-     * stepping out: back up first if burrowed (also after a crash — the data key). the warden left behind keeps to its
-     * spot for good (no digging back down, no despawning) and doesn't wake up already furious with you.
-     */
+    /** stepping out: back up first if burrowed (also after a crash) */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         boolean wasWarden = wardenPuppet(player);
@@ -905,17 +849,14 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- the struggle ------------------------------------------------------------------------------------
+    // the struggle
 
     @Override
     public int bindingTicks(PuppetType type) {
         return Config.PUPPETEER_WARDEN_STRUGGLE.get() ? Config.PUPPETEER_WARDEN_POSSESS_TICKS.get() : PuppetBehaviour.super.bindingTicks(type);
     }
 
-    /**
-     * a warden fights it. its heart races (the anger it shows climbs), its tendrils thrash, it shudders, the sculk in
-     * it bleeds out, Darkness rolls over everyone near — and it ends on its roar. a warning to everyone around.
-     */
+    /** a warden fights the possession: heart races, tendrils thrash, it shudders and roars */
     @Override
     public void bindingTick(ServerPlayer player, Mob mob, float progress, long ticks) {
         if (!(mob instanceof Warden warden) || !Config.PUPPETEER_WARDEN_STRUGGLE.get()) {
@@ -924,20 +865,17 @@ public final class WardenBehaviour implements PuppetBehaviour {
         ServerLevel level = player.serverLevel();
         long total = Math.max(1L, Config.PUPPETEER_WARDEN_POSSESS_TICKS.get());
         long roarAt = Math.max(0L, total - ROAR_TICKS);
-        // its heart: the client's own beat speeds up with this (vanilla's anger scale)
+        // the client's own heartbeat speeds up off this, vanilla's anger scale
         warden.getEntityData().set(com.oliver.witchmod.mixin.WardenAccessor.witchmodAngerLevel(),
                 (int) Math.min(150.0F, progress * 180.0F));
-        // the tendrils twitch faster and faster
         int every = Math.max(3, 20 - (int) (progress * 17.0F));
         if (ticks % every == 0) {
             level.broadcastEntityEvent(warden, (byte) 61);
             level.playSound(null, warden.blockPosition(), SoundEvents.WARDEN_TENDRIL_CLICKS, SoundSource.HOSTILE, 1.5F, 0.8F + progress * 0.6F);
         }
-        // it shudders, head thrashing
         float jerk = (level.random.nextFloat() - 0.5F) * (6.0F + progress * 22.0F);
         warden.setYHeadRot(warden.getYRot() + jerk);
         warden.yBodyRot = warden.getYRot() + jerk * 0.3F;
-        // the sculk in it bleeds out
         double y = warden.getY() + warden.getBbHeight() * (0.3 + level.random.nextDouble() * 0.6);
         level.sendParticles(ParticleTypes.SCULK_SOUL, warden.getX(), y, warden.getZ(), 1, 0.4, 0.4, 0.4, 0.02);
         if (ticks % 3 == 0) {
@@ -953,7 +891,7 @@ public final class WardenBehaviour implements PuppetBehaviour {
                     SoundSource.HOSTILE, 3.0F, 1.0F);
         }
         if (ticks == roarAt) {
-            warden.setPose(Pose.ROARING); // and it roars
+            warden.setPose(Pose.ROARING);
             level.playSound(null, warden.blockPosition(), SoundEvents.WARDEN_ROAR, SoundSource.HOSTILE, 3.0F, 1.0F);
         }
     }
@@ -968,9 +906,8 @@ public final class WardenBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- the hud -------------------------------------------------------------------------------------------
+    // the hud
 
-    /** the belt (scroll, then hold), the swing — or, below ground, just the way back up. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         int s = state(player);

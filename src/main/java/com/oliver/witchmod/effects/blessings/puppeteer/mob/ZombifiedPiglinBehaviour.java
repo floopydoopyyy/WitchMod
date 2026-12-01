@@ -30,16 +30,15 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 
-/** puppeteer: the zombified piglin puppet. */
+/**
+ * the zombified piglin. right click converts pigs into more zombified piglins. no rally, but hit something (or get hit)
+ * and the whole pack turns on it
+ */
 public final class ZombifiedPiglinBehaviour implements PuppetBehaviour {
     public static final ZombifiedPiglinBehaviour INSTANCE = new ZombifiedPiglinBehaviour();
 
     private ZombifiedPiglinBehaviour() {}
 
-    /**
-     * zombified piglin: Convert — the pig you right-click, and every pig around it, turns into a zombified piglin the
-     * way lightning would do it (golden sword, babies stay babies, names kept).
-     */
     private static void convertPigs(ServerPlayer player, net.minecraft.world.entity.animal.Pig clicked) {
         ServerLevel level = player.serverLevel();
         double r = Config.PUPPETEER_PIGLIN_CONVERT_RADIUS.get();
@@ -74,10 +73,6 @@ public final class ZombifiedPiglinBehaviour implements PuppetBehaviour {
         player.swing(InteractionHand.MAIN_HAND, true);
     }
 
-    /**
-     * zombified piglin: no rally — but hitting something, or being hit, turns the whole pack within range on it, and
-     * sends you and them into a frenzy (Speed II).
-     */
     private static void piglinCall(ServerPlayer player, LivingEntity foe) {
         if (foe == player || !foe.isAlive()) {
             return;
@@ -95,7 +90,6 @@ public final class ZombifiedPiglinBehaviour implements PuppetBehaviour {
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 1, false, true));
     }
 
-    /** convert: the pig you right-click (and the pigs around it) turn into zombified piglins. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -103,14 +97,13 @@ public final class ZombifiedPiglinBehaviour implements PuppetBehaviour {
         }
         if (!(target instanceof net.minecraft.world.entity.animal.Pig pig)) {
             player.displayClientMessage(Component.translatable("witchmod.puppeteer.convert_hint").withStyle(ChatFormatting.GRAY), true);
-            return; // no pig, no cooldown spent
+            return;  // no pig, no cooldown spent
         }
         Puppets.cooldown(player, Config.PUPPETEER_PIGLIN_CONVERT_COOLDOWN_TICKS.get());
         convertPigs(player, pig);
         Puppets.countAction(player);
     }
 
-    /** hit something and the whole pack turns on it. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getEntity() != player && event.getNewDamage() > 0.0F) {
@@ -118,7 +111,6 @@ public final class ZombifiedPiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** hit one, the pack answers. */
     @Override
     public void hurtBy(ServerPlayer player, PuppetType type, DamageSource source, LivingEntity attacker) {
         piglinCall(player, attacker);

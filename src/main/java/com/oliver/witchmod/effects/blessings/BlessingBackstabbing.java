@@ -24,18 +24,10 @@ import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 
-/**
- * assassin's edge (sacrificial item NETHER BRICK — Echo Shard was requested but is taken by Echoes): a melee
- * hit landed while you're BEHIND the target does {@code backstabDamageMultiplier}× (multiplying the final
- * damage, so it stacks with crits/enchants) with reduced knockback, and a sharp riposte ring.
- *
- * <p>Because a mob's AI keeps it facing you, the rear arc is deliberately far MORE generous for mobs
- * ({@code backstabMobDot}) than for players ({@code backstabPlayerDot}), so backstabbing something in a fight
- * is actually achievable.
- */
+/** assassin's edge. hits from behind do a lot more and knock back less. more generous for mobs than players */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingBackstabbing extends Effect {
-    /** entityId -> game tick a backstab landed on it, so the knockback hook (same tick) knows to soften it. */
+    /** entity -> tick a backstab landed, so the knockback hook on the same tick knows */
     private static final Map<Integer, Long> KNOCKBACK_MARK = new HashMap<>();
 
     public BlessingBackstabbing() {
@@ -47,7 +39,6 @@ public final class BlessingBackstabbing extends Effect {
         return true;
     }
 
-    /** @return the damage multiplier to apply (1.0 = not a backstab). Also arms the knockback softener + FX. */
     public static float onMeleeHit(ServerPlayer attacker, LivingEntity victim) {
         if (!isBehind(attacker, victim)) {
             return 1.0F;
@@ -62,7 +53,6 @@ public final class BlessingBackstabbing extends Effect {
         return Config.BACKSTAB_DAMAGE_MULT.get().floatValue();
     }
 
-    /** @return the knockback multiplier for a victim that was just backstabbed this tick (else 1.0). */
     public static float knockbackMultiplier(LivingEntity victim) {
         Long tick = KNOCKBACK_MARK.remove(victim.getId());
         if (tick != null && tick == victim.level().getGameTime()) {
@@ -71,7 +61,7 @@ public final class BlessingBackstabbing extends Effect {
         return 1.0F;
     }
 
-    /** is the attacker in the target's rear arc? More generous for mobs than players. */
+    /** rear arc check, mobs get a wider one */
     private static boolean isBehind(ServerPlayer attacker, LivingEntity victim) {
         float yaw = victim instanceof Mob mob ? mob.yBodyRot : victim.getYRot();
         Vec3 facing = new Vec3(-Mth.sin(yaw * Mth.DEG_TO_RAD), 0, Mth.cos(yaw * Mth.DEG_TO_RAD));
@@ -85,7 +75,6 @@ public final class BlessingBackstabbing extends Effect {
         return dot <= threshold;
     }
 
-    /** a melee hit (you're the direct entity) landed from behind: the final damage is multiplied, stacking on crits. */
     @Override
     public void onHurtOther(ServerPlayer self, LivingEntity victim, LivingIncomingDamageEvent event) {
         if (event.getSource().getDirectEntity() == self && victim != self) {

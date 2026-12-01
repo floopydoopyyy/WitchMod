@@ -32,13 +32,14 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the horse puppet. */
+/**
+ * horses, donkeys, mules. ride them, saddle them, armour them, put a chest on a donkey, open the saddlebags, charged
+ * leaps
+ */
 public final class HorseBehaviour implements PuppetBehaviour {
     public static final HorseBehaviour INSTANCE = new HorseBehaviour();
 
     private HorseBehaviour() {}
-
-    // --- horse / donkey / mule ----------------------------------------------------------------------
 
     public static final ResourceLocation HORSE_STEP_ID = EffectUtil.modifierId("puppeteer_horse_step");
 
@@ -48,24 +49,22 @@ public final class HorseBehaviour implements PuppetBehaviour {
 
     private static final ResourceLocation HORSE_ARMOR_ID = EffectUtil.modifierId("puppeteer_horse_armor");
 
-    /** horse puppets → how many riders their own client was last told about (see syncRiders). */
+    /** riders their own client was last told about */
     private static final Map<UUID, Integer> RIDERS_SENT = EffectState.sessionConcurrent("puppeteer/horse/riders_sent");
 
-    /** open saddlebag windows → whose saddlebags they are. */
     private static final Map<net.minecraft.world.SimpleContainer, UUID> SADDLEBAGS = new ConcurrentHashMap<>();
 
     public static double horseJump(PuppetType type) {
         return type == PuppetType.DONKEY || type == PuppetType.MULE ? Config.PUPPETEER_DONKEY_JUMP.get() : Config.PUPPETEER_HORSE_JUMP.get();
     }
 
-    /** horse stats on possessing: steps up a full block, horse-like fall damage, and any armour it's wearing counts. */
     private static void applyHorseStats(ServerPlayer player) {
         EffectUtil.addModifier(player, Attributes.STEP_HEIGHT, HORSE_STEP_ID, 0.4, AttributeModifier.Operation.ADD_VALUE);
         EffectUtil.addModifier(player, Attributes.SAFE_FALL_DISTANCE, HORSE_FALL_ID, 3.0, AttributeModifier.Operation.ADD_VALUE);
         EffectUtil.addModifier(player, Attributes.FALL_DAMAGE_MULTIPLIER, HORSE_FALL_MULT_ID, -0.5, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         applyHorseArmor(player);
         if (possessed(player) == PuppetType.SKELETON_HORSE) {
-            // a skeleton horse goes underwater like the real one: no slowing down in there (and it never drowns — see onTick)
+            // a skeleton horse goes underwater like the real one
             EffectUtil.addModifier(player, NeoForgeMod.SWIM_SPEED, SWIM_ID, 1.5, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
         }
     }
@@ -88,10 +87,7 @@ public final class HorseBehaviour implements PuppetBehaviour {
         EffectUtil.removeModifier(player, Attributes.ARMOR, HORSE_ARMOR_ID);
     }
 
-    /**
-     * a vanilla quirk: when a PLAYER gains or loses a passenger, its own client isn't told (the passenger packet only
-     * goes to players tracking it). so a horse puppet's own client is told here whenever its riders change.
-     */
+    /** vanilla quirk: when a player gains or loses a passenger its own client isnt told, so we tell it */
     public static void syncRiders(ServerPlayer player) {
         int riders = player.getPassengers().size();
         Integer sent = RIDERS_SENT.put(player.getUUID(), riders);
@@ -100,11 +96,6 @@ public final class HorseBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * another player right-clicks a horse puppet: a saddle / horse armour / chest in hand is put on it; crouching opens
-     * a chested donkey's or mule's saddlebags; otherwise they climb on (no taming, no saddle needed — the puppet steers,
-     * they just ride). @return true if handled.
-     */
     public static boolean horseInteract(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (hand != InteractionHand.MAIN_HAND || !(user instanceof ServerPlayer rider)) {
             return true;
@@ -142,7 +133,7 @@ public final class HorseBehaviour implements PuppetBehaviour {
             }
             return true;
         }
-        int seats = type == PuppetType.CAMEL ? 2 : 1; // a camel takes two riders, like the real one
+        int seats = type == PuppetType.CAMEL ? 2 : 1;  // a camel takes two, like the real one
         if (puppet.getPassengers().size() < seats && !rider.isPassenger() && !isBusy(rider)) {
             rider.startRiding(puppet, true);
             syncRiders(puppet);
@@ -150,10 +141,7 @@ public final class HorseBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /**
-     * a chested donkey / mule's saddlebags: its 15 chest slots, straight from the puppet data (saved back on every
-     * change), in a two-row chest window (the last three slots are blocked).
-     */
+    /** 15 chest slots straight from the puppet data */
     private static void openSaddlebags(ServerPlayer puppet, ServerPlayer viewer) {
         ServerLevel level = puppet.serverLevel();
         net.minecraft.world.SimpleContainer bags = new net.minecraft.world.SimpleContainer(18) {
@@ -200,7 +188,6 @@ public final class HorseBehaviour implements PuppetBehaviour {
         level.playSound(null, puppet.blockPosition(), SoundEvents.DONKEY_CHEST, SoundSource.PLAYERS, 0.6F, 1.2F);
     }
 
-    /** the puppet is going away: close anyone's saddlebag window onto it (whatever they put in is already saved). */
     private static void closeSaddlebags(ServerPlayer puppet) {
         SADDLEBAGS.entrySet().removeIf(e -> {
             if (!e.getValue().equals(puppet.getUUID())) {
@@ -219,7 +206,7 @@ public final class HorseBehaviour implements PuppetBehaviour {
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         syncRiders(player);
         if (type == PuppetType.SKELETON_HORSE && player.isUnderWater()) {
-            player.setAirSupply(player.getMaxAirSupply()); // bones don't breathe
+            player.setAirSupply(player.getMaxAirSupply());  // bones dont breathe
         }
     }
 
@@ -228,23 +215,20 @@ public final class HorseBehaviour implements PuppetBehaviour {
         applyHorseStats(player);
     }
 
-    /** riding, saddling, armour, a chest on a donkey, the saddlebags. */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         return horseInteract(user, hand, stack, puppet, type);
     }
 
-    /** (the camel's riders too) — everyone hops off, the saddlebags shut, the horse stats come off. */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         closeSaddlebags(player);
-        player.ejectPassengers(); // anyone riding a horse puppet hops off
+        player.ejectPassengers();
         RIDERS_SENT.remove(player.getUUID());
         player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetPassengersPacket(player));
         removeHorseStats(player);
     }
 
-    /** hold jump: the leap (the client draws its jump bar). */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);

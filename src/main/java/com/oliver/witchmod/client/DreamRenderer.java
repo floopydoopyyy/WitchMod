@@ -9,11 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.DreamEntity;
 
-/**
- * renders the Cutaway Gag's Dream mimic as a real vanilla {@link PlayerModel} (the wide/Steve layout) wearing
- * the dream skin — so it looks like an ordinary player rather than a mob. Reuses the vanilla {@code PLAYER}
- * model layer, so no custom layer definition is needed.
- */
+/** the cutaway's dream mimic, a normal player model with the dream skin */
 public final class DreamRenderer extends MobRenderer<DreamEntity, PlayerModel<DreamEntity>> {
     private static final ResourceLocation TEXTURE =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/entity/ugly/dream.png");

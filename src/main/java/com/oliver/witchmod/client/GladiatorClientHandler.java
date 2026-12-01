@@ -22,29 +22,18 @@ import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * makes the Gladiator hold the weapon in a defensive guard while a parry window is open — <b>both</b>
- * perspectives, no mixins:
- * <ul>
- *   <li><b>Third person</b> (and other players' view): {@link #PARRY_POSE} is registered as a client item
- *       extension for every sword/axe, and returns {@link HumanoidModel.ArmPose#BLOCK} while the holder is
- *       parrying — the same hook vanilla uses to pose a raised shield, so it renders cleanly and is visible
- *       to everyone tracking that player (the parry-window tick is synced to trackers).</li>
- *   <li><b>First person</b>: {@link #onRenderHand} tilts the held weapon into an old-school block angle.</li>
- * </ul>
- */
+/** gladiator holds its weapon up in a guard while a parry window's open, first and third person */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class GladiatorClientHandler {
     private GladiatorClientHandler() {}
 
-    /** registered for all swords/axes (see {@code WitchModClient}); poses the arm as a block while parrying. */
     public static final IClientItemExtensions PARRY_POSE = new IClientItemExtensions() {
         @Override
         public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
             if (hand == InteractionHand.MAIN_HAND && entity instanceof Player player && isParrying(player)) {
                 return HumanoidModel.ArmPose.BLOCK;
             }
-            return null; // default pose otherwise
+            return null;
         }
     };
 
@@ -65,7 +54,7 @@ public final class GladiatorClientHandler {
         if (!(item instanceof SwordItem) && !(item instanceof AxeItem)) {
             return;
         }
-        // bring the blade up into a guard and angle it across — an approximation of the classic 1.8 block.
+        // an approximation of the old 1.8 block pose
         PoseStack pose = event.getPoseStack();
         pose.translate(0.05, 0.02, -0.08);
         pose.mulPose(Axis.YP.rotationDegrees(-32));

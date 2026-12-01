@@ -9,7 +9,7 @@ import net.minecraft.world.entity.Entity;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetSenses;
 
-/** puppeteer: what a puppet picks out glows in its own colours (a warden's marked red and sniffed teal, a shulker's lock). */
+/** puppeteer: what a puppet picks out glows in its own colours */
 @Mixin(Entity.class)
 public abstract class EntityTeamColourMixin {
     @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)

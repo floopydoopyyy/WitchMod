@@ -14,10 +14,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * shared pool of made-up usernames ({@code data/witchmod/text/usernames.json}, /reload-able) — stands in
- * for a real player when none is around (hype man's lone "sighting", chat blessing's fake chatters).
- */
+/** a pool of made-up usernames from usernames.json, for when there's no real player to blame */
 public final class Usernames extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "usernames");
@@ -45,7 +42,6 @@ public final class Usernames extends SimpleJsonResourceReloadListener {
         names = List.copyOf(loaded);
     }
 
-    /** a random made-up username, or "a fan" if the list is empty. */
     public static String random(RandomSource random) {
         return names.isEmpty() ? "a fan" : names.get(random.nextInt(names.size()));
     }

@@ -17,9 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import com.oliver.witchmod.Config;
 
 /**
- * the ledger's own log — a small ring of recent nearby casts, capped at {@link Config#LEDGER_MAX_ENTRIES} and
- * PERSISTED with the world (nbt), so it survives reloads and never clears with time. new casts are pushed in
- * by {@link LedgerFeedback} at cast time (event-driven, no per-tick scanning); the renderer draws the 3d book.
+ * the ledger's log. a capped list of recent casts, saved with the world so it never clears. casts get pushed in, no
+ * scanning
  */
 public final class LedgerBlockEntity extends BlockEntity {
     public record Row(String caster, String target, ResourceLocation effectId, String result, long gameTime,
@@ -31,7 +30,6 @@ public final class LedgerBlockEntity extends BlockEntity {
         super(WitchModBlockEntities.LEDGER.get(), pos, state);
     }
 
-    /** record a cast, dropping the oldest once over the cap; persisted immediately. */
     public void record(Row row) {
         rows.addLast(row);
         while (rows.size() > Config.LEDGER_MAX_ENTRIES.get()) {
@@ -40,7 +38,6 @@ public final class LedgerBlockEntity extends BlockEntity {
         setChanged();
     }
 
-    /** the kept casts, newest first (for display). */
     public List<Row> newestFirst() {
         List<Row> out = new ArrayList<>(rows);
         java.util.Collections.reverse(out);

@@ -7,10 +7,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.RandomSource;
 
 /**
- * bedrock Moment (Fake Kick): a convincing lookalike of vanilla's disconnect screen — the "Connection Lost"
- * title, a realistic netty/timeout reason, and a "Back to Server List" button. It's entirely fake: nothing
- * touches the connection, and dismissing it (button, Esc, or a ~12s timeout) just drops you back into the
- * still-running game.
+ * a fake disconnect screen with a realistic timeout reason. nothing actually touches the connection, dismissing it just
+ * puts you back in the game
  */
 public final class FakeKickScreen extends Screen {
     private static final String[] REASONS = {
@@ -25,7 +23,7 @@ public final class FakeKickScreen extends Screen {
     private int ticks;
 
     public FakeKickScreen() {
-        super(Component.translatable("disconnect.lost")); // "Connection Lost"
+        super(Component.translatable("disconnect.lost"));
         RandomSource r = RandomSource.create();
         this.reason = Component.literal(REASONS[r.nextInt(REASONS.length)]);
     }
@@ -45,7 +43,7 @@ public final class FakeKickScreen extends Screen {
 
     @Override
     public void tick() {
-        if (++ticks > 240) { // auto-dismiss after ~12s so it's never a genuine soft-lock
+        if (++ticks > 240) {  // auto dismiss after ~12s so it's never a real softlock
             onClose();
         }
     }
@@ -53,7 +51,7 @@ public final class FakeKickScreen extends Screen {
     @Override
     public void onClose() {
         if (this.minecraft != null) {
-            this.minecraft.setScreen(null); // fake — straight back into the game
+            this.minecraft.setScreen(null);
         }
     }
 }

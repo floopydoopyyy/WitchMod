@@ -9,17 +9,11 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * bedrock Moment (Marketplace popup): a fake in-your-face "Marketplace" ad that takes over the screen and can
- * ONLY be dismissed by clicking its little ✕ with the cursor (Esc won't save you). The game keeps running
- * behind it — so fumbling for the X while a creeper closes in is entirely your problem.
- *
- * <p>The ad artwork is a plain 256x256 PNG at {@code assets/witchmod/textures/gui/marketplace/ad_<n>.png}.
- */
+/** bedrock moment's fake marketplace ad. takes over the screen, tiny awkward close button, the full experience */
 @OnlyIn(Dist.CLIENT)
 public final class MarketplaceAdScreen extends Screen {
-    private static final int PANEL = 210;   // on-screen size of the ad
-    private static final int X_SIZE = 18;   // close-button size
+    private static final int PANEL = 210;
+    private static final int X_SIZE = 18;
 
     private final ResourceLocation texture;
 
@@ -48,13 +42,11 @@ public final class MarketplaceAdScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         int px = panelX();
         int py = panelY();
-        // dim the world behind, and give the ad a drop shadow / border.
         g.fill(0, 0, this.width, this.height, 0x66000000);
         g.fill(px - 3, py - 3, px + PANEL + 3, py + PANEL + 3, 0xFF161616);
         g.blit(texture, px, py, PANEL, PANEL, 0.0F, 0.0F, 256, 256, 256, 256);
         g.drawString(this.font, "SPONSORED", px + 2, py - 11, 0xFFBBBBBB, false);
 
-        // the tiny, deliberately-awkward close button.
         int xx = xX();
         int xy = xY();
         boolean hover = mouseX >= xx && mouseX <= xx + X_SIZE && mouseY >= xy && mouseY <= xy + X_SIZE;
@@ -71,16 +63,16 @@ public final class MarketplaceAdScreen extends Screen {
             onClose();
             return true;
         }
-        return true; // swallow every other click — no clicking through to the world
+        return true;  // swallow every other click
     }
 
     @Override
     public boolean shouldCloseOnEsc() {
-        return false; // you MUST use the cursor
+        return false;  // you have to use the cursor
     }
 
     @Override
     public boolean isPauseScreen() {
-        return false; // the game keeps running behind it
+        return false;  // the game keeps running behind it
     }
 }

@@ -1,2 +1,2 @@
-/** The 41 curses from CLAUDE.md section 4.1. */
+/** the curses */
 package com.oliver.witchmod.effects.curses;

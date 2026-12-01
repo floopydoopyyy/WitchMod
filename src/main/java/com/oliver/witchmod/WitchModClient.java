@@ -38,7 +38,7 @@ import com.oliver.witchmod.entities.WitchModEntities;
 import com.oliver.witchmod.ui.BewitchingTableScreen;
 import com.oliver.witchmod.ui.WitchModMenus;
 
-/** client-side entrypoint — registers renderers, hud layers, particle/fluid extensions. never loaded on a dedicated server. */
+/** client entrypoint. renderers, hud layers, particles, fluid stuff. never touch this on a server */
 @Mod(value = WitchMod.MODID, dist = Dist.CLIENT)
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public class WitchModClient {
@@ -48,14 +48,12 @@ public class WitchModClient {
 
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
-        // holy water needs the translucent layer or its tint alpha is discarded (an unregistered fluid falls
-        // back to a solid, non-blending render type); both source and flowing need it
+        // holy water needs the translucent layer or its alpha just gets thrown away
         event.enqueueWork(() -> {
             ItemBlockRenderTypes.setRenderLayer(WitchModFluids.PURIFYING_WATER.get(), RenderType.translucent());
             ItemBlockRenderTypes.setRenderLayer(WitchModFluids.PURIFYING_WATER_FLOWING.get(), RenderType.translucent());
 
-            // player essence colour keys off the bound uuid (stable) — the model property returns index/16 so
-            // the model overrides pick the matching recolour; unbound = 0 (default texture)
+            // colour comes off the bound uuid so it stays the same per player
             net.minecraft.client.renderer.item.ItemProperties.register(
                     com.oliver.witchmod.items.WitchModItems.PLAYER_ESSENCE.get(),
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "essence_colour"),
@@ -67,23 +65,23 @@ public class WitchModClient {
         });
     }
 
-    /** ugly: re-scan the skin folder on every resource reload, so a dropped-in png shows up on f3+t. */
+    /** rescans the skin folder on f3+t so new pngs show up. ugly but works */
     @SubscribeEvent
     static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener((ResourceManagerReloadListener) manager -> UglySkinManager.reload());
     }
 
-    /** report this client's curse opt-outs to the server the moment we join, so it can honour them. */
+    /** tell the server our opt-outs on join */
     @SubscribeEvent
     static void onLoggingIn(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
         try {
             com.oliver.witchmod.network.WitchModNetwork.sendOptOuts(ClientConfig.optedOutEffectIds());
         } catch (Throwable ignored) {
-            // channel not ready yet is harmless — the server just keeps the defaults until a reload re-sends
+            // channel not ready yet is fine, the server keeps defaults till the next resend
         }
     }
 
-    /** re-send opt-outs when the client config is edited in-session (via the config screen), so changes apply live. */
+    /** and again whenever the config changes mid-session */
     @SubscribeEvent
     static void onConfigReload(net.neoforged.fml.event.config.ModConfigEvent.Reloading event) {
         if (event.getConfig().getSpec() == ClientConfig.SPEC
@@ -92,14 +90,12 @@ public class WitchModClient {
         }
     }
 
-    /** custom particle factories. */
     @SubscribeEvent
     static void onRegisterParticleProviders(net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent event) {
         event.registerSpriteSet(com.oliver.witchmod.data.WitchModParticles.SLEEP_Z.get(),
                 com.oliver.witchmod.client.SleepZParticle.Provider::new);
     }
 
-    /** custom entity model layers. */
     @SubscribeEvent
     static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
         event.registerLayerDefinition(TaxManRenderer.LAYER, TaxManRenderer::createBodyLayer);
@@ -137,18 +133,16 @@ public class WitchModClient {
 
     @SubscribeEvent
     static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
-        // stacked right-side bars sit above the hunger bar; the layers themselves stagger to avoid overlap
+        // the layers stagger themselves so they dont overlap
         event.registerAbove(VanillaGuiLayers.FOOD_LEVEL,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "gluttony_bar"), new GluttonyHudLayer());
         event.registerAbove(VanillaGuiLayers.FOOD_LEVEL,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "thirst_bar"), new ThirstHudLayer());
         event.registerAbove(VanillaGuiLayers.FOOD_LEVEL,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "chat_overlay"), new ChatOverlayLayer());
-        // puppeteer: the puppet's hearts in place of yours, and the console-style controls panel
         event.registerAbove(VanillaGuiLayers.PLAYER_HEALTH,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "puppet_hearts"), new com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetHud.Hearts());
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "puppet_controls"), new com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetHud.Controls());
-        // allergic reaction: green dead hearts after the health bar, and the green screen-edge haze
         event.registerAbove(VanillaGuiLayers.PLAYER_HEALTH,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "allergic_hearts"), new com.oliver.witchmod.client.AllergicHeartsLayer());
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS,
@@ -157,15 +151,12 @@ public class WitchModClient {
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "holy_water"), new com.oliver.witchmod.client.HolyWaterOverlay());
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "allergic_screen"), new com.oliver.witchmod.client.AllergicScreenOverlay());
-        // gladiator parry gauge, near the crosshair
         event.registerAbove(VanillaGuiLayers.CROSSHAIR,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "gladiator_parry"), new GladiatorParryLayer());
-        // flight energy bar, above the xp bar
         event.registerAbove(VanillaGuiLayers.EXPERIENCE_BAR,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "flight_bar"), new com.oliver.witchmod.client.FlightBarLayer());
         event.registerAbove(VanillaGuiLayers.EXPERIENCE_BAR,
                 ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "scrying"), new com.oliver.witchmod.client.ScryingOverlay());
-        // fullscreen washes/overlays sit above everything
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "siren_shader"), new SirenShaderOverlay());
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "immortality_recovery"), new ImmortalityRecoveryOverlay());
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "revive_flash"), new ReviveFlashOverlay());
@@ -190,7 +181,7 @@ public class WitchModClient {
                 return WitchModFluids.TINT_COLOR;
             }
 
-            // submerged in holy water: a bright white fog, radiant rather than murky
+            // holy water fog: bright white, not murky
             @Override
             public org.joml.Vector3f modifyFogColor(net.minecraft.client.Camera camera, float partialTick,
                     net.minecraft.client.multiplayer.ClientLevel level, int renderDistance, float darkenWorldAmount,
@@ -202,7 +193,6 @@ public class WitchModClient {
             public void modifyFogRender(net.minecraft.client.Camera camera,
                     net.minecraft.client.renderer.FogRenderer.FogMode mode, float renderDistance, float partialTick,
                     float nearDistance, float farDistance, com.mojang.blaze3d.shaders.FogShape shape) {
-                // a thick white haze — holy water blinds you past arm's reach, and pales even what's right in front of you
                 float end = (float) com.oliver.witchmod.ClientConfig.holyWaterFogDistance();
                 com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(-end * 0.5F);
                 com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(end);
@@ -210,7 +200,6 @@ public class WitchModClient {
             }
         }, WitchModFluids.PURIFYING_WATER_TYPE.get());
 
-        // gladiator: give every sword/axe the parry block-pose extension (poses only while parrying)
         for (net.minecraft.world.item.Item item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
             if (item instanceof net.minecraft.world.item.SwordItem || item instanceof net.minecraft.world.item.AxeItem) {
                 event.registerItem(GladiatorClientHandler.PARRY_POSE, item);

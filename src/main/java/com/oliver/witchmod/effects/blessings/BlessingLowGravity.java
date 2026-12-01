@@ -17,13 +17,8 @@ import com.oliver.witchmod.data.EffectUtil;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 
 /**
- * gravity takes it easy on you — you are constantly LIGHT: big floaty hops and soft, slow descents, the whole time.
- *
- * <p>Done with real vanilla physics rather than Jump Boost / Slow Falling: a {@code GRAVITY} multiplier does
- * the actual moon-walk feel (you rise higher on the same jump and fall slower, exactly like reduced gravity),
- * a {@code JUMP_STRENGTH} multiplier launches you higher, and fall damage is cut on {@code LivingFallEvent}
- * (see the hooks below). Both modifiers are TRANSIENT, so {@link #onTick} re-applies them if a
- * reload dropped one while the blessing persisted. Discovered on apply — you feel it the instant you move.
+ * you're constantly light, big floaty hops and slow falls. done with vanilla's gravity attribute instead of jump boost
+ * / slow falling so it actually feels like the moon
  */
 public final class BlessingLowGravity extends Effect {
     public static final ResourceLocation GRAVITY_ID = EffectUtil.modifierId("blessing_low_gravity");
@@ -40,7 +35,7 @@ public final class BlessingLowGravity extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        applyModifiers(target); // self-heal after a reload/respawn drops the transient modifiers
+        applyModifiers(target);  // self heal after reload or respawn
     }
 
     @Override
@@ -66,7 +61,6 @@ public final class BlessingLowGravity extends Effect {
         return Config.LOW_GRAVITY_FALL_DAMAGE_MULT.get().floatValue();
     }
 
-    /** soft landings: fall damage scaled down, on top of the lighter gravity. */
     @Override
     public void onFall(ServerPlayer self, LivingFallEvent event) {
         event.setDamageMultiplier(event.getDamageMultiplier() * fallDamageMultiplier());

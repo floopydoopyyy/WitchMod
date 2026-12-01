@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -26,30 +25,12 @@ import com.oliver.witchmod.data.WitchModSounds;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * A joke at the expense of one of Minecraft's most reflexive habits. Everyone
- * sneaks up to an edge to look over, trusting vanilla not to let them fall. This curse breaks that trust,
- * with a slide whistle.
- *
- * <p><b>Two triggers, and nothing else — this curse never shoves you at random.</b> That restraint is the
- * whole design: a push that could arrive anywhere would just be an annoyance tax on walking around, whereas
- * one that only ever happens at an edge makes edges themselves frightening.
- * <ul>
- *   <li><b>Standing</b> near a ledge or hazard: a very low roll every {@code CHECK_INTERVAL}. Background
- *       dread rather than a real threat.</li>
- *   <li><b>Crouching</b> over one: <b>guaranteed</b> after 1–2 seconds. The grace period is re-rolled every
- *       time you settle over an edge, so it can never be counted out and waited through.</li>
- * </ul>
- * If neither holds, nothing happens at all.
- *
- * <p>"Ledge" means a neighbouring column with a real drop under it; "hazard" covers lava, fire, magma, lit
- * campfires, cacti, powder snow, sweet berry bushes, wither roses and pointed dripstone — so being shoved
- * one block sideways into a fire pit counts just as much as being shoved off a cliff.
- *
- * <p>Discovery is on the first push, not on application: until your feet actually go, there is nothing to
- * notice.
+ * a joke at the expense of everyone's habit of sneaking up to an edge and trusting vanilla not to let them fall. this
+ * curse breaks that trust, with a slide whistle. only two triggers, it never shoves you at random, that'd just be
+ * annoying
  */
 public final class CurseSlipperyFeet extends Effect {
-    /** how long each victim has been crouched over an edge, and the grace period rolled for this stint. */
+    /** how long you've been crouched over an edge, and the grace rolled for it */
     private static final Map<UUID, Integer> CROUCH_TICKS = EffectState.session("slippery_feet/crouch_ticks");
     private static final Map<UUID, Integer> CROUCH_LIMIT = EffectState.session("slippery_feet/crouch_limit");
 
@@ -57,7 +38,6 @@ public final class CurseSlipperyFeet extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.ICE);
     }
 
-    /** you find out the first time your feet go out from under you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -108,7 +88,7 @@ public final class CurseSlipperyFeet extends Effect {
         }
         clear(target);
 
-        // merely standing near it: a long shot, rolled on an interval rather than every tick.
+        // just standing near one: a long shot on an interval
         if (target.tickCount % Config.SLIPPERY_CHECK_INTERVAL.get() != 0) {
             return;
         }
@@ -117,7 +97,7 @@ public final class CurseSlipperyFeet extends Effect {
         }
     }
 
-    /** the guaranteed one. Vanilla is holding you back from the drop; this counts down until it doesn't. */
+    /** the guaranteed one, vanilla's holding you back and this counts down till it doesnt */
     private void crouchingOverEdge(ServerPlayer target, Vec3 edge) {
         UUID id = target.getUUID();
         int limit = CROUCH_LIMIT.computeIfAbsent(id, key -> {
@@ -125,7 +105,7 @@ public final class CurseSlipperyFeet extends Effect {
             int max = Math.max(min, Config.SLIPPERY_CROUCH_MAX_TICKS.get());
             return min + target.getRandom().nextInt(max - min + 1);
         });
-        // slick_feet synergy (with Ice Skates): even more treacherous — the grace period is halved.
+        // slick feet synergy with ice skates: half the grace
         if (com.oliver.witchmod.synergy.Synergies.SLICK_FEET.activeFor(target)) {
             limit = Math.max(1, limit / 2);
         }
@@ -136,7 +116,6 @@ public final class CurseSlipperyFeet extends Effect {
         }
     }
 
-    /** whistle, shove, and a puff of ice crystals for the benefit of anyone watching. */
     private void slip(ServerPlayer target, Vec3 edge) {
         ServerLevel level = target.serverLevel();
         Vec3 away = edge.subtract(target.position());
@@ -148,7 +127,7 @@ public final class CurseSlipperyFeet extends Effect {
 
         target.setDeltaMovement(target.getDeltaMovement()
 .add(push.x, Config.SLIPPERY_PUSH_LIFT.get(), push.z));
-        // without this the server never sends the velocity down and the victim doesn't budge on their screen.
+        // or the server never sends the velocity and nothing moves
         target.hurtMarked = true;
         target.hasImpulse = true;
 
@@ -160,10 +139,7 @@ public final class CurseSlipperyFeet extends Effect {
         markDiscoveredByVictim(target);
     }
 
-    /**
-     * the nearest neighbouring column worth falling into — a real drop, or something nasty at foot level.
-     * Returns its centre, or null if the player is standing somewhere perfectly safe.
-     */
+    /** a real drop, or something nasty at foot level */
     @Nullable
     private static Vec3 findEdge(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
@@ -193,10 +169,9 @@ public final class CurseSlipperyFeet extends Effect {
         return best;
     }
 
-    /** nothing solid for a few blocks under this column, and nothing solid to walk onto in it either. */
     private static boolean isDrop(ServerLevel level, BlockPos column) {
         if (!level.getBlockState(column).getCollisionShape(level, column).isEmpty()) {
-            return false; // there's a block here at foot height — that's a step up, not a ledge
+            return false;  // a block at foot height, that's a step not a ledge
         }
         for (int dy = 1; dy <= Config.SLIPPERY_LEDGE_DROP_MIN.get(); dy++) {
             BlockPos below = column.below(dy);
@@ -207,7 +182,6 @@ public final class CurseSlipperyFeet extends Effect {
         return true;
     }
 
-    /** something you would very much rather not be shoved sideways into. */
     private static boolean isHazard(ServerLevel level, BlockPos column) {
         for (int dy = 0; dy >= -1; dy--) {
             BlockPos pos = column.offset(0, dy, 0);

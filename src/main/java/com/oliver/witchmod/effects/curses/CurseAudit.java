@@ -30,31 +30,17 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * somebody has noticed how much you're hoarding. While the curse is active the victim's
- * surroundings are periodically assessed, and once there's enough loot <b>in nearby chests or on the floor</b>
- * to be worth the paperwork, the {@link TaxManEntity} turns up and starts confiscating.
- *
- * <p><b>The trigger IS the counterplay, and it looks OUTWARD.</b> He only shows up for a stash you've left
- * lying about — chests and dropped items within {@code SCAN_RADIUS}. He deliberately does NOT come merely
- * because you're carrying valuables on your person (that was the old behaviour, and it made him turn up
- * constantly with nothing around to justify it); once he's here for the chests he'll still frisk your pockets
- * as a last resort, but your pockets alone won't summon him. Keep your hoard somewhere you aren't and he
- * never comes.
- *
- * <p>Valuables are the datapack tag {@link WitchModTags#VALUABLES}. Everything he takes goes into the
- * world-persistent {@code TaxBank} for the Payday blessing to hand back out later, possibly to somebody else.
+ * taxes. somebody noticed how much you're hoarding. if there's enough loot in nearby chests or lying on the floor, the
+ * tax man turns up and starts confiscating. your own inventory's left alone, the counterplay is not leaving stuff about
  */
 public final class CurseAudit extends Effect {
-    /** victim -> game tick the Tax Man may next appear. */
     private static final Map<UUID, Long> COOLDOWN = EffectState.saved("audit/cooldown", Codec.LONG);
-    /** victim -> the Tax Man currently visiting them, if any. */
     private static final Map<UUID, TaxManEntity> ACTIVE = EffectState.session("audit/active");
 
     public CurseAudit() {
         super(EffectCategory.CURSE, EffectCostTier.MAJOR, 80, () -> Items.EMERALD);
     }
 
-    /** you find out when a man in a suit materialises next to your chests (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -64,7 +50,7 @@ public final class CurseAudit extends Effect {
     public void onRemove(ServerPlayer target) {
         TaxManEntity visiting = ACTIVE.remove(target.getUUID());
         if (visiting != null && visiting.isAlive()) {
-            visiting.dismiss(); // curse cured out from under him — he packs up and goes
+            visiting.dismiss();  // cured out from under him, he packs up and goes
         }
         COOLDOWN.remove(target.getUUID());
     }
@@ -108,18 +94,15 @@ public final class CurseAudit extends Effect {
             return;
         }
         if (TaxBank.get(target.server).isFull()) {
-            return; // bank at its memory ceiling — he stops taking rather than voiding anything
+            return;  // bank's full, he stops taking rather than voiding anything
         }
         if (externalValueNear(target) < Config.TAXES_MIN_VALUE_TRIGGER.get()) {
-            return; // nothing worth taking lying around — this is the counterplay working
+            return;  // nothing worth taking, the counterplay working
         }
         summon(target);
     }
 
-    /**
-     * loot lying about that he'd come for: nearby chests and dropped items. <b>Deliberately excludes the
-     * victim's own inventory</b> — carrying valuables shouldn't summon him, only leaving a stash out should.
-     */
+    /** deliberately excludes your own inventory */
     private static int externalValueNear(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         int radius = Config.TAXES_SCAN_RADIUS.get();
@@ -169,7 +152,7 @@ public final class CurseAudit extends Effect {
         markDiscoveredByVictim(target);
     }
 
-    /** A few blocks in front of the victim, so he's unmistakably there for them. */
+    /** a few blocks in front so he's obviously there for you */
     private static Vec3 findStandingSpot(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         Vec3 facing = target.getLookAngle();
@@ -184,7 +167,7 @@ public final class CurseAudit extends Effect {
         return target.position();
     }
 
-    /** used by the Payday blessing to know whether there's anything to hand back. */
+    /** the payday blessing uses this to know if there's anything to give back */
     @Nullable
     public static TaxManEntity visiting(ServerPlayer target) {
         return ACTIVE.get(target.getUUID());

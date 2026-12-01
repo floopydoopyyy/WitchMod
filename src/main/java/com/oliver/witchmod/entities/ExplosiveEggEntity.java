@@ -13,7 +13,7 @@ import net.minecraft.world.phys.HitResult;
 
 import com.oliver.witchmod.Config;
 
-/** puppeteer (chicken): a charged egg that blows up where it lands — a bit gentler than tnt; respects mobGriefing. */
+/** puppeteer chicken's charged egg, blows up where it lands. gentler than tnt, respects mobgriefing */
 public final class ExplosiveEggEntity extends ThrowableItemProjectile {
     public ExplosiveEggEntity(EntityType<? extends ExplosiveEggEntity> type, Level level) {
         super(type, level);

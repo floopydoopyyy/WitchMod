@@ -15,10 +15,7 @@ import net.neoforged.neoforge.common.loot.LootModifier;
 import com.mojang.serialization.Codec;
 import com.oliver.witchmod.Config;
 
-/**
- * adds a rarity-weighted named jar to a loot chest's drops. one instance per chest type (bound to its loot
- * table by the json condition); the per-type "one in N" chance is read live from config, so 0 disables it.
- */
+/** adds a rarity weighted named jar to a chest's loot. the one in n chance is read live from config, 0 turns it off */
 public final class JarLootModifier extends LootModifier {
     public static final MapCodec<JarLootModifier> CODEC = RecordCodecBuilder.mapCodec(inst ->
             codecStart(inst).and(Codec.STRING.fieldOf("chest").forGetter(m -> m.chestKey))

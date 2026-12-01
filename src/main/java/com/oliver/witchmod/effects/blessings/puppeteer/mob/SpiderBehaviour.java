@@ -24,33 +24,30 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the spider puppet. */
+/**
+ * spiders. climb walls like the spider blessing, every swing pounces, one mid-jump pounce per jump, cave spiders poison
+ */
 public final class SpiderBehaviour implements PuppetBehaviour {
     public static final SpiderBehaviour INSTANCE = new SpiderBehaviour();
 
     private SpiderBehaviour() {}
 
-    /** spiders that have used their one mid-jump pounce (cleared when they land). */
     private static final Set<UUID> AIR_POUNCED = EffectState.sessionSet("puppeteer/spider/air_pounced");
 
-    /** a pounce in flight: its bite is live from {@code start} until {@code until} (or landing). */
     private record PounceBite(long start, long until) {}
 
     private static final Map<UUID, PounceBite> POUNCE_BITES = EffectState.sessionConcurrent("puppeteer/spider/pounce_bites");
 
-    /** a leap that has already struck someone (its bite or a swing) — one victim per pounce, mid-jump pounce included. */
+    /** one victim per pounce */
     private static final Set<UUID> LEAP_STRUCK = EffectState.sessionSet("puppeteer/spider/leap_struck");
 
-    /** when each leap began, so landing a tick later doesn't count as the next one. */
+    /** so landing a tick later doesnt count as the next one */
     private static final Map<UUID, Long> LEAP_START = EffectState.sessionConcurrent("puppeteer/spider/leap_start");
 
-    /** the tick a swing last landed a hit (a pounce started on the same click has already struck). */
+    /** a pounce started on the same click already struck */
     private static final Map<UUID, Long> STRUCK_AT = EffectState.sessionConcurrent("puppeteer/spider/struck_at");
 
-    /**
-     * a pounce in flight bites the first thing it crashes into (not just whatever was in reach at the click). the server
-     * sees your client-side leap late, so the box reaches a little ahead along your aim.
-     */
+    /** bites the first thing it crashes into, not just what was in reach at the start */
     private static void tickPounceBite(ServerPlayer player) {
         PounceBite bite = POUNCE_BITES.get(player.getUUID());
         if (bite == null) {
@@ -81,22 +78,18 @@ public final class SpiderBehaviour implements PuppetBehaviour {
         tickAirPounce(player);
     }
 
-    /** a pounce's bite in flight, and the mid-jump pounce coming back on landing (shared with the wolf). */
+    /** shared with the wolf */
     public static void tickAirPounce(ServerPlayer player) {
         tickPounceBite(player);
         if (player.onGround()) {
             AIR_POUNCED.remove(player.getUUID());
             if (player.level().getGameTime() - LEAP_START.getOrDefault(player.getUUID(), 0L) > 4
                     && !POUNCE_BITES.containsKey(player.getUUID())) {
-                LEAP_STRUCK.remove(player.getUUID()); // landed: the next leap can strike again
+                LEAP_STRUCK.remove(player.getUUID());  // landed, the next leap can strike again
             }
         }
     }
 
-    /**
-     * a swing landed a hit: that's this leap's one victim. a bite still in flight is called off, and a pounce on the
-     * same click (or a mid-jump pounce after it) won't bite anyone else.
-     */
     public static void meleeLanded(ServerPlayer player) {
         long now = player.level().getGameTime();
         STRUCK_AT.put(player.getUUID(), now);
@@ -110,10 +103,6 @@ public final class SpiderBehaviour implements PuppetBehaviour {
         pounce(player, type);
     }
 
-    /**
-     * a swing pounces you forward the way a spider (or wolf) leaps at its prey (on the ground, off cooldown) — and a
-     * swing MID-JUMP pounces again, harder, once per jump, so pouncing doubles as travel.
-     */
     public static void pounce(ServerPlayer player, PuppetType type) {
         boolean wolf = type == PuppetType.WOLF;
         boolean air = !player.onGround();
@@ -130,9 +119,9 @@ public final class SpiderBehaviour implements PuppetBehaviour {
         double lift = air ? Math.max(now.y, 0.0) + Config.PUPPETEER_SPIDER_AIR_POUNCE_LIFT.get() : groundLift;
         long at = player.level().getGameTime();
         if (air) {
-            AIR_POUNCED.add(player.getUUID()); // cleared on landing (tick)
+            AIR_POUNCED.add(player.getUUID());
         } else {
-            // a fresh leap — unless the click that started it already landed a hit
+            // a fresh leap, unless the click that started it already hit
             LEAP_START.put(player.getUUID(), at);
             if (STRUCK_AT.getOrDefault(player.getUUID(), Long.MIN_VALUE) == at) {
                 LEAP_STRUCK.add(player.getUUID());
@@ -143,14 +132,13 @@ public final class SpiderBehaviour implements PuppetBehaviour {
         player.setDeltaMovement(flat.x + now.x * 0.2, lift, flat.z + now.z * 0.2);
         player.hurtMarked = true;
         Puppets.cooldown(player, Config.PUPPETEER_SPIDER_POUNCE_COOLDOWN_TICKS.get());
-        if (!LEAP_STRUCK.contains(player.getUUID())) { // one victim per pounce
+        if (!LEAP_STRUCK.contains(player.getUUID())) {
             POUNCE_BITES.put(player.getUUID(), new PounceBite(at, at + Config.PUPPETEER_POUNCE_BITE_TICKS.get()));
         }
         player.serverLevel().playSound(null, player.blockPosition(), wolf ? SoundEvents.WOLF_GROWL : SoundEvents.SPIDER_AMBIENT,
                 SoundSource.PLAYERS, 1.0F, wolf ? 1.0F : 1.2F);
     }
 
-    /** a landed swing is this leap's one victim; a cave spider's bite poisons. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() == player && event.getEntity() != player
@@ -174,7 +162,6 @@ public final class SpiderBehaviour implements PuppetBehaviour {
         STRUCK_AT.remove(player.getUUID());
     }
 
-    /** every swing pounces. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;

@@ -19,13 +19,12 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.GuardianBehaviour.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBehaviour.*;
 
-/** puppeteer: the squid puppet. */
+/** the squid. right click to flee, a dash and a cloud of ink that blinds everything nearby. glow squids glow */
 public final class SquidBehaviour implements PuppetBehaviour {
     public static final SquidBehaviour INSTANCE = new SquidBehaviour();
 
     private SquidBehaviour() {}
 
-    /** squids: Flee — a short dash and a burst of ink that blinds everything nearby (a glow squid's also lights them up). */
     public static void flee(ServerPlayer player, PuppetType type) {
         ServerLevel level = player.serverLevel();
         boolean glow = type == PuppetType.GLOW_SQUID;
@@ -54,7 +53,6 @@ public final class SquidBehaviour implements PuppetBehaviour {
         FishBehaviour.tickFish(player, type);
     }
 
-    /** flee: a dash and a burst of ink. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {

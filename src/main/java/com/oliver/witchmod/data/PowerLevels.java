@@ -26,20 +26,18 @@ import net.neoforged.fml.loading.FMLPaths;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * per-effect power level (0–100) from a hand-editable {@code config/witchmod-power-levels.json}; drives the
- * compendium pips and the gamble bias. merged + rewritten on load (kept values, new effects at {@link
- * #DEFAULT}, removed ones pruned), re-read at setup / server start / {@code /reload}.
+ * power levels (0-100) per effect from a hand editable config/witchmod-power-levels.json. drives the compendium pips
+ * and gamble bias. merged and rewritten on load so new effects show up and old ones get pruned
  */
 public final class PowerLevels {
     private PowerLevels() {}
 
-    /** value used for an effect not (yet) listed in the file. */
     public static final int DEFAULT = 50;
     public static final int MIN = 0;
     public static final int MAX = 100;
 
     private static final String FILE_NAME = "witchmod-power-levels.json";
-    /** bundled-in-the-jar defaults (src/main/resources/witchmod-power-levels.json) — the numbers that SHIP. */
+    /** jar bundled defaults, the real numbers */
     private static final String BUNDLED_RESOURCE = "/witchmod-power-levels.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String README =
@@ -48,21 +46,18 @@ public final class PowerLevels {
             + "New effects appear at " + DEFAULT + " and removed ones are pruned automatically on the next load; "
             + "edit then /reload (or restart) to apply.";
 
-    /** id -> power, filled by {@link #load}. */
     private static volatile Map<ResourceLocation, Integer> VALUES = Map.of();
 
-    /** the configured power (0–100) for {@code effect}, or {@link #DEFAULT} if it isn't listed. */
     public static int get(Effect effect) {
         ResourceLocation id = WitchModRegistries.EFFECT_REGISTRY.getKey(effect);
         Integer v = id == null ? null : VALUES.get(id);
         return v == null ? DEFAULT : v;
     }
 
-    /** reads the file (creating/merging it against the live effect registry) and refreshes the lookup map. */
     public static synchronized void load() {
         Path path = FMLPaths.CONFIGDIR.get().resolve(FILE_NAME);
 
-        // existing user values (by id path), so an edit is never clobbered by the merge/rewrite.
+        // existing values so an edit never gets clobbered
         Map<String, Integer> existingCurses = new HashMap<>();
         Map<String, Integer> existingBlessings = new HashMap<>();
         if (Files.exists(path)) {
@@ -75,26 +70,24 @@ public final class PowerLevels {
             } catch (Exception e) {
                 WitchMod.LOGGER.error("[PowerLevels] Failed to read {} — using defaults this load, not overwriting it.",
                         FILE_NAME, e);
-                // don't rewrite a file we couldn't parse (would destroy the user's work); just fall back.
+                // couldnt parse it, dont overwrite their work, just fall back
                 VALUES = Map.of();
                 return;
             }
         }
 
-        // defaults that ship inside the jar (edit src/main/resources/witchmod-power-levels.json to change what
-        // every fresh install starts at). The on-disk config always wins where it has a value.
         Map<String, Integer> bundledCurses = new HashMap<>();
         Map<String, Integer> bundledBlessings = new HashMap<>();
         readBundled(bundledCurses, bundledBlessings);
 
-        // merge against the live registry: on-disk value → bundled default → 50; drop the unknown.
+        // on-disk value -> bundled default -> 50, unknowns dropped
         Map<ResourceLocation, Integer> resolved = new HashMap<>();
         TreeMap<String, Integer> curseOut = new TreeMap<>();
         TreeMap<String, Integer> blessingOut = new TreeMap<>();
         for (Holder.Reference<Effect> holder : WitchModRegistries.EFFECT_REGISTRY.holders().toList()) {
             Effect effect = holder.value();
             if (!effect.selectable()) {
-                continue; // internal attachments (e.g. Infectious) have no power to tune
+                continue;  // internal stuff has no power to tune
             }
             String key = holder.key().location().getPath();
             boolean curse = effect.category() == EffectCategory.CURSE;
@@ -108,11 +101,10 @@ public final class PowerLevels {
         write(path, curseOut, blessingOut);
     }
 
-    /** reads the jar-bundled default numbers (absent in dev until you add the resource — that's fine). */
     private static void readBundled(Map<String, Integer> curses, Map<String, Integer> blessings) {
         try (InputStream in = PowerLevels.class.getResourceAsStream(BUNDLED_RESOURCE)) {
             if (in == null) {
-                return; // no bundled defaults shipped — everything falls back to DEFAULT
+                return;  // no bundled defaults, everything's default
             }
             try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
                 JsonObject root = GSON.fromJson(reader, JsonObject.class);
@@ -134,7 +126,7 @@ public final class PowerLevels {
             try {
                 into.put(e.getKey(), e.getValue().getAsInt());
             } catch (RuntimeException ignored) {
-                // a non-numeric value — skip it, the merge will re-default that key
+                // not a number, skip it, the merge redefaults it
             }
         }
     }
@@ -166,7 +158,6 @@ public final class PowerLevels {
         return Math.max(MIN, Math.min(MAX, v));
     }
 
-    /** for a note in the file's log line. */
     public static List<ResourceLocation> knownIds() {
         return new ArrayList<>(VALUES.keySet());
     }

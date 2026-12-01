@@ -24,21 +24,16 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
-/**
- * blessing of Safety (RESPAWN ANCHOR): crouch, stand still and look DOWN to begin a 10s channel; hold it and
- * you're whisked home to your spawn point — and the blessing is spent. An action-bar countdown, gold sparkles
- * and a rising hum make it clear what's happening and where. Taking a hit or moving cancels it and imposes a
- * short cooldown before you can try again.
- */
+/** crouch, stand still and look down to start a 10s channel home. hits or moving cancel it. long cooldown after */
 public final class BlessingSafety extends Effect {
-    private static final Map<UUID, Integer> CHANNEL = EffectState.session("safety/channel");   // ticks channelled
-    private static final Map<UUID, Long> COOLDOWN = EffectState.saved("safety/cooldown", Codec.LONG);     // game tick the cooldown ends
+    private static final Map<UUID, Integer> CHANNEL = EffectState.session("safety/channel");
+    private static final Map<UUID, Long> COOLDOWN = EffectState.saved("safety/cooldown", Codec.LONG);
     private static final Map<UUID, Vec3> LAST_POS = EffectState.session("safety/last_pos");
     private static final Map<UUID, Float> LAST_HEALTH = EffectState.session("safety/last_health");
-    private static final Map<UUID, Integer> MOVE_GRACE = EffectState.session("safety/move_grace"); // consecutive moving ticks (leeway)
+    private static final Map<UUID, Integer> MOVE_GRACE = EffectState.session("safety/move_grace");
 
-    private static final double MOVE_THRESHOLD_SQR = 0.02;  // ~0.14 blocks/tick before it counts as "moving"
-    private static final int MOVE_LEEWAY_TICKS = 5;         // a little leeway before movement cancels it
+    private static final double MOVE_THRESHOLD_SQR = 0.02;   // ~0.14 blocks/tick before it counts as moving
+    private static final int MOVE_LEEWAY_TICKS = 5;
     private static final net.minecraft.core.particles.DustParticleOptions GOLD =
             new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.82F, 0.29F), 1.2F);
 
@@ -71,9 +66,9 @@ public final class BlessingSafety extends Effect {
         Long cd = COOLDOWN.get(id);
         if (cd != null) {
             if (now < cd) {
-                return; // still on cooldown
+                return;
             }
-            // cooldown just ended — a little gold flourish + chime so you know it's ready again.
+            // cooldown just ended, a little flourish so you know
             COOLDOWN.remove(id);
             ServerLevel level = target.serverLevel();
             level.sendParticles(GOLD, target.getX(), target.getY() + 1.0, target.getZ(), 20, 0.35, 0.6, 0.35, 0.02);
@@ -97,14 +92,14 @@ public final class BlessingSafety extends Effect {
         boolean channelling = CHANNEL.getOrDefault(id, 0) > 0;
 
         if (!channelling) {
-            // activation needs the full posture: crouched, still, and looking DOWN.
+            // starting needs the full posture: crouched, still, looking down
             if (crouch && !moving && !hurt && target.getXRot() > 55.0F) {
                 CHANNEL.put(id, 1);
             }
             return;
         }
 
-        // once channelling you can look ANYWHERE — only leaving the crouch, real movement, or a hit cancels it.
+        // once going you can look anywhere, only standing up, moving or getting hit cancel
         if (!crouch || hurt || mg > MOVE_LEEWAY_TICKS) {
             CHANNEL.remove(id);
             MOVE_GRACE.remove(id);
@@ -122,14 +117,12 @@ public final class BlessingSafety extends Effect {
         target.displayClientMessage(Component.translatable("witchmod.safety.channelling", remSec)
 .withStyle(s -> s.withColor(0xFFD24A)), true);
 
-        // yellow sparkle column + a rising hum, so both the player and onlookers can see/hear it happening.
         ServerLevel level = target.serverLevel();
         double prog = (double) c / total;
         level.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + 0.1 + prog * 1.4, target.getZ(),
                 3, 0.25, 0.15, 0.25, 0.01);
         level.sendParticles(GOLD, target.getX(), target.getY() + 0.9 + prog * 0.8, target.getZ(),
                 4, 0.35, 0.5, 0.35, 0.0);
-        // A ring of gold that tightens as it completes.
         double ringR = 1.4 * (1.0 - prog) + 0.3;
         for (int i = 0; i < 6; i++) {
             double a = Math.PI * 2 * i / 6 + prog * 6.0;
@@ -151,7 +144,6 @@ public final class BlessingSafety extends Effect {
         UUID id = target.getUUID();
         CHANNEL.remove(id);
         ServerLevel from = target.serverLevel();
-        // A big send-off at the departure point.
         departArriveBurst(from, target.getX(), target.getY(), target.getZ());
         from.playSound(null, target.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8F, 1.4F);
         from.playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9F, 1.6F);
@@ -172,7 +164,7 @@ public final class BlessingSafety extends Effect {
         dest.playSound(null, spawn, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9F, 1.4F);
         target.displayClientMessage(Component.translatable("witchmod.safety.home").withStyle(s -> s.withColor(0xFFD24A)), true);
 
-        // homecoming synergy (with Homebody): arrive home to a brief burst of strong Regeneration.
+        // homecoming synergy with homebody: arrive to a burst of regen
         if (com.oliver.witchmod.synergy.Synergies.HOMECOMING.activeFor(target)) {
             com.oliver.witchmod.data.EffectUtil.addTimedEffect(target,
                     net.minecraft.world.effect.MobEffects.REGENERATION,
@@ -180,18 +172,16 @@ public final class BlessingSafety extends Effect {
         }
 
         markDiscoveredByVictim(target);
-        // not consumed — you keep the blessing, but it's on a long cooldown before another trip home.
+        // not consumed, just a long cooldown
         COOLDOWN.put(target.getUUID(), target.level().getGameTime() + Config.SAFETY_USE_COOLDOWN_TICKS.get());
         MOVE_GRACE.remove(target.getUUID());
     }
 
-    /** A tall gold+white pillar burst for the teleport at both the departure and arrival points. */
     private static void departArriveBurst(ServerLevel level, double x, double y, double z) {
         level.sendParticles(ParticleTypes.FLASH, x, y + 1.0, z, 1, 0, 0, 0, 0);
         level.sendParticles(ParticleTypes.END_ROD, x, y + 1.0, z, 70, 0.4, 0.9, 0.4, 0.14);
         level.sendParticles(GOLD, x, y + 1.0, z, 60, 0.5, 1.0, 0.5, 0.05);
         level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, x, y + 1.0, z, 25, 0.4, 0.8, 0.4, 0.2);
-        // A rising twist of gold up the column.
         for (int i = 0; i < 24; i++) {
             double a = Math.PI * 2 * i / 8.0;
             double h = i * 0.12;

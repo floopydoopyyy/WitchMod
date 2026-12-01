@@ -14,25 +14,14 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * everything thrown in your general direction finds you. Projectiles within
- * {@code RADIUS} have their velocity bent toward the victim every tick, so arrows that would have sailed
- * past instead curve in. It exists to make fighting at range miserable.
- *
- * <p><b>Direction is steered, speed is preserved.</b> The velocity is rotated toward the victim by
- * {@code STEER_STRENGTH} and then rescaled to its original magnitude, rather than having a pull added to it.
- * Adding acceleration would make every arrow hit harder the longer it flew, which turns a curse about
- * accuracy into a curse about damage — not the joke, and much harder to balance.
- *
- * <p><b>Your own projectiles are excluded</b> ({@code AFFECTS_OWN}, off by default). Having your own arrows
- * boomerang into your face isn't funny, it's just unplayable — you'd be unable to use a bow at all rather
- * than merely being easy to hit.
+ * everything thrown your way finds you. projectiles nearby get bent toward you every tick so near misses curve in.
+ * makes fighting at range miserable, which is the point. direction's steered, speed's kept
  */
 public final class CurseMagnet extends Effect {
     public CurseMagnet() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> Items.LODESTONE);
     }
 
-    /** you find out the first time something visibly bends toward you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -62,15 +51,14 @@ public final class CurseMagnet extends Effect {
             markDiscoveredByVictim(target);
         }
 
-        // beyond projectiles, harmful THINGS creep toward you too — subtly, so it reads as bad luck rather
-        // than a yank. Primed TNT is the headline case: it drifts your way while its fuse burns down.
+        // harmful stuff creeps toward you too, subtly, so it reads as bad luck
         double hazardPull = Config.MAGNET_HAZARD_PULL.get();
         if (hazardPull > 0.0) {
             for (PrimedTnt tnt : target.serverLevel().getEntitiesOfClass(PrimedTnt.class,
                     target.getBoundingBox().inflate(radius))) {
                 Vec3 toVictim = target.position().subtract(tnt.position());
                 double d = toVictim.length();
-                if (d > 1.5) { // don't fuss with TNT already on top of you
+                if (d > 1.5) {  // dont fuss with tnt already on top of you
                     tnt.setDeltaMovement(tnt.getDeltaMovement().add(toVictim.normalize().scale(hazardPull)));
                     tnt.hasImpulse = true;
                     markDiscoveredByVictim(target);
@@ -78,7 +66,7 @@ public final class CurseMagnet extends Effect {
             }
         }
 
-        // magnetic-storm synergy (with Thunder): in a thunderstorm under open sky you literally draw lightning.
+        // magnetic storm synergy with thunder: in a storm under open sky you draw lightning
         net.minecraft.server.level.ServerLevel level = target.serverLevel();
         if (level.isThundering() && level.canSeeSky(target.blockPosition())
                 && com.oliver.witchmod.data.EffectUtil.every(ticksRemaining, Config.MAGNET_STORM_INTERVAL.get())
@@ -99,20 +87,18 @@ public final class CurseMagnet extends Effect {
         return owner != null && owner.getUUID().equals(target.getUUID());
     }
 
-    /** @return true if this projectile was actually moving and got bent */
     private static boolean steer(Projectile projectile, ServerPlayer target, double strength) {
         Vec3 velocity = projectile.getDeltaMovement();
         double speed = velocity.length();
         if (speed < 1.0E-3) {
-            return false; // already stuck in a block, or otherwise not going anywhere
+            return false;  // stuck in a block or not going anywhere
         }
         Vec3 toVictim = target.getEyePosition().subtract(projectile.position());
         if (toVictim.lengthSqr() < 1.0E-4) {
             return false;
         }
 
-        // rotate toward the victim, then restore the original speed — see the class note on why this is a
-        // steer rather than a pull.
+        // rotate toward the victim then restore the speed
         Vec3 aimed = velocity.normalize().lerp(toVictim.normalize(), strength);
         if (aimed.lengthSqr() < 1.0E-6) {
             return false;
@@ -121,7 +107,7 @@ public final class CurseMagnet extends Effect {
         projectile.setDeltaMovement(result);
         projectile.hasImpulse = true;
 
-        // point it where it's actually going, or arrows visibly fly sideways down their old heading.
+        // point it where it's going or arrows fly sideways
         projectile.setYRot((float) (Mth.atan2(result.x, result.z) * (180.0 / Math.PI)));
         projectile.setXRot((float) (Mth.atan2(result.y, result.horizontalDistance()) * (180.0 / Math.PI)));
         projectile.yRotO = projectile.getYRot();

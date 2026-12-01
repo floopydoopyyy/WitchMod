@@ -13,36 +13,34 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Holds.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.DolphinBehaviour.*;
 
-/** puppeteer: the axolotl puppet. */
+/**
+ * the axolotl. breathes anywhere (until it dries out), hold right click to play dead and everything leaves you alone
+ */
 public final class AxolotlBehaviour implements PuppetBehaviour {
     public static final AxolotlBehaviour INSTANCE = new AxolotlBehaviour();
 
     private AxolotlBehaviour() {}
 
-    /**
-     * axolotls: endless air underwater, fine on land (until dry). HOLD right-click to play dead: you lie still,
-     * regenerate quickly, and every mob after you loses interest (and can't pick you back up while you're down).
-     */
     private static void tickAxolotl(ServerPlayer player, int ticksRemaining) {
-        // amphibious, like a real axolotl: breathes fine in AND out of water — it never drowns, it only dries out.
+        // amphibious, never drowns, it only dries out
         player.setAirSupply(player.getMaxAirSupply());
         tickHold(player, PuppetType.AXOLOTL);
         if (!playingDead(player)) {
             tickMoisture(player, Config.PUPPETEER_AXOLOTL_MOISTURE_TICKS.get());
             return;
         }
-        // playing dead: it's resting, so the dry-out is paused — you can keep it up out of water as long as you like.
+        // playing dead pauses the dry-out
         if (ticksRemaining % 10 == 0) {
             scaleHeal(player, Config.PUPPETEER_AXOLOTL_PLAY_DEAD_REGEN.get().floatValue() / 2.0F);
         }
         if (ticksRemaining % 5 == 0) {
             double r = Config.PUPPETEER_AXOLOTL_PLAY_DEAD_RADIUS.get();
             for (Mob mob : player.serverLevel().getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(r),
-                    // hasMemoryValue first: getMemory throws on a brain that doesn't register the memory
+                    // hasmemoryvalue first, getmemory throws on a brain without it
                     m -> m.getTarget() == player || m.getBrain().hasMemoryValue(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET)
                             && m.getBrain().getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET).orElse(null) == player)) {
                 mob.setTarget(null);
-                mob.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET); // piglins, hoglins...
+                mob.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET);
                 if (mob instanceof net.minecraft.world.entity.NeutralMob neutral) {
                     neutral.stopBeingAngry();
                 }
@@ -61,7 +59,6 @@ public final class AxolotlBehaviour implements PuppetBehaviour {
         tickAxolotl(player, ticksRemaining);
     }
 
-    /** getting back up starts the cooldown. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge > 0) {
@@ -69,13 +66,12 @@ public final class AxolotlBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the "dead" don't swing. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return playingDead(player);
     }
 
-    /** nothing picks a fight with an axolotl that's playing dead — not even whatever it bit. */
+    /** nothing picks a fight with it while it's playing dead, not even what it bit */
     @Override
     public boolean untargetable(ServerPlayer player, PuppetType type) {
         return playingDead(player);

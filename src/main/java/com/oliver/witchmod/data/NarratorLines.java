@@ -6,9 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -18,7 +16,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** narrator lines ({@code data/witchmod/text/narrator.json}, /reload-able), keyed category → lines; {player}=victim. */
+/** narrator lines from narrator.json, reloadable, category -> lines */
 public final class NarratorLines extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "narrator");
@@ -26,7 +24,7 @@ public final class NarratorLines extends SimpleJsonResourceReloadListener {
     private static Map<String, List<String>> lines = Map.of();
 
     public NarratorLines() {
-        super(GSON, "text"); // scans data/<namespace>/text/*.json
+        super(GSON, "text");  // scans data/<namespace>/text/*.json
     }
 
     @Override
@@ -56,7 +54,6 @@ public final class NarratorLines extends SimpleJsonResourceReloadListener {
         WitchMod.LOGGER.info("[Narrator] Loaded {} line categories.", lines.size());
     }
 
-    /** a random line for {@code category}, or null if that category has none. */
     public static String pick(String category, RandomSource rng) {
         List<String> list = lines.get(category);
         if (list == null || list.isEmpty()) {
@@ -65,12 +62,11 @@ public final class NarratorLines extends SimpleJsonResourceReloadListener {
         return list.get(rng.nextInt(list.size()));
     }
 
-    /** all lines for {@code category} (empty if none) — used by the variant-cap anti-spam. */
+    /** for the variant cap anti-spam */
     public static List<String> all(String category) {
         return lines.getOrDefault(category, List.of());
     }
 
-    /** loaded category keys — surfaced as debug-force tab-completions. */
     public static java.util.Set<String> categories() {
         return lines.keySet();
     }

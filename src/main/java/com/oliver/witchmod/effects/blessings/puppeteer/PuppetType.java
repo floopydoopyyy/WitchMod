@@ -15,7 +15,7 @@ import net.minecraft.world.item.Item;
 import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 
-/** the possessable mobs. the full vanilla checklist (what's done, what's ruled out) is docs/PUPPETEER_MOBS.md. */
+/** the possessable mobs. the full vanilla checklist is docs/PUPPETEER_MOBS.md */
 public enum PuppetType {
     ZOMBIE(EntityType.ZOMBIE, PuppetGroup.ZOMBIE, PuppetMove.RALLY),
     ZOMBIE_VILLAGER(EntityType.ZOMBIE_VILLAGER, PuppetGroup.ZOMBIE, PuppetMove.RALLY),
@@ -52,7 +52,7 @@ public enum PuppetType {
     SNOW_GOLEM(EntityType.SNOW_GOLEM, PuppetGroup.SNOW_GOLEM, PuppetMove.VOLLEY),
     VILLAGER(EntityType.VILLAGER, PuppetGroup.VILLAGER, PuppetMove.HMM),
     RABBIT(EntityType.RABBIT, PuppetGroup.RABBIT, PuppetMove.NONE),
-    /** the Caerbannog variant — same entity type as RABBIT, so it has its own id (see {@link #id}, {@link #of(Mob)}). */
+    /** the caerbannog variant, same entity as rabbit so it has its own id */
     KILLER_RABBIT(EntityType.RABBIT, PuppetGroup.RABBIT, PuppetMove.MAUL),
     SILVERFISH(EntityType.SILVERFISH, PuppetGroup.SILVERFISH, PuppetMove.EMBED),
     ENDERMITE(EntityType.ENDERMITE, PuppetGroup.ENDERMITE, PuppetMove.BURROW),
@@ -72,14 +72,14 @@ public enum PuppetType {
     WITCH(EntityType.WITCH, PuppetGroup.WITCH, PuppetMove.POTION),
     CAMEL(EntityType.CAMEL, PuppetGroup.CAMEL, PuppetMove.DASH),
     GOAT(EntityType.GOAT, PuppetGroup.GOAT, PuppetMove.RAM),
-    /** a screaming goat — same entity as GOAT, so its own id (see {@link #id}, {@link #of(Mob)}). */
+    /** same entity as goat, its own id */
     SCREAMING_GOAT(EntityType.GOAT, PuppetGroup.GOAT, PuppetMove.RAM),
     PILLAGER(EntityType.PILLAGER, PuppetGroup.PILLAGER, PuppetMove.CROSSBOW),
     FOX(EntityType.FOX, PuppetGroup.FOX, PuppetMove.MUG),
     VINDICATOR(EntityType.VINDICATOR, PuppetGroup.VINDICATOR, PuppetMove.LUNGE_HEAVY),
     PIGLIN_BRUTE(EntityType.PIGLIN_BRUTE, PuppetGroup.VINDICATOR, PuppetMove.LUNGE_HEAVY), // the vindicator's kit; rallies piglins
     EVOKER(EntityType.EVOKER, PuppetGroup.EVOKER, PuppetMove.SPELL),
-    WOLF(EntityType.WOLF, PuppetGroup.WOLF, PuppetMove.WOLF_MAUL), // swings pounce, like a real wolf; charge right-click to Maul while frenzied
+    WOLF(EntityType.WOLF, PuppetGroup.WOLF, PuppetMove.WOLF_MAUL), // swings pounce, like a real wolf; charge right-click to maul while frenzied
     CAT(EntityType.CAT, PuppetGroup.CAT, PuppetMove.SCARED),
     WANDERING_TRADER(EntityType.WANDERING_TRADER, PuppetGroup.VILLAGER, PuppetMove.HMM), // treated like a villager (shop, hmm, hunted)
     RAVAGER(EntityType.RAVAGER, PuppetGroup.RAVAGER, PuppetMove.ROAR), // fast chaser, head-poke bite, charge-up knockback roar, tramples leaves
@@ -110,13 +110,13 @@ public enum PuppetType {
         this.move = move;
     }
 
-    /** id → type and entity → type, built once (the ids need the entity registry, so lazily on first use). */
+    /** built lazily, the ids need the entity registry */
     private static volatile Map<String, PuppetType> byId;
     private static volatile Map<EntityType<?>, PuppetType> byEntity;
     @Nullable
     private String id;
 
-    /** the puppet's id (synced as PUPPET_TYPE): the entity's registry id, except where two puppets share an entity. */
+    /** the entity's registry id, except where two puppets share an entity */
     public String id() {
         String cached = id;
         if (cached == null) {
@@ -132,13 +132,12 @@ public enum PuppetType {
         Map<EntityType<?>, PuppetType> entities = new HashMap<>();
         for (PuppetType t : values()) {
             ids.put(t.id(), t);
-            entities.putIfAbsent(t.entityType, t); // the first wins: the plain rabbit / goat, not their variants
+            entities.putIfAbsent(t.entityType, t);  // first wins, the plain rabbit/goat not the variants
         }
         byEntity = entities;
         byId = ids;
     }
 
-    /** the puppet for this particular mob (the killer bunny is a rabbit variant, not its own entity). */
     @Nullable
     public static PuppetType of(Mob mob) {
         if (mob instanceof net.minecraft.world.entity.animal.Rabbit rabbit
@@ -163,7 +162,6 @@ public enum PuppetType {
         return move;
     }
 
-    /** what this puppet does (see {@link PuppetBehaviours}). */
     public PuppetBehaviour behaviour() {
         return PuppetBehaviours.of(this);
     }
@@ -189,43 +187,43 @@ public enum PuppetType {
             case ZOMBIE -> Config.PUPPETEER_ZOMBIE_SPEED.get();
             case CREEPER -> Config.PUPPETEER_CREEPER_SPEED.get();
             case ANIMAL -> Config.PUPPETEER_ANIMAL_SPEED.get();
-            case FISH -> 1.0; // in water it's the swim bonus; on land the land-slow applies separately
+            case FISH -> 1.0;  // in water it's the swim bonus, on land the land slow applies separately
             case SKELETON -> Config.PUPPETEER_SKELETON_SPEED.get();
             case SPIDER -> Config.PUPPETEER_SPIDER_SPEED.get();
             case PIGLIN -> Config.PUPPETEER_PIGLIN_SPEED.get();
-            case SQUID -> 1.0; // in water it's the (negative) swim bonus; on land the land-slow applies
-            case BAT -> 1.0; // a bat flies (the disguise's slow creative-style flight)
-            case GUARDIAN -> 1.0; // in water it's the swim bonus; on land the land-slow applies
+            case SQUID -> 1.0;
+            case BAT -> 1.0;
+            case GUARDIAN -> 1.0;
             case BRUTE -> this == ZOGLIN ? Config.PUPPETEER_ZOGLIN_SPEED.get() : Config.PUPPETEER_HOGLIN_SPEED.get();
-            case DOLPHIN, AXOLOTL -> 1.0; // in water it's the swim bonus (a dolphin's land-slow applies separately)
-            case PHANTOM -> 1.0; // it flies (its own fly speed, client side)
+            case DOLPHIN, AXOLOTL -> 1.0;
+            case PHANTOM -> 1.0;
             case GOLEM -> Config.PUPPETEER_GOLEM_SPEED.get();
             case SNOW_GOLEM -> Config.PUPPETEER_SNOW_GOLEM_SPEED.get();
             case VILLAGER, SILVERFISH, ENDERMITE, ENDERMAN -> 1.0;
-            case SLIME -> 1.0; // it bounces (the bounce's own speed, client side)
+            case SLIME -> 1.0;
             case LLAMA -> Config.PUPPETEER_LLAMA_SPEED.get();
-            case GHAST -> 1.0; // it flies (its own slow fly speed, client side)
-            case BLAZE, BREEZE -> 1.0; // walks normally; flies at its own fly speed (client side)
+            case GHAST -> 1.0;
+            case BLAZE, BREEZE -> 1.0;
             case WITCH, GOAT, PILLAGER, FOX, EVOKER -> 1.0;
             case VINDICATOR -> this == PIGLIN_BRUTE ? Config.PUPPETEER_PIGLIN_BRUTE_SPEED.get()
-                    : Config.PUPPETEER_VINDICATOR_SPEED.get(); // (Johnny gets more on top)
+                    : Config.PUPPETEER_VINDICATOR_SPEED.get();
             case CAMEL -> Config.PUPPETEER_CAMEL_SPEED.get();
             case HORSE -> this == DONKEY || this == MULE ? Config.PUPPETEER_DONKEY_SPEED.get() : Config.PUPPETEER_HORSE_SPEED.get();
-            case RABBIT -> 1.0; // it only hops (the hop's own speed, client side)
+            case RABBIT -> 1.0;
             case WOLF -> Config.PUPPETEER_WOLF_SPEED.get();
             case CAT -> this == OCELOT ? Config.PUPPETEER_OCELOT_SPEED.get() : Config.PUPPETEER_CAT_SPEED.get();
             case RAVAGER -> Config.PUPPETEER_RAVAGER_SPEED.get();
-            case VEX, ALLAY -> 1.0; // they fly (creative-style flight)
+            case VEX, ALLAY -> 1.0;
             case PANDA -> Config.PUPPETEER_PANDA_SPEED.get();
-            case STRIDER -> Config.PUPPETEER_STRIDER_SPEED.get(); // (faster on lava, slower in the cold: StriderBehaviour)
-            case PARROT -> 1.0; // it flies (its own slow fly speed, client side)
+            case STRIDER -> Config.PUPPETEER_STRIDER_SPEED.get();
+            case PARROT -> 1.0;
             case POLAR_BEAR -> Config.PUPPETEER_POLAR_BEAR_SPEED.get();
-            case TURTLE -> 1.0; // the swim bonus in water; the land slow out of it (TurtleBehaviour)
+            case TURTLE -> 1.0;
             case ARMADILLO -> Config.PUPPETEER_ARMADILLO_SPEED.get();
-            case BEE -> 1.0; // it flies (its own slow fly speed, client side)
+            case BEE -> 1.0;
             case FROG -> Config.PUPPETEER_FROG_SPEED.get();
             case SNIFFER -> Config.PUPPETEER_SNIFFER_SPEED.get();
-            case SHULKER -> 1.0; // (it doesn't walk unless configured to — PuppetMovement)
+            case SHULKER -> 1.0;
             case WARDEN -> Config.PUPPETEER_WARDEN_SPEED.get();
         };
     }
@@ -243,42 +241,42 @@ public enum PuppetType {
             case SPIDER -> Config.PUPPETEER_SPIDER_ATTACK.get();
             case PIGLIN -> Config.PUPPETEER_PIGLIN_ATTACK.get();
             case SQUID -> Config.PUPPETEER_ANIMAL_ATTACK.get();
-            case BAT -> Double.valueOf(0.0); // bats can't attack (blocked outright, too)
-            case GUARDIAN -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // a nibble — the laser is the weapon
+            case BAT -> Double.valueOf(0.0);
+            case GUARDIAN -> Config.PUPPETEER_ANIMAL_ATTACK.get();  // a nibble, the laser's the weapon
             case BRUTE -> this == ZOGLIN ? Config.PUPPETEER_ZOGLIN_ATTACK.get() : Config.PUPPETEER_HOGLIN_ATTACK.get();
             case DOLPHIN -> Config.PUPPETEER_DOLPHIN_ATTACK.get();
             case AXOLOTL -> Config.PUPPETEER_AXOLOTL_ATTACK.get();
-            case PHANTOM -> Config.PUPPETEER_PHANTOM_BITE_DAMAGE.get(); // its bite, on left-click
+            case PHANTOM -> Config.PUPPETEER_PHANTOM_BITE_DAMAGE.get();
             case GOLEM -> Config.PUPPETEER_GOLEM_ATTACK.get();
             case SNOW_GOLEM -> Config.PUPPETEER_SNOW_GOLEM_ATTACK.get();
-            case VILLAGER -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // a villager's slap
+            case VILLAGER -> Config.PUPPETEER_ANIMAL_ATTACK.get();
             case RABBIT -> this == KILLER_RABBIT ? Config.PUPPETEER_KILLER_RABBIT_ATTACK.get() : Config.PUPPETEER_ANIMAL_ATTACK.get();
-            case SILVERFISH -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // vanilla silverfish: 1
-            case ENDERMITE -> Config.PUPPETEER_SKELETON_ATTACK.get(); // vanilla endermite: 2
+            case SILVERFISH -> Config.PUPPETEER_ANIMAL_ATTACK.get();
+            case ENDERMITE -> Config.PUPPETEER_SKELETON_ATTACK.get();
             case ENDERMAN -> Config.PUPPETEER_ENDERMAN_ATTACK.get();
-            case HORSE -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // a basic animal kick
-            case SLIME -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // (really size-based — see slimeDamage)
-            case LLAMA, GHAST -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // a llama's kick; a ghast's nudge
+            case HORSE -> Config.PUPPETEER_ANIMAL_ATTACK.get();
+            case SLIME -> Config.PUPPETEER_ANIMAL_ATTACK.get();  // really size based, see slimedamage
+            case LLAMA, GHAST -> Config.PUPPETEER_ANIMAL_ATTACK.get();
             case BLAZE -> Config.PUPPETEER_BLAZE_ATTACK.get();
-            case BREEZE -> Double.valueOf(0.0); // no melee at all (blocked outright, too)
-            case WITCH, CAMEL, GOAT -> Config.PUPPETEER_ANIMAL_ATTACK.get(); // (the witch and the screaming goat's left-click is their own)
-            case PILLAGER -> Double.valueOf(0.0); // no melee (blocked outright, too)
-            case FOX -> Config.PUPPETEER_SKELETON_ATTACK.get(); // a fox's bite: 2
+            case BREEZE -> Double.valueOf(0.0);
+            case WITCH, CAMEL, GOAT -> Config.PUPPETEER_ANIMAL_ATTACK.get();
+            case PILLAGER -> Double.valueOf(0.0);
+            case FOX -> Config.PUPPETEER_SKELETON_ATTACK.get();
             case VINDICATOR -> this == PIGLIN_BRUTE ? Config.PUPPETEER_PIGLIN_BRUTE_ATTACK.get() : Config.PUPPETEER_VINDICATOR_ATTACK.get();
-            case EVOKER -> Double.valueOf(0.0); // no melee — its left-click is its spells
+            case EVOKER -> Double.valueOf(0.0);
             case WOLF -> Config.PUPPETEER_WOLF_ATTACK.get();
-            case CAT -> Double.valueOf(0.0); // no bite — its left-click is a meow
-            case PANDA -> Double.valueOf(0.0); // no bite — its left-click is a sneeze
-            case STRIDER -> Double.valueOf(0.0); // a strider never attacks
-            case PARROT, TURTLE -> Double.valueOf(0.0); // no bite
+            case CAT -> Double.valueOf(0.0);
+            case PANDA -> Double.valueOf(0.0);
+            case STRIDER -> Double.valueOf(0.0);
+            case PARROT, TURTLE -> Double.valueOf(0.0);
             case POLAR_BEAR -> Config.PUPPETEER_POLAR_BEAR_ATTACK.get();
-            case ARMADILLO, FROG -> Double.valueOf(0.0); // no bite (a frog eats instead)
-            case BEE -> Config.PUPPETEER_BEE_ATTACK.get(); // its sting
-            case SNIFFER, SHULKER -> Double.valueOf(0.0); // no bite (a shulker's weapon is its bullets)
+            case ARMADILLO, FROG -> Double.valueOf(0.0);
+            case BEE -> Config.PUPPETEER_BEE_ATTACK.get();
+            case SNIFFER, SHULKER -> Double.valueOf(0.0);
             case WARDEN -> Config.PUPPETEER_WARDEN_ATTACK.get();
             case RAVAGER -> Config.PUPPETEER_RAVAGER_ATTACK.get();
-            case VEX -> Config.PUPPETEER_VEX_ATTACK.get(); // its lunge, applied specially
-            case ALLAY -> Double.valueOf(0.0); // can't hit anything
+            case VEX -> Config.PUPPETEER_VEX_ATTACK.get();
+            case ALLAY -> Double.valueOf(0.0);
         }).floatValue();
     }
 
@@ -303,7 +301,7 @@ public enum PuppetType {
             case WITCH -> Config.PUPPETEER_ZOMBIE_REACH.get();
             case CAMEL, GOAT, FOX -> Config.PUPPETEER_ANIMAL_REACH.get();
             case PILLAGER, VINDICATOR, EVOKER -> Config.PUPPETEER_ZOMBIE_REACH.get();
-            case GHAST -> Config.PUPPETEER_GOLEM_REACH.get(); // it's huge
+            case GHAST -> Config.PUPPETEER_GOLEM_REACH.get();
             case ENDERMAN -> Config.PUPPETEER_ZOMBIE_REACH.get();
             case BRUTE -> Config.PUPPETEER_HOGLIN_REACH.get();
             case WOLF, CAT -> Config.PUPPETEER_ANIMAL_REACH.get();
@@ -322,7 +320,6 @@ public enum PuppetType {
                 || (group == PuppetGroup.SKELETON && this != WITHER_SKELETON);
     }
 
-    /** the food that draws this animal in (and so drags its puppet towards whoever holds it). */
     @Nullable
     public TagKey<Item> lureFood() {
         return switch (this) {
@@ -330,7 +327,7 @@ public enum PuppetType {
             case COW, MOOSHROOM -> ItemTags.COW_FOOD;
             case SHEEP -> ItemTags.SHEEP_FOOD;
             case CHICKEN -> ItemTags.CHICKEN_FOOD;
-            case RABBIT -> ItemTags.RABBIT_FOOD; // (the killer bunny doesn't care for carrots)
+            case RABBIT -> ItemTags.RABBIT_FOOD;  // the killer bunny doesnt care for carrots
             case STRIDER -> ItemTags.STRIDER_TEMPT_ITEMS;
             case PANDA -> ItemTags.PANDA_FOOD;
             case ARMADILLO -> ItemTags.ARMADILLO_FOOD;

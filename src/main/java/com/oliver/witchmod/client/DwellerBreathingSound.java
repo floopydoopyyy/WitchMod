@@ -13,10 +13,8 @@ import com.oliver.witchmod.data.WitchModSounds;
 import com.oliver.witchmod.entities.SpaghettiManEntity;
 
 /**
- * the Dweller's BREATHING — a subtle positional loop played AT the dweller while it's manifest and watching
- * you, getting louder the closer it is (so you only really hear it when it's watching close). Driven off the
- * synced {@code DWELLER_BREATHING} flag; follows the (victim-only) dweller entity and stops when the flag
- * clears or the entity is gone.
+ * the dweller's breathing, a loop played at it while it watches you. louder the closer it is, so you only really hear
+ * it when it's close. which is worse
  */
 public final class DwellerBreathingSound extends AbstractTickableSoundInstance {
     public DwellerBreathingSound() {
@@ -27,7 +25,6 @@ public final class DwellerBreathingSound extends AbstractTickableSoundInstance {
         this.attenuation = SoundInstance.Attenuation.LINEAR;
     }
 
-    /** the victim's own dweller — the one the local player renders (victim-only). */
     private static SpaghettiManEntity dweller() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) {
@@ -50,7 +47,7 @@ public final class DwellerBreathingSound extends AbstractTickableSoundInstance {
         }
         SpaghettiManEntity d = dweller();
         if (d == null) {
-            // no body yet (or between beats) — go silent but keep the loop alive until the flag clears.
+            // no body yet, go quiet but keep the loop alive
             this.volume = 0.0F;
             return;
         }
@@ -58,7 +55,7 @@ public final class DwellerBreathingSound extends AbstractTickableSoundInstance {
         this.y = d.getY() + 1.4;
         this.z = d.getZ();
         double dist = d.distanceTo(mc.player);
-        // subtle overall, and audible only when close — fades out past ~11 blocks.
+        // fades out past ~11 blocks
         this.volume = (float) Mth.clamp(0.55 * (1.0 - dist / 11.0), 0.0, 0.55);
     }
 }

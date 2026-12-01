@@ -33,39 +33,27 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * Aim Assist (blessing), on your own client. every tick it gathers the targets in front of you that you can see; every
- * frame it picks the one your crosshair is on or nearest — its zone is the target plus a margin that grows with
- * distance — and helps in three ways, all scaled by how close to it your aim is:
- * <ul>
- * <li><b>friction</b>: your mouse slows down over it, so you don't slide off;</li>
- * <li><b>tracking</b>: your view moves with it — whatever it does, and whatever you do (strafing past it) — so a moving
- * target stays where your crosshair was on it;</li>
- * <li><b>a gentle pull</b> towards its middle, only while you're turning or moving (never when you're still).</li>
- * </ul>
- * turn hard and it lets go — it never locks on. hostile mobs, aggressive or angry neutral mobs and other players always
- * count; passive and calm neutral mobs only once you've attacked them (in melee, or hit one you were aiming at).
+ * aim assist, client side. finds targets in front of you each tick, then each frame adds a bit of friction, tracking
+ * and a gentle pull. never when you're still, it's not an aimbot (officially)
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class AimAssistClient {
     private AimAssistClient() {}
 
-    /** the targets in front of you that you can see, refreshed each tick. */
     private static final List<LivingEntity> NEAR = new ArrayList<>();
 
-    /** creatures you've attacked lately (entity id → until when), and when each was last near your aim (to credit a shot). */
+    /** recently attacked creatures and when they were last near your aim */
     private static final Map<Integer, Long> PROVOKED = new HashMap<>();
     private static final Map<Integer, Long> AIMED_AT = new HashMap<>();
 
-    /** the target being helped, and its angles from you last frame (its motion, for tracking). */
     private static int targetId = -1;
     private static float lastYaw;
     private static float lastPitch;
     private static boolean haveLast;
 
-    /** how hard it helped last frame (the next mouse turn's friction). */
     private static float weight;
 
-    /** your rotation as the assist left it last frame — what's changed since is you — and your own turning speed (deg/s). */
+    /** your rotation as the assist left it, anything that changed since was you */
     private static float seenYaw;
     private static float seenPitch;
     private static boolean seen;
@@ -76,10 +64,7 @@ public final class AimAssistClient {
         return strength(me) > 0.0F;
     }
 
-    /**
-     * how strongly it helps: fully with the blessing; a guardian puppet channelling its beam gets a faint touch of it
-     * even without (puppeteerGuardianAimAssist); otherwise not at all.
-     */
+    /** full with the blessing, a guardian puppet gets a bit */
     private static float strength(LocalPlayer me) {
         if (me == null || me.isSpectator()) {
             return 0.0F;
@@ -100,25 +85,22 @@ public final class AimAssistClient {
         return 0.0F;
     }
 
-    /** whether {@code e} is something to help you aim at. */
     private static boolean target(LocalPlayer me, Entity e, long now) {
         if (!(e instanceof LivingEntity l) || l == me || !l.isAlive() || l.isSpectator() || l instanceof ArmorStand
                 || l.isInvisibleTo(me) || me.isAlliedTo(l)) {
             return false;
         }
         if (l instanceof OwnableEntity pet && me.getUUID().equals(pet.getOwnerUUID())) {
-            return false; // never your own pets
+            return false;  // never your own pets
         }
         if (l instanceof Player || l instanceof Enemy) {
             return true;
         }
         if (l instanceof Mob mob && mob.isAggressive() || l instanceof NeutralMob neutral && neutral.getRemainingPersistentAngerTime() > 0) {
-            return true; // a neutral mob that's turned on someone
+            return true;  // a neutral mob that's turned on someone
         }
-        return PROVOKED.getOrDefault(l.getId(), 0L) > now; // a passive one you've gone for
+        return PROVOKED.getOrDefault(l.getId(), 0L) > now;  // a passive one you've gone for
     }
-
-    // --- every tick: who's out there ---
 
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
@@ -155,7 +137,7 @@ public final class AimAssistClient {
             if (dot >= narrow) {
                 AIMED_AT.put(l.getId(), now);
             }
-            // just hurt while you'd been aiming at it: you shot it — it's fair game now
+            // hurt while you were aiming at it, so you shot it, fair game
             if (l.hurtTime > 0 && l.hurtTime >= l.hurtDuration - 1 && now - AIMED_AT.getOrDefault(l.getId(), Long.MIN_VALUE / 2) <= 40) {
                 provoke(l, now);
             }
@@ -185,7 +167,6 @@ public final class AimAssistClient {
         }
     }
 
-    /** a melee swing at something makes it a target (passive or not). */
     @SubscribeEvent
     static void onAttack(AttackEntityEvent event) {
         Minecraft mc = Minecraft.getInstance();
@@ -193,8 +174,6 @@ public final class AimAssistClient {
             provoke(l, mc.level.getGameTime());
         }
     }
-
-    // --- every frame: the help ---
 
     @SubscribeEvent
     static void onFrame(RenderFrameEvent.Pre event) {
@@ -209,7 +188,7 @@ public final class AimAssistClient {
             weight = 0.0F;
             return;
         }
-        // how fast YOU are turning (what's changed since the assist last left your view)
+        // how fast you're turning yourself
         if (seen && dt > 0.0F) {
             float dy = Mth.wrapDegrees(me.getYRot() - seenYaw);
             float dp = me.getXRot() - seenPitch;
@@ -241,7 +220,7 @@ public final class AimAssistClient {
         Vec3 eye = me.getEyePosition(pt);
         Vec3 look = Vec3.directionFromRotation(me.getXRot(), me.getYRot());
         long now = mc.level.getGameTime();
-        // the target your aim is on, or nearest to its zone (sticking with the current one when it's close)
+        // sticks with the current target if it's close
         LivingEntity best = null;
         float bestScore = Float.MAX_VALUE;
         float bestNear = 0.0F;
@@ -265,7 +244,7 @@ public final class AimAssistClient {
             float off = (float) Math.toDegrees(Math.acos(Mth.clamp(to.scale(1.0 / dist).dot(look), -1.0, 1.0)));
             float score = off / Math.max(0.5F, zone);
             if (box.clip(eye, eye.add(look.scale(dist + 4.0))).isPresent()) {
-                score = Math.min(score, 0.15F); // right on it
+                score = Math.min(score, 0.15F);
             }
             if (l.getId() == targetId) {
                 score *= 0.75F;
@@ -285,7 +264,7 @@ public final class AimAssistClient {
             remember(me);
             return;
         }
-        // stronger the closer your aim is to it; a touch stronger at range; and it lets go when you turn hard
+        // stronger the closer your aim is, lets go when you yank away
         float near = (float) Math.pow(Math.max(bestNear, 1.0F - bestScore), 0.7);
         float range = 0.8F + 0.2F * Math.min(1.0F, (float) bestDist / 24.0F);
         float release = 1.0F - Mth.clamp((userSpeed - letGo) / Math.max(1.0F, lettingGo - letGo), 0.0F, 1.0F);
@@ -295,7 +274,6 @@ public final class AimAssistClient {
         float pitchTo = (float) -(Mth.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)) * Mth.RAD_TO_DEG);
         float turnYaw = 0.0F;
         float turnPitch = 0.0F;
-        // tracking: follow how the target's moved across your view since last frame
         if (haveLast && best.getId() == targetId) {
             float dYaw = Mth.wrapDegrees(yawTo - lastYaw);
             float dPitch = pitchTo - lastPitch;
@@ -304,7 +282,7 @@ public final class AimAssistClient {
                 turnPitch += dPitch * track * w;
             }
         }
-        // the pull: only while you're turning or moving, never when you're still
+        // only while you're turning or moving
         boolean input = userSpeed > 4.0F || me.input.forwardImpulse != 0.0F || me.input.leftImpulse != 0.0F;
         if (input && pull > 0.0F) {
             float k = 1.0F - (float) Math.pow(1.0F - Math.min(0.95F, pull), dt * 20.0F);
@@ -312,7 +290,7 @@ public final class AimAssistClient {
             turnPitch += (pitchTo - me.getXRot()) * k * w;
         }
         if (turnYaw != 0.0F || turnPitch != 0.0F) {
-            me.turn(turnYaw / 0.15, turnPitch / 0.15); // (turn moves last tick's angles too: no stutter)
+            me.turn(turnYaw / 0.15, turnPitch / 0.15);  // turn moves last tick's angles too so no stutter
         }
         targetId = best.getId();
         lastYaw = yawTo;
@@ -328,7 +306,7 @@ public final class AimAssistClient {
         seen = true;
     }
 
-    /** friction: over a target, your mouse moves your view less (vanilla's sensitivity curve is cubic, so undo that). */
+    /** friction over a target. vanilla's sensitivity is cubic so it's scaled to match */
     @SubscribeEvent
     static void onTurn(CalculatePlayerTurnEvent event) {
         if (weight <= 0.0F || !active(Minecraft.getInstance().player)) {

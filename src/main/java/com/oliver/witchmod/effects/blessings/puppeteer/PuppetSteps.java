@@ -11,9 +11,8 @@ import net.minecraft.world.entity.player.Player;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * puppeteer: a puppet's feet. its footsteps are its mob's own step sound (as loud as the mob's) where the mob has one;
- * a mob that never walks the ground (a flier, a fish, a slime, a shulker) makes none; anything else keeps the block's.
- * and a puppet — or a player in a mob disguise — doesn't kick up a player's sprinting dust (see EntityStepMixin).
+ * a puppet's feet. footsteps are the mob's own step sound where it has one, fliers and fish make none, anything else
+ * keeps the block's. no sprint dust either
  */
 public final class PuppetSteps {
     private PuppetSteps() {}
@@ -76,29 +75,27 @@ public final class PuppetSteps {
         return player.hasData(WitchModAttachments.PUPPET_TYPE) ? PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) : null;
     }
 
-    /** a step was taken: true if the puppet's mob made it (or made none), so the player's own isn't played. */
     public static boolean replaceStep(Player player) {
         PuppetType type = puppet(player);
         if (type == null) {
             return false;
         }
         if (SILENT.contains(type)) {
-            return true; // (the warden's tread is its own: WardenBehaviour)
+            return true;  // the warden's tread is its own, see wardenbehaviour
         }
         Step step = STEPS.get(type);
         if (step == null) {
-            return false; // no step sound of its own: the block's, like the mob
+            return false;
         }
         player.playSound(step.sound(), step.volume(), 1.0F);
         return true;
     }
 
-    /** a puppet, or a player disguised as a mob: no player sprinting dust. */
     public static boolean hidesSprintDust(Player player) {
         if (puppet(player) != null) {
             return true;
         }
         int disguise = player.hasData(WitchModAttachments.DISGUISE_TYPE) ? player.getData(WitchModAttachments.DISGUISE_TYPE) : -1;
-        return disguise >= 0 && disguise != 6; // (6: the random-player disguise, which is a player)
+        return disguise >= 0 && disguise != 6;  // 6 is the random player disguise, which is a player
     }
 }

@@ -24,8 +24,8 @@ import net.minecraft.world.level.Level;
 import com.oliver.witchmod.data.WitchModDamageTypes;
 
 /**
- * the cutaway gag's "dream" — a player mimic that jogs up and punches the victim ({@code witchmod:dream}
- * damage for a bespoke death message), removed with the cutaway. rendered as a real player model.
+ * the cutaway's dream, a player mimic that jogs up and punches the victim (with its own death message). drawn as a real
+ * player
  */
 public final class DreamEntity extends PathfinderMob {
     @Nullable
@@ -43,7 +43,7 @@ public final class DreamEntity extends PathfinderMob {
         setTarget(victim);
     }
 
-    /** transient — the gag owns its lifetime, so a reload leaves no orphan. */
+    /** not saved, the gag owns it */
     @Override
     public boolean shouldBeSaved() {
         return false;
@@ -52,7 +52,7 @@ public final class DreamEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.32) // quick, player-like
+                .add(Attributes.MOVEMENT_SPEED, 0.32)
                 .add(Attributes.ATTACK_DAMAGE, 4.0)
                 .add(Attributes.FOLLOW_RANGE, 40.0);
     }
@@ -67,7 +67,7 @@ public final class DreamEntity extends PathfinderMob {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
-        // keep hunting the assigned victim even if a goal clears the target.
+        // keep hunting the victim even if a goal clears the target
         if (victimId != null && (getTarget() == null || !getTarget().isAlive())
                 && level() instanceof ServerLevel sl
                 && sl.getEntity(victimId) instanceof LivingEntity v && v.isAlive()) {
@@ -75,7 +75,6 @@ public final class DreamEntity extends PathfinderMob {
         }
     }
 
-    /** its punch lands the custom Dream damage (so the death message is bespoke) rather than plain mob damage. */
     @Override
     public boolean doHurtTarget(Entity target) {
         float dmg = (float) getAttributeValue(Attributes.ATTACK_DAMAGE);

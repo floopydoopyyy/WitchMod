@@ -8,8 +8,8 @@ import com.oliver.witchmod.effects.blessings.*;
 import com.oliver.witchmod.effects.blessings.puppeteer.BlessingPuppeteer;
 
 /**
- * registers all the blessings. some ids differ from their display names (e.g. {@code locked_in} = "hawk guy",
- * {@code trainer} = "personal trainer") — ids are kept stable to protect saved data; names derive from lang / the id path.
+ * blessing registry. some ids dont match the names (locked_in = hawk guy, trainer = personal trainer), ids stay stable
+ * so saves dont break
  */
 public final class Blessings {
     public static final DeferredHolder<Effect, BlessingFortune> FORTUNE = register("fortune", BlessingFortune::new);
@@ -37,13 +37,12 @@ public final class Blessings {
     public static final DeferredHolder<Effect, BlessingTwistOfFate> TWIST_OF_FATE = register("twist_of_fate", BlessingTwistOfFate::new);
     public static final DeferredHolder<Effect, BlessingOrganised> ORGANISED = register("organised", BlessingOrganised::new);
     public static final DeferredHolder<Effect, BlessingNightowl> NIGHTOWL = register("nightowl", BlessingNightowl::new);
-    /** renamed Steady Hands → Dexterous (id drives the display name); also speeds shield-raise/eat/drink. */
+    /** renamed steady hands -> dexterous */
     public static final DeferredHolder<Effect, BlessingDexterous> DEXTEROUS = register("dexterous", BlessingDexterous::new);
     public static final DeferredHolder<Effect, BlessingHawkGuy> HAWK_GUY = register("hawk_guy", BlessingHawkGuy::new);
     public static final DeferredHolder<Effect, BlessingMainCharacter> MAIN_CHARACTER = register("main_character", BlessingMainCharacter::new);
     public static final DeferredHolder<Effect, BlessingJesus> JESUS = register("jesus", BlessingJesus::new);
 
-    // the previously not-prototyped blessings
     public static final DeferredHolder<Effect, BlessingThickSkinned> THICK_SKINNED = register("thick_skinned", BlessingThickSkinned::new);
     public static final DeferredHolder<Effect, BlessingFarmersSpirit> FARMERS_SPIRIT = register("farmers_spirit", BlessingFarmersSpirit::new);
     public static final DeferredHolder<Effect, BlessingBrute> BRUTE = register("brute", BlessingBrute::new);
@@ -89,13 +88,12 @@ public final class Blessings {
     public static final DeferredHolder<Effect, BlessingConfusion> CONFUSION = register("confusion", BlessingConfusion::new);
     public static final DeferredHolder<Effect, BlessingPhotosynthesis> PHOTOSYNTHESIS = register("photosynthesis", BlessingPhotosynthesis::new);
 
-    // new blessing batch (2026-09-02).
     public static final DeferredHolder<Effect, BlessingLeader> LEADER = register("leader", BlessingLeader::new);
     public static final DeferredHolder<Effect, BlessingUnderdog> UNDERDOG = register("underdog", BlessingUnderdog::new);
     public static final DeferredHolder<Effect, BlessingBloodhound> BLOODHOUND = register("bloodhound", BlessingBloodhound::new);
     public static final DeferredHolder<Effect, BlessingGuardianAngel> GUARDIAN_ANGEL = register("guardian_angel", BlessingGuardianAngel::new);
 
-    // secret attachments — hidden until every other blessing is discovered (see SpecialAttachments).
+    // secrets, hidden until every other blessing's discovered
     public static final DeferredHolder<Effect, BlessingCornucopia> CORNUCOPIA = register("cornucopia", BlessingCornucopia::new);
     public static final DeferredHolder<Effect, BlessingPuppeteer> PUPPETEER = register("puppeteer", BlessingPuppeteer::new);
     public static final DeferredHolder<Effect, BlessingAimAssist> AIM_ASSIST = register("aim_assist", BlessingAimAssist::new);
@@ -106,6 +104,6 @@ public final class Blessings {
         return WitchModRegistries.EFFECTS.register(name, factory);
     }
 
-    /** forces this class to load (and thus register its blessings) before {@code RegisterEvent} fires. */
+    /** forces this to load before registerevent fires */
     public static void bootstrap() {}
 }

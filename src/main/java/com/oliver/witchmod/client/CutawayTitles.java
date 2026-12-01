@@ -15,9 +15,8 @@ import net.minecraft.util.RandomSource;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * the Cutaway Gag's pool of Family-Guy title-card lines ("Meanwhile…", "Cut to…", …), read from a writable
- * list. Client-side only (drawn as an overlay), so it lives in {@code assets/} and reloads with F3+T — same
- * approach as {@link WindowTitles} and the Loading Screen tips. Missing/malformed falls back to one line.
+ * the cutaway's title card lines ("meanwhile..." etc), from a writable list in assets so f3+t reloads it. falls back to
+ * defaults if the file's broken
  */
 public final class CutawayTitles {
     private static final ResourceLocation TITLES_FILE =

@@ -24,38 +24,22 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * nearby hostile mobs do not attack you and all aggro on sattackers nearby
- *
- * Two halves:
- *  — a nearby hostile simply cannot acquire you<: the
- * {@code LivingChangeTargetEvent} hook below vetoes any attempt to set you
- *  as its target, so its own goals can't lock on. (Clearing the target after the fact instead — the first
- *  approach — flickered against those goals and let hits through, and the rally then turned it bad)
- *  As backstops, damage from a pacified hostile is cancelled outright, and this sweep clears any target
- *  one was already holding when the blessing landed.
- *  - being hit by a GENUINE aggressor (anything that isn't a pacified hostile)
- *  records it via {@link #markDefend} (from the hooks below); for
- *  {@code armyDefendDurationTicks} afterward the sweep re-aims every nearby hostile at it instead.
- *
- * intentionally does not touch neutrals cus neutral aggression curse.
+ * nearby hostile mobs do not attack you and all aggro on attackers nearby. targeting you gets vetoed at the source so
+ * their goals never lock on, clearing it after just made them flicker
  */
 public final class BlessingArmy extends Effect {
-    /** blessed player -> entity id of whatever last hit them. */
     private static final Map<UUID, Integer> DEFEND_TARGET = EffectState.session("army/defend_target");
-    /** blessed player -> game tick the rally expires. */
     private static final Map<UUID, Long> DEFEND_UNTIL = EffectState.session("army/defend_until");
 
     public BlessingArmy() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 35, () -> Items.SHIELD);
     }
 
-    /** discovered when a hostile that ought to be attacking you isn't, because it's been pacified. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** called from the damage hook: rally the horde onto {@code attacker}. */
     public static void markDefend(ServerPlayer defender, Entity attacker) {
         DEFEND_TARGET.put(defender.getUUID(), attacker.getId());
         DEFEND_UNTIL.put(defender.getUUID(),
@@ -83,14 +67,14 @@ public final class BlessingArmy extends Effect {
         for (Mob mob : level.getEntitiesOfClass(Mob.class, area, BlessingArmy::isConscriptable)) {
             if (quarry instanceof LivingEntity livingQuarry && quarry.isAlive() && quarry != mob
                     && !(sameTypeExcluded && mob.getType() == quarry.getType())) {
-                // swarm whatever hit the blessed player (re-aimed each sweep so it sticks).
+                // swarm whatever hit you, re-aimed each sweep so it sticks
                 mob.setTarget(livingQuarry);
             } else if (mob.getTarget() == target) {
                 // keep them off me.!
                 mob.setTarget(null);
             }
 
-            // discovery: a hostile in its normal aggro range, in view
+            // discovery: a hostile in its normal range and in view
             double normalRange = mob.getAttribute(Attributes.FOLLOW_RANGE) != null
                     ? mob.getAttributeValue(Attributes.FOLLOW_RANGE) : 16.0;
             if (mob.getTarget() != target
@@ -101,7 +85,6 @@ public final class BlessingArmy extends Effect {
         }
     }
 
-    //the living entity the horde should currently be swarming, or null if the rally has ended
     private static Entity currentQuarry(ServerLevel level, ServerPlayer defender) {
         Long until = DEFEND_UNTIL.get(defender.getUUID());
         if (until == null || level.getGameTime() > until) {
@@ -111,15 +94,11 @@ public final class BlessingArmy extends Effect {
         return id == null ? null : level.getEntity(id);
     }
 
-    // hostile MONSTER mobs that aren't neutral — the ones Army actually commands. funny names
+    // hostile monsters that aren't neutral, the ones army actually bosses about. funny names
     public static boolean isConscriptable(Mob mob) {
         return mob.getType().getCategory() == MobCategory.MONSTER && !(mob instanceof NeutralMob);
     }
 
-    /**
-     * a nearby hostile can't even acquire you as a target — vetoed at the source, so its goals never lock on
-     * (clearing the target afterward flickered and let hits slip through).
-     */
     @Override
     public void onTargeted(ServerPlayer self, LivingEntity by, LivingChangeTargetEvent event) {
         double radius = Config.ARMY_RADIUS.get();
@@ -128,10 +107,7 @@ public final class BlessingArmy extends Effect {
         }
     }
 
-    /**
-     * pacified hostiles are neutral, so their damage to you is cancelled outright — and being hit by a genuine
-     * aggressor (a player, a golem, anything not pacified) rallies the horde onto it.
-     */
+    /** pacified hostiles are neutral so their damage gets cancelled */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         Entity attacker = event.getSource().getEntity();
@@ -139,7 +115,7 @@ public final class BlessingArmy extends Effect {
             return;
         }
         if (attacker instanceof Mob mob && isConscriptable(mob)) {
-            event.setCanceled(true); // neutral to you: no harm, and nothing to rally against
+            event.setCanceled(true);
             return;
         }
         markDefend(self, attacker);

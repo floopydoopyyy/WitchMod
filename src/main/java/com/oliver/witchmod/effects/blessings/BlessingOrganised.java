@@ -15,12 +15,8 @@ import com.oliver.witchmod.data.OrganisedStash;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * A place for everything. Grants 9 extra inventory
- * slots (a personal stash opened with {@code /bewitch organised}, backed by {@link OrganisedStash}), whose
- * contents drop when the blessing expires. As a bonus it also auto-consolidates matching stacks in your
- * main inventory.
- *
- * <p>Opened via a small stash button added to the inventory screen (no keybind), or {@code /bewitch organised}.
+ * a place for everything. 9 extra slots via a stash (dropped when it ends), and it tidies up matching stacks in your
+ * inventory
  */
 public final class BlessingOrganised extends Effect {
     private static final int INTERVAL_TICKS = 100;
@@ -37,7 +33,7 @@ public final class BlessingOrganised extends Effect {
     @Override
     public void onRemove(ServerPlayer target) {
         target.setData(WitchModAttachments.ORGANISED_ACTIVE, -1);
-        // when lost, the extra row's items try to go into the main inventory first; overflow is dropped.
+        // extra row goes into your inventory first, overflow drops
         OrganisedStash.returnOrDrop(target);
     }
 

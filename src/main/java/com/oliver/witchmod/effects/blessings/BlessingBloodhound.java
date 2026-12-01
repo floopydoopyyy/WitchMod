@@ -23,9 +23,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * you track by scent: entities leave a bright footstep trail on the ground where they walk, sent to YOU only,
- * so you can follow it and even track invisible mobs (you own the particle). Each footstep is remembered and
- * RE-SENT every few ticks so the trail LINGERS ({@code bloodhoundLingerTicks}) rather than flashing once.
+ * you track by scent. everything leaves glowing footprints only you can see, invisible mobs included. prints get resent
+ * every few ticks so the trail lingers
  */
 public final class BlessingBloodhound extends Effect {
     private static final DustParticleOptions FOOTSTEP = new DustParticleOptions(new Vector3f(1.0F, 0.55F, 0.1F), 1.0F);
@@ -33,9 +32,7 @@ public final class BlessingBloodhound extends Effect {
 
     private record Print(double x, double y, double z, long tick) {}
 
-    /** player -> the live footprints to keep re-drawing. */
     private static final Map<UUID, List<Print>> TRAIL = EffectState.session("bloodhound/trail");
-    /** player -> (entityId -> last position a print was dropped). */
     private static final Map<UUID, Map<Integer, Vec3>> LAST = EffectState.session("bloodhound/last");
 
     public BlessingBloodhound() {
@@ -72,7 +69,7 @@ public final class BlessingBloodhound extends Effect {
         while (trail.size() > MAX_PRINTS) {
             trail.remove(0);
         }
-        // re-send the whole live trail periodically so each footprint stays lit for the linger duration.
+        // resend the trail so each print stays lit
         if (now % 4 == 0) {
             for (Print p : trail) {
                 target.connection.send(new ClientboundLevelParticlesPacket(

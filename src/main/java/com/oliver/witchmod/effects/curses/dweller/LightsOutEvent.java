@@ -10,10 +10,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-/**
- * lights-Out (tier 3): every nearby light dies at once and the dark rushes in — Darkness + a screen flicker.
- * The reference extraction of the per-event refactor (see {@link DwellerEvent}).
- */
+/** lights out (tier 3). every nearby light dies at once and the dark rushes in */
 public final class LightsOutEvent implements DwellerEvent {
     @Override
     public String id() {

@@ -33,38 +33,27 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * blessing of Disguise (ARMOR STAND): you're perfectly costumed as a cow, sheep or pig (consistent for the
- * duration). Hostiles treat you as livestock and leave you alone — unless you crowd them, or you get hit, at
- * which point the costume BREAKS (you flash back to yourself) and you must go un-hit for 12s for it to return.
- * The disguise-as-mob render + hidden nametag are client-side (see {@code client/DisguiseClient}); the SERVER
- * owns the mob choice ({@link WitchModAttachments#DISGUISE_TYPE}, -1 while broken) + the hostile passivity.
+ * you're dressed as a cow, sheep or pig and hostiles just ignore you. getting close to one, getting hit or throwing a
+ * punch blows it. synergies change the costume (bat, spider, villager, random player, fish)
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingDisguise extends Effect {
-    /** the vampire-bat disguise type (Sanguine synergy), above the 0/1/2 livestock set. */
     private static final int BAT = 3;
-    /** the spider disguise type (Spider synergy). */
     private static final int SPIDER = 4;
-    /** the villager disguise type (Silver Tongue synergy). */
     private static final int VILLAGER = 5;
-    /** the random-player disguise type (Ugly synergy) — the highest-priority special form. */
     private static final int PLAYER = 6;
-    /** the fish disguise type (any water effect) — swims in water, flops out of it. */
     private static final int FISH = 7;
-    /** cow is the base type 0 — the Cow synergy just forces it. */
     private static final int COW = 0;
 
-    /** effects that count as "water related" and turn the costume into a fish. */
     private static final net.neoforged.neoforge.registries.DeferredHolder<?, ?>[] WATER_EFFECTS = {
             com.oliver.witchmod.effects.Curses.BAD_SWIMMER, com.oliver.witchmod.effects.Curses.SIRENS_CALL,
             com.oliver.witchmod.effects.Blessings.IRON_LUNG, com.oliver.witchmod.effects.Blessings.JESUS,
             com.oliver.witchmod.effects.Blessings.OCEANS_BLESSING
     };
-    /** player -> base disguise type (0 cow / 1 sheep / 2 pig), stable for the whole blessing. */
+    /** base type, stable for the whole blessing */
     private static final Map<UUID, Integer> BASE = EffectState.saved("disguise/base", Codec.INT);
-    /** player -> game tick the "broken" window ends; while broken they show their real model. */
+    /** while broken they show their real model */
     private static final Map<UUID, Long> BROKEN_UNTIL = EffectState.saved("disguise/broken_until", Codec.LONG);
-    /** player -> game tick the next ambient animal noise is due. */
     private static final Map<UUID, Long> NEXT_SOUND = EffectState.saved("disguise/next_sound", Codec.LONG);
 
     public BlessingDisguise() {
@@ -105,12 +94,11 @@ public final class BlessingDisguise extends Effect {
         int base = BASE.computeIfAbsent(id, k -> baseFor(target));
         double radius = Config.DISGUISE_BREAK_RADIUS.get();
 
-        // concealment synergy: while you're a PROP the block takes priority (the animal is suppressed); getting
-        // near a hostile knocks you out of the prop into the animal, rather than straight to your player.
+        // concealment synergy: being a prop wins over the animal
         if (com.oliver.witchmod.synergy.Synergies.CONCEALMENT.activeFor(target)
                 && target.getData(WitchModAttachments.PROPHUNT_BLOCK) >= 0) {
             if (hostileWithin(target, radius)) {
-                concealCascade(target); // prop -> animal
+                concealCascade(target);
             } else {
                 if (target.getData(WitchModAttachments.DISGUISE_TYPE) != -1) {
                     target.setData(WitchModAttachments.DISGUISE_TYPE, -1);
@@ -123,7 +111,7 @@ public final class BlessingDisguise extends Effect {
         Long broken = BROKEN_UNTIL.get(id);
         boolean isBroken = broken != null && now < broken;
 
-        // getting too close to a hostile blows your cover (cascading with a flash under the concealment synergy).
+        // too close to a hostile blows your cover
         if (!isBroken && hostileWithin(target, radius)) {
             if (com.oliver.witchmod.synergy.Synergies.CONCEALMENT.activeFor(target)) {
                 concealCascade(target);
@@ -137,12 +125,11 @@ public final class BlessingDisguise extends Effect {
             if (target.getData(WitchModAttachments.DISGUISE_TYPE) != -1) {
                 target.setData(WitchModAttachments.DISGUISE_TYPE, -1);
             }
-            setBatFlight(target, false); // flight is lost the instant the disguise breaks
+            setBatFlight(target, false);  // flight goes the moment it breaks
             return;
         }
 
-        // synergies re-skin the costume, in strict priority: Ugly → random player, Sanguine → bat (with flight),
-        // Silver Tongue → villager, Spider → spider, any water effect → fish, Cow → always a cow.
+        // synergies reskin it, in strict priority order
         boolean player = com.oliver.witchmod.synergy.Synergies.UGLY_DISGUISE.activeFor(target);
         boolean bat = !player && com.oliver.witchmod.synergy.Synergies.VAMPIRE_BAT.activeFor(target);
         boolean villager = !player && !bat && com.oliver.witchmod.synergy.Synergies.SILVER_VILLAGER.activeFor(target);
@@ -150,7 +137,6 @@ public final class BlessingDisguise extends Effect {
         boolean fish = !player && !bat && !villager && !spider && waterFishActive(target);
         boolean cow = !player && !bat && !villager && !spider && !fish && com.oliver.witchmod.synergy.Synergies.COW_COSTUME.activeFor(target);
         int shown = player ? PLAYER : bat ? BAT : villager ? VILLAGER : spider ? SPIDER : fish ? FISH : cow ? COW : base;
-        // costume intact: restore it if it was broken and the window's elapsed, and keep hostiles docile.
         if (target.getData(WitchModAttachments.DISGUISE_TYPE) != shown) {
             target.setData(WitchModAttachments.DISGUISE_TYPE, shown);
             poof(target, false);
@@ -158,16 +144,15 @@ public final class BlessingDisguise extends Effect {
         setBatFlight(target, bat);
         clearHostileAggro(target, radius * 4.0);
 
-        // a fish out of water flops about — actually BOUNCE the player like a landed cod (with its own flop sound).
+        // a fish out of water flops, actually bounces you like a landed cod
         if (shown == FISH) {
             fishFlop(target);
         }
 
-        // the costume also SOUNDS right — occasional moos/baas/oinks/screeches/hisses/hmphs from where you stand.
-        // a player disguise stays silent (players don't moo); the fish's sound comes from its flop instead.
+        // the costume sounds right too, occasional moos and stuff
         long next = NEXT_SOUND.getOrDefault(id, 0L);
         if (now >= next && shown != PLAYER && shown != FISH) {
-            NEXT_SOUND.put(id, now + 60 + target.getRandom().nextInt(120)); // ~3–9s
+            NEXT_SOUND.put(id, now + 60 + target.getRandom().nextInt(120));
             net.minecraft.sounds.SoundEvent amb = switch (shown) {
                 case BAT -> net.minecraft.sounds.SoundEvents.BAT_AMBIENT;
                 case SPIDER -> net.minecraft.sounds.SoundEvents.SPIDER_AMBIENT;
@@ -181,10 +166,6 @@ public final class BlessingDisguise extends Effect {
         }
     }
 
-    /**
-     * flopping fish: while out of water and grounded, hop the player — same cadence as a vanilla fish
-     * (it flops the instant it lands, so it bounces continuously) with a small random horizontal flick.
-     */
     private static void fishFlop(ServerPlayer target) {
         if (target.isInWater() || !target.onGround() || target.getAbilities().flying) {
             return;
@@ -193,12 +174,12 @@ public final class BlessingDisguise extends Effect {
         target.setDeltaMovement(target.getDeltaMovement().add(
                 (target.getRandom().nextFloat() * 2.0F - 1.0F) * 0.05, power,
                 (target.getRandom().nextFloat() * 2.0F - 1.0F) * 0.05));
-        target.hurtMarked = true; // or the client never sees the launch
+        target.hurtMarked = true;  // or the client never sees it
         target.serverLevel().playSound(null, target.blockPosition(), net.minecraft.sounds.SoundEvents.COD_FLOP,
                 net.minecraft.sounds.SoundSource.NEUTRAL, 0.9F, 0.9F + target.getRandom().nextFloat() * 0.25F);
     }
 
-    /** any water-related curse/blessing turns the costume into a fish (checked live so it follows the effect). */
+    /** checked live so it follows the effects coming and going */
     @SuppressWarnings("unchecked")
     private static boolean waterFishActive(ServerPlayer target) {
         for (net.neoforged.neoforge.registries.DeferredHolder<?, ?> h : WATER_EFFECTS) {
@@ -210,10 +191,9 @@ public final class BlessingDisguise extends Effect {
         return false;
     }
 
-    /** grant/revoke the vampire-bat's creative-style flight (survival players only). */
     private static void setBatFlight(ServerPlayer p, boolean allow) {
         if (p.isCreative() || p.isSpectator()) {
-            return; // never touch a creative/spectator player's own flight
+            return;  // never touch a creative player's own flight
         }
         if (p.getAbilities().mayfly == allow) {
             return;
@@ -225,7 +205,7 @@ public final class BlessingDisguise extends Effect {
         p.onUpdateAbilities();
     }
 
-    /** stable per-player mob choice so a re-application looks the same. */
+    /** stable per player so reapplying looks the same */
     private static int baseFor(ServerPlayer target) {
         return Math.floorMod(target.getUUID().hashCode(), 3);
     }
@@ -249,7 +229,6 @@ public final class BlessingDisguise extends Effect {
         }
     }
 
-    /** called from the hooks below when a disguised player is hit — the costume breaks. */
     public static void breakDisguise(ServerPlayer player) {
         if (!BASE.containsKey(player.getUUID())) {
             return;
@@ -259,27 +238,24 @@ public final class BlessingDisguise extends Effect {
             player.setData(WitchModAttachments.DISGUISE_TYPE, -1);
             poof(player, true);
         }
-        setBatFlight(player, false); // a broken disguise drops you out of the sky
+        setBatFlight(player, false);  // a broken disguise drops you out of the sky
     }
 
-    /**
-     * concealment cascade — one step down the disguise ladder on a hit or hostile proximity: prop -> animal ->
-     * player. Each change puffs you briefly invisible (armour and all, so nothing floats), like a smoke vanish.
-     */
+    /** concealment cascade, one step down per hit: prop -> animal -> you */
     public static void concealCascade(ServerPlayer player) {
         if (player.getData(WitchModAttachments.PROPHUNT_BLOCK) >= 0) {
-            BlessingPropHunt.actionTaken(player);                 // drop the prop
-            BROKEN_UNTIL.remove(player.getUUID());                // the animal shows immediately, no broken window
+            BlessingPropHunt.actionTaken(player);
+            BROKEN_UNTIL.remove(player.getUUID());
             player.setData(WitchModAttachments.DISGUISE_TYPE, BASE.computeIfAbsent(player.getUUID(), k -> baseFor(player)));
             flashConceal(player);
         } else if (player.getData(WitchModAttachments.DISGUISE_TYPE) >= 0) {
-            breakDisguise(player);                                // animal -> player
+            breakDisguise(player);
             flashConceal(player);
         }
-        // already your player self — nothing left to strip
+        // already just you, nothing left
     }
 
-    /** the brief unrendered window + a puff of smoke that sells a form change as a vanish. */
+    /** a brief unrendered window and some smoke so a form change reads as a vanish */
     private static void flashConceal(ServerPlayer player) {
         player.setData(WitchModAttachments.CONCEAL_FLASH_END,
                 player.level().getGameTime() + Config.CONCEAL_FLASH_TICKS.get());
@@ -297,12 +273,10 @@ public final class BlessingDisguise extends Effect {
                 breaking ? SoundEvents.CHICKEN_EGG : SoundEvents.WOOL_PLACE, SoundSource.PLAYERS, 0.7F, 1.2F);
     }
 
-    /** true if the player is CURRENTLY shown as a mob (server-authoritative). */
     public static boolean isDisguised(ServerPlayer player) {
         return player.getData(WitchModAttachments.DISGUISE_TYPE) >= 0;
     }
 
-    /** taking a hit breaks the costume; with the concealment synergy it cascades prop -> animal -> player instead. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (Synergies.CONCEALMENT.activeFor(self)) {
@@ -312,16 +286,12 @@ public final class BlessingDisguise extends Effect {
         }
     }
 
-    /** throwing a punch blows your cover too. */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         breakDisguise(self);
     }
 
-    /**
-     * a convincing livestock disguise: hostiles won't lock onto a disguised player. reads DISGUISE_TYPE (-1 while
-     * the costume is broken, so a broken cover can be targeted) rather than being a hook.
-     */
+    /** hostiles wont lock onto a disguised player */
     @SubscribeEvent
     static void onChangeTarget(LivingChangeTargetEvent event) {
         if (event.getNewAboutToBeSetTarget() instanceof ServerPlayer player

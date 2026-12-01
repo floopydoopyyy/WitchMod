@@ -9,10 +9,7 @@ import net.minecraft.world.entity.player.Player;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.Puppets;
 
-/**
- * a flier that mustn't sprint-fly (a slow puppet flier, or the bat disguise without Flight) never gets vanilla's doubled
- * fly speed for sprinting — however the sprint was started (held key, double-tap, toggle).
- */
+/** fliers that mustnt sprint fly never get vanilla's doubled sprint fly speed, however the sprint started */
 @Mixin(Player.class)
 public abstract class PlayerFlySpeedMixin {
     @Inject(method = "getFlyingSpeed", at = @At("RETURN"), cancellable = true)

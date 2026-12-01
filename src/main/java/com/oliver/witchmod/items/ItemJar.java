@@ -25,16 +25,14 @@ import com.oliver.witchmod.loot.NamedJar;
 import com.oliver.witchmod.loot.NamedJars;
 
 /**
- * a jar that stores effects (up to {@link JarContents#MAX}) and is thrown like a splash potion ({@link
- * JarEffects}). dynamic item: the variant (cursed/blessed/mixed) is derived from its contents. an empty jar
- * isn't thrown — it's the player-essence collecting tool.
+ * a jar that holds up to 3 effects and throws like a splash potion. the variant (cursed/blessed/mixed) comes from
+ * what's in it. an empty one collects player essence instead
  */
 public final class ItemJar extends Item {
     public ItemJar(Properties properties) {
         super(properties);
     }
 
-    /** a named-jar preset shows its own name (e.g. "jar of mining"); otherwise the plain variant name. */
     @Override
     public Component getName(ItemStack stack) {
         NamedJar named = namedPreset(stack);
@@ -46,12 +44,12 @@ public final class ItemJar extends Item {
         return id == null ? null : NamedJars.byId(id);
     }
 
-    /** right-click → THROW the jar (only when it's holding something; an empty jar is the essence tool). */
+    /** only throws when it's holding something, empty is the essence tool */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (JarContents.contents(stack).isEmpty()) {
-            return InteractionResultHolder.pass(stack); // nothing to unleash — leave it to the essence handler
+            return InteractionResultHolder.pass(stack);  // nothing to unleash, leave it to the essence handler
         }
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.SPLASH_POTION_THROW, SoundSource.PLAYERS, 0.5F, 0.4F);
@@ -66,12 +64,7 @@ public final class ItemJar extends Item {
         return InteractionResultHolder.success(stack);
     }
 
-    /**
-     * The three TYPED placeholder jars (Cursed / Blessed / Mixed) exist mainly for the creative menu and start
-     * empty — an empty jar can't be thrown. When one turns up empty in a player's inventory it becomes one of
-     * the predetermined NAMED jars of its variant (a real "jar of X"), so it's actually usable. The plain
-     * {@code JAR} is left alone (it's the Player-Essence collecting tool).
-     */
+    /** the typed placeholder jars mostly exist for the creative menu, they fill themselves with a matching preset */
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
         if (level.isClientSide() || !(entity instanceof Player) || this == WitchModItems.JAR.get()) {
@@ -87,7 +80,7 @@ public final class ItemJar extends Item {
                 : this == WitchModItems.BLESSED_JAR.get() ? JarContents.BLESSED : JarContents.CURSED;
         NamedJar preset = NamedJars.pickForKind(kind, rng);
         if (preset != null) {
-            NamedJars.fillStack(stack, preset, rng); // its variant already matches this item
+            NamedJars.fillStack(stack, preset, rng);  // variant already matches
         }
     }
 
@@ -98,11 +91,10 @@ public final class ItemJar extends Item {
             tooltip.add(Component.translatable("item.witchmod.jar.empty").withStyle(ChatFormatting.DARK_GRAY));
             return;
         }
-        // one-line description, then the (dynamic) list of what's actually inside.
         tooltip.add(Component.translatable("item.witchmod.jar.filled", captured.size(), JarContents.MAX)
                 .withStyle(ChatFormatting.GRAY));
         for (CapturedEffect e : captured) {
-            // curses purple, blessings gold, so the mix reads at a glance.
+            // curses purple, blessings gold
             boolean blessing = com.oliver.witchmod.data.WitchModRegistries.EFFECT_REGISTRY.getOptional(e.effectId())
                     .map(fx -> fx.category() == com.oliver.witchmod.data.EffectCategory.BLESSING).orElse(false);
             tooltip.add(Component.literal(" • " + prettyName(e.effectId()))

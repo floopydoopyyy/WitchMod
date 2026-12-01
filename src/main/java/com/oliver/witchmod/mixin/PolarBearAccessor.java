@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** puppeteer: a polar bear puppet's rear-up, run by hand (the client-side dummy is never ticked). */
+/** puppeteer: a polar bear puppet's rear-up, run by hand */
 @Mixin(net.minecraft.world.entity.animal.PolarBear.class)
 public interface PolarBearAccessor {
     @Accessor("clientSideStandAnimation")

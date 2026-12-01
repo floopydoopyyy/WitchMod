@@ -14,10 +14,8 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * everything's on the wrong side: your held item renders in the opposite hand, and trying to type in chat
- * comes out as letter spam. A small aim wobble is thrown in as an extra coordination issue
- * ({@code leftHandedDriftDegrees}). All client-side off the synced
- * {@link WitchModAttachments#LEFT_HANDED_ACTIVE} flag — see {@code client/ClientCurseHandler}.
+ * everything's on the wrong side. your item renders in the other hand, typing comes out as letter spam, and a little
+ * aim wobble for good measure. all client side
  */
 public final class CurseLeftHanded extends Effect {
     public CurseLeftHanded() {
@@ -37,14 +35,11 @@ public final class CurseLeftHanded extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.LEFT_HANDED_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.LEFT_HANDED_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.LEFT_HANDED_ACTIVE, 1);  // self heal after relog
         }
     }
 
-    /**
-     * a slight bloom on anything you loose, on top of the client aim sway. the velocity is jittered but rescaled
-     * to its original speed, so it only bends the aim, never the power.
-     */
+    /** a slight bloom on anything you shoot, on top of the client sway */
     @Override
     public void onProjectileLaunched(ServerPlayer self, Projectile projectile) {
         double bloom = Config.LEFT_HANDED_PROJECTILE_BLOOM.get();
@@ -55,7 +50,7 @@ public final class CurseLeftHanded extends Effect {
         }
         var rng = self.getRandom();
         Vec3 jitter = new Vec3(rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, rng.nextDouble() - 0.5).scale(bloom);
-        projectile.setDeltaMovement(v.add(jitter).normalize().scale(speed)); // steer only: keep the original speed
+        projectile.setDeltaMovement(v.add(jitter).normalize().scale(speed));  // steer only, keep the speed
         projectile.hasImpulse = true;
     }
 }

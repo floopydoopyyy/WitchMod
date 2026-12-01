@@ -8,7 +8,7 @@ import net.minecraft.world.entity.player.Player;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
-/** puppeteer: the bat puppet — flies like the bat disguise, and can't attack at all. */
+/** the bat. flies like the bat disguise and cant attack at all. peak gameplay */
 public final class BatBehaviour implements PuppetBehaviour {
     public static final BatBehaviour INSTANCE = new BatBehaviour();
 
@@ -21,6 +21,6 @@ public final class BatBehaviour implements PuppetBehaviour {
 
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
-        return true; // bats can't attack
+        return true;
     }
 }

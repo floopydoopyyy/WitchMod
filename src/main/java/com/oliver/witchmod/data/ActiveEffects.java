@@ -12,7 +12,7 @@ import com.mojang.serialization.Codec;
 
 import net.minecraft.resources.ResourceLocation;
 
-/** the curses/blessings active on one player. persisted per-player; mutated only through {@link EffectManager}. */
+/** the curses and blessings on one player. saved per player, only touched through effectmanager */
 public final class ActiveEffects {
     public static final Codec<ActiveEffects> CODEC = Codec.unboundedMap(ResourceLocation.CODEC, ActiveEffectInstance.CODEC)
             .xmap(ActiveEffects::new, ActiveEffects::asMap);
@@ -20,7 +20,7 @@ public final class ActiveEffects {
     private static final Hooked[] NONE = new Hooked[0];
 
     private final Map<ResourceLocation, ActiveEffectInstance> effects;
-    /** {@link #hooked()}'s cache; null after the set of effects changes. */
+    /** cache, null once the set changes */
     private Hooked[] hooked;
 
     private ActiveEffects(Map<ResourceLocation, ActiveEffectInstance> effects) {
@@ -69,13 +69,9 @@ public final class ActiveEffects {
         return removed;
     }
 
-    /** an active effect with its id. */
     public record Hooked(ResourceLocation id, Effect effect) {}
 
-    /**
-     * the active effects in hook order — {@link Effect#hookPriority()} first, then registration order. cached
-     * until the set changes, and never mutated, so it's safe to walk while hooks add or remove effects.
-     */
+    /** hook order: priority first, then registration order */
     public Hooked[] hooked() {
         Hooked[] cached = hooked;
         if (cached != null) {
@@ -96,12 +92,10 @@ public final class ActiveEffects {
         return hooked = list.toArray(NONE);
     }
 
-    /** decrement every effect by one tick; returns ids that just expired. */
     List<ResourceLocation> tickDown() {
         return reduceAll(1);
     }
 
-    /** decrement every effect by {@code amount} ticks; returns ids that just expired. */
     List<ResourceLocation> reduceAll(int amount) {
         List<ResourceLocation> expired = new ArrayList<>();
         for (var entry : effects.entrySet()) {

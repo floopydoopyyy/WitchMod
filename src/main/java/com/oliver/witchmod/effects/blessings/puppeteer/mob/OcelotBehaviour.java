@@ -29,20 +29,16 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SquidBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the ocelot puppet. */
+/** the ocelot. a wild cat: meows, scares creepers, bolts away on right click, no bite */
 public final class OcelotBehaviour implements PuppetBehaviour {
     public static final OcelotBehaviour INSTANCE = new OcelotBehaviour();
 
     private OcelotBehaviour() {}
 
-    // --- ocelot -------------------------------------------------------------------------------------
-
     private static final ResourceLocation OCELOT_FLEE_ID = EffectUtil.modifierId("puppeteer_ocelot_flee");
 
-    /** an ocelot's flee burst: when it wears off (game time). */
     private static final Map<UUID, Long> FLEE_END = EffectState.sessionConcurrent("puppeteer/ocelot/flee_end");
 
-    /** right-click: flee — a big burst of speed, the way a wild ocelot bolts when you get close. */
     private static void ocelotFlee(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         EffectUtil.addModifier(player, Attributes.MOVEMENT_SPEED, OCELOT_FLEE_ID, Config.PUPPETEER_OCELOT_FLEE_BOOST.get(),
@@ -51,7 +47,6 @@ public final class OcelotBehaviour implements PuppetBehaviour {
         level.playSound(null, player.blockPosition(), SoundEvents.OCELOT_HURT, SoundSource.PLAYERS, 0.8F, 1.4F);
     }
 
-    /** ocelot upkeep: creepers keep their distance (as from a cat); the flee burst runs out. no particles: a real one just bolts. */
     private static void tickOcelot(ServerPlayer player) {
         scareCreepers(player);
         Long end = FLEE_END.get(player.getUUID());
@@ -69,7 +64,6 @@ public final class OcelotBehaviour implements PuppetBehaviour {
         tickOcelot(player);
     }
 
-    /** flee: a burst of speed, like a wild ocelot bolting. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -80,13 +74,11 @@ public final class OcelotBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** left-click: a meow (its own sounds). */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         CatBehaviour.catMeow(player);
     }
 
-    /** no bite, like the cat. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
@@ -105,7 +97,6 @@ public final class OcelotBehaviour implements PuppetBehaviour {
         FLEE_END.remove(player.getUUID());
     }
 
-    /** left-click: a meow. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;

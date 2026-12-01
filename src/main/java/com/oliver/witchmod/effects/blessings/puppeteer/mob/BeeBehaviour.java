@@ -47,13 +47,8 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
 /**
- * puppeteer: the bee. slow flight (no sprint-flying), no fall damage; drawn by flowers. left-click STINGS — poison, a
- * stronger dose than vanilla's — and, as for a real bee, it's its one sting: the stinger's gone and the bee dies before
- * long. right-click a flower to gather nectar (you carry the pollen); right-click a hive or nest to go inside it (hidden
- * in the block, looking out, untouchable — the silverfish's hiding) and right-click again to come out; going in with
- * nectar adds a level of honey. hurt, a nearby bee angered, or your hive broken: you're shown who did it (a trail only
- * you see) and get a burst of speed — and real bees nearby take your side. PUPPET_RAGE_END is that rush (synced: the
- * angry look and a faster flight).
+ * the bee. slow flight, no fall damage, drawn to flowers. one sting and you die (like a real bee). goes in and out of
+ * hives, makes honey, and gets angry when its kin do
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BeeBehaviour implements PuppetBehaviour {
@@ -61,15 +56,14 @@ public final class BeeBehaviour implements PuppetBehaviour {
 
     private BeeBehaviour() {}
 
-    /** the hive a bee puppet is inside, if it is; and the last hive it went into (its home). */
+    /** the hive you're in, and the last one (home) */
     private static final Map<UUID, BlockPos> INSIDE = EffectState.sessionConcurrent("puppeteer/bee/inside");
     private static final Map<UUID, BlockPos> HOME = EffectState.sessionConcurrent("puppeteer/bee/home");
 
-    /** ticks since the sting (it's dying), and the last thing it was alerted to (so an alert isn't repeated). */
     private static final Map<UUID, Integer> SINCE_STING = EffectState.sessionConcurrent("puppeteer/bee/since_sting");
     private static final Map<UUID, UUID> ALERTED_TO = EffectState.sessionConcurrent("puppeteer/bee/alerted_to");
 
-    /** where you're hidden, in the saved puppet data (so a crash can't leave you in the hive). */
+    /** saved in the puppet data so a crash cant leave you stuck in a hive */
     private static final String INSIDE_KEY = "witchmod_in_hive";
 
     public static boolean beePuppet(Player player) {
@@ -84,7 +78,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
         return player.getData(WitchModAttachments.PUPPET_DATA).getBoolean("HasStung");
     }
 
-    /** angry: alerted, in its burst of speed (both sides — the model's angry look, the faster flight). */
+    /** both sides, the model's angry look and the faster flight */
     public static boolean angry(Player player) {
         return beePuppet(player) && player.level().getGameTime() < player.getData(WitchModAttachments.PUPPET_RAGE_END);
     }
@@ -99,7 +93,6 @@ public final class BeeBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_DATA, tag);
     }
 
-    /** the block you're aiming at within reach. */
     @Nullable
     private static BlockPos aimedBlock(Player player) {
         HitResult hit = player.pick(player.blockInteractionRange(), 1.0F, false);
@@ -109,13 +102,13 @@ public final class BeeBehaviour implements PuppetBehaviour {
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         ServerLevel level = player.serverLevel();
-        FarmAnimalBehaviour.lure(player, type); // flowers draw it in
-        // its one sting spent, it's dying: weaker and weaker, then gone
+        FarmAnimalBehaviour.lure(player, type);
+        // sting spent, it's dying
         if (hasStung(player)) {
             int since = SINCE_STING.merge(player.getUUID(), 1, Integer::sum);
             int life = Math.max(20, Config.PUPPETEER_BEE_STING_LIFE_TICKS.get());
             if (since >= life) {
-                Possession.release(player, player.damageSources().generic(), false); // (the bee comes back only to die)
+                Possession.release(player, player.damageSources().generic(), false);  // the bee only comes back to die
                 return;
             }
             if (since % 20 == 0) {
@@ -128,7 +121,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
                 }
             }
         }
-        // inside a hive: held there, out of sight; out you come if the hive goes
+        // inside a hive: held there out of sight, out you come if it breaks
         if (player.getData(WitchModAttachments.PUPPET_HIDDEN)) {
             BlockPos hive = INSIDE.computeIfAbsent(player.getUUID(), k -> {
                 CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
@@ -144,7 +137,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
                 player.setDeltaMovement(Vec3.ZERO);
             }
         }
-        // a real bee nearby gone angry at something: you're told, and rush to it
+        // a real bee nearby got angry, you're told and rush over
         if (player.tickCount % 20 == 0) {
             double r = Config.PUPPETEER_BEE_ALERT_RADIUS.get();
             for (Bee bee : level.getEntitiesOfClass(Bee.class, player.getBoundingBox().inflate(r),
@@ -155,10 +148,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * shown who it is (a trail only you see), a burst of speed, and the angry look — once per new culprit while the
-     * rush lasts.
-     */
+    /** once per new culprit */
     private static void rouse(ServerPlayer player, LivingEntity culprit, String why) {
         long now = player.level().getGameTime();
         boolean fresh = !angry(player) || !culprit.getUUID().equals(ALERTED_TO.get(player.getUUID()));
@@ -174,10 +164,6 @@ public final class BeeBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.BEE_LOOP_AGGRESSIVE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /**
-     * right-click: inside a hive, come out; aiming at a hive or nest, go in (adding honey if you carry nectar); at a
-     * flower, gather its nectar.
-     */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (inHive(player)) {
@@ -200,7 +186,6 @@ public final class BeeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** into the hive: hidden inside the block (you can still look out); with nectar, a level more honey. */
     private static void enterHive(ServerPlayer player, BlockPos at, BlockState state) {
         ServerLevel level = player.serverLevel();
         if (hasNectar(player) && state.getBlock() instanceof BeehiveBlock && state.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
@@ -223,7 +208,6 @@ public final class BeeBehaviour implements PuppetBehaviour {
         level.playSound(null, at, SoundEvents.BEEHIVE_ENTER, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** out of the hive, out of its front (wherever it faces). */
     private static void leaveHive(ServerPlayer player) {
         BlockPos hive = INSIDE.remove(player.getUUID());
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
@@ -245,13 +229,11 @@ public final class BeeBehaviour implements PuppetBehaviour {
         level.playSound(null, hive, SoundEvents.BEEHIVE_EXIT, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** inside a hive nothing can reach you. */
     @Override
     public boolean untargetable(ServerPlayer player, PuppetType type) {
         return player.getData(WitchModAttachments.PUPPET_HIDDEN);
     }
 
-    /** no fall damage (it flies); nothing gets at it inside a hive. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypeTags.IS_FALL)
@@ -260,7 +242,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** hit: shown who, a rush of speed — and the bees nearby take your side, as they do for each other. */
+    /** hit: nearby bees take your side, like they do for each other */
     @Override
     public void hurtBy(ServerPlayer player, PuppetType type, DamageSource source, LivingEntity attacker) {
         rouse(player, attacker, "witchmod.puppeteer.bee_alert_hit");
@@ -273,7 +255,7 @@ public final class BeeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the sting: a stronger poison than vanilla's — and it's the bee's last (its stinger's gone; it dies soon after). */
+    /** stronger poison than vanilla's, and it's your last */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() != player || event.getEntity() == player || SPECIAL_DAMAGE.contains(player.getUUID())) {
@@ -285,13 +267,12 @@ public final class BeeBehaviour implements PuppetBehaviour {
         setFlag(player, "HasStung", true);
     }
 
-    /** a bee only stings once; and never from inside its hive. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return hasStung(player) || player.getData(WitchModAttachments.PUPPET_HIDDEN);
     }
 
-    /** its hive broken: whoever did it is shown to every bee puppet that calls it home (and one inside comes out). */
+    /** hive broken: whoever did it is shown to every bee that calls it home */
     @SubscribeEvent
     static void onHiveBroken(BlockEvent.BreakEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !event.getState().is(BlockTags.BEEHIVES)) {
@@ -324,7 +305,6 @@ public final class BeeBehaviour implements PuppetBehaviour {
         ALERTED_TO.remove(player.getUUID());
     }
 
-    /** sting; and right-click — out of the hive, into one, or a flower's nectar. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         if (player.getData(WitchModAttachments.PUPPET_HIDDEN)) {

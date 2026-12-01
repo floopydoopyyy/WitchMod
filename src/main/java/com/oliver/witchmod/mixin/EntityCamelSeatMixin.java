@@ -13,9 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import com.oliver.witchmod.effects.blessings.puppeteer.mob.CamelBehaviour;
 
 /**
- * puppeteer seats: a camel puppet seats its riders where the real camel does — one up front, a second behind (vanilla's
- * Camel.getPassengerAttachmentPoint) — instead of a player's single seat; and a parrot puppet perches on its carrier's
- * shoulder (left first, then right, as shoulder parrots go) rather than on their head. both sides.
+ * puppeteer seats: a camel puppet seats two like the real one, and a parrot puppet perches on its carrier's shoulder
  */
 @Mixin(Entity.class)
 public abstract class EntityCamelSeatMixin {

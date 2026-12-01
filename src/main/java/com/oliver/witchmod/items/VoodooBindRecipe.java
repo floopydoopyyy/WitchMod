@@ -11,10 +11,7 @@ import net.minecraft.world.level.Level;
 import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
-/**
- * crafting-grid binding: doll + a bound player essence → a doll bound to that player (essence consumed). a
- * shapeless special recipe so it can copy the essence's bound-player component onto the result.
- */
+/** doll + bound essence in the grid = a doll bound to that player. special recipe so it can copy the binding across */
 public final class VoodooBindRecipe extends CustomRecipe {
     public VoodooBindRecipe(CraftingBookCategory category) {
         super(category);
@@ -34,7 +31,7 @@ public final class VoodooBindRecipe extends CustomRecipe {
             } else if (s.getItem() == WitchModItems.PLAYER_ESSENCE.get() && s.has(WitchModDataComponents.BOUND_PLAYER)) {
                 essences++;
             } else {
-                return false; // anything else in the grid → not this recipe
+                return false;
             }
         }
         return dolls == 1 && essences == 1;

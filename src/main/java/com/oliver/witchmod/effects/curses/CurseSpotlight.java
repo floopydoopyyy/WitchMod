@@ -23,15 +23,11 @@ import com.oliver.witchmod.data.EffectUtil;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * you're always in the spotlight: a permanent {@link MobEffects#GLOWING} outline, a subtle beam of light
- * pouring down from ABOVE you (starting {@code spotlightBeamGap} up so it never blocks your view), and nearby
- * hostiles spot you more easily. Simple and constant — you can't hide.
- *
- * <p>The mob-detection boost is a transient FOLLOW_RANGE modifier with its OWN id, so it STACKS additively
- * with other curses that boost detection (e.g. Flat Footed) rather than clobbering them.
+ * always in the spotlight: a permanent glow, a beam of light pouring down from above you, and hostiles spot you easier.
+ * you cant hide
  */
 public final class CurseSpotlight extends Effect {
-    /** distinct from Flat Footed's id so the two follow-range boosts stack. */
+    /** different id from flat footed's so they stack */
     private static final ResourceLocation DETECTION_ID = EffectUtil.modifierId("curse_spotlight_detection");
 
     public CurseSpotlight() {
@@ -45,19 +41,17 @@ public final class CurseSpotlight extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        // re-assert the glow + client-render flag every tick (short glow duration so it lapses cleanly).
+        // reassert every tick, short glow so it lapses cleanly
         target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 20, 0, false, false, false));
         if (target.getData(WitchModAttachments.SPOTLIGHT_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.SPOTLIGHT_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.SPOTLIGHT_ACTIVE, 1);  // self heal after relog
         }
         if (target.level() instanceof ServerLevel) {
             amplifyMobHearing(target);
         }
-        // the light PILLAR is drawn CLIENT-side (see client/ClientCurseHandler.tickSpotlight) off the synced
-        // SPOTLIGHT_ACTIVE flag, so a constant particle helix never floods the server with packets.
+        // the pillar's drawn client side off the synced flag
     }
 
-    /** nearby hostiles get extra FOLLOW_RANGE (its own modifier id, so it stacks with e.g. Flat Footed). */
     private static void amplifyMobHearing(ServerPlayer target) {
         double radius = Config.SPOTLIGHT_DETECTION_RADIUS.get();
         double bonus = Config.SPOTLIGHT_DETECTION_BONUS.get();

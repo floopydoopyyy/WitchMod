@@ -46,21 +46,24 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.CreeperBehavio
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the shared helpers — who's possessed (and as what), cooldowns, aiming, rallies, sounds. */
+/**
+ * shared puppeteer helpers: who's possessed and as what, cooldowns, aiming, rallies, sounds, flight, getting unstuck.
+ * the junk drawer basically
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class Puppets {
     private Puppets() {}
 
-    /** blessing yellow — the possession's sparks are souls (blue) plus the blessing palette (yellow + white). */
+    /** blessing yellow, the sparks are souls (blue) plus the blessing palette */
     public static final DustParticleOptions BLESSED_DUST = new DustParticleOptions(new Vector3f(1.0F, 0.85F, 0.35F), 1.2F);
 
-    /** players dealing beam / thorns damage right now — it skips the "puppet hits do base damage" override. */
+    /** beam/thorns damage right now, skips the base damage override */
     public static final Set<UUID> SPECIAL_DAMAGE = EffectState.sessionSet("puppeteer/puppets/special_damage");
 
-    /** mobs being forced to retaliate against the puppet that just hit them — so onTarget lets the grudge through. */
+    /** forced to retaliate against the puppet, so ontarget lets the grudge through */
     public static final Set<UUID> FORCED_TARGET = EffectState.sessionSet("puppeteer/puppets/forced_target");
 
-    /** each guardian puppet's position last tick — a guardian holding still has its spikes out (thorns). */
+    /** a guardian holding still has its spikes out */
     public static final Map<UUID, Vec3> LAST_POS = EffectState.sessionConcurrent("puppeteer/puppets/last_pos");
 
     public static final Set<UUID> STILL = EffectState.sessionSet("puppeteer/puppets/still");
@@ -69,12 +72,11 @@ public final class Puppets {
         return player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0;
     }
 
-    /** a music check, cached per player for half a second: when it was made, the radius, and the answer. */
     private record MusicCheck(long at, double radius, boolean heard) {}
 
     private static final Map<UUID, MusicCheck> MUSIC = EffectState.sessionConcurrent("puppeteer/puppets/music");
 
-    /** whether a jukebox is playing within {@code radius} of {@code player} (re-checked every 10 ticks; both sides). */
+    /** cached per player for half a second */
     public static boolean hearsMusic(Player player, double radius) {
         long now = player.level().getGameTime();
         MusicCheck last = MUSIC.get(player.getUUID());
@@ -97,15 +99,10 @@ public final class Puppets {
         return heard;
     }
 
-    /** someone a puppet's been told about: who, until when the trail points at them, and its colour. */
     private record Alert(UUID offender, long until, net.minecraft.core.particles.DustParticleOptions colour) {}
 
     private static final Map<UUID, Alert> ALERTS = EffectState.sessionConcurrent("puppeteer/puppets/alerts");
 
-    /**
-     * point {@code player} at {@code offender} for {@code ticks}: a dust trail from you to them, and a marker over their
-     * head, both sent to you alone (a piglin's gold-meddler, a polar bear's cub-hurter). see {@link #tickAlert}.
-     */
     public static void alert(ServerPlayer player, Entity offender, int ticks, org.joml.Vector3f colour) {
         ALERTS.put(player.getUUID(), new Alert(offender.getUUID(), player.level().getGameTime() + ticks,
                 new net.minecraft.core.particles.DustParticleOptions(colour, 1.0F)));
@@ -115,7 +112,6 @@ public final class Puppets {
         ALERTS.remove(player.getUUID());
     }
 
-    /** an alert's trail, drawn a few times a second until it runs out or its target's gone. */
     public static void tickAlert(ServerPlayer player) {
         Alert alert = ALERTS.get(player.getUUID());
         if (alert == null) {
@@ -137,7 +133,7 @@ public final class Puppets {
             return;
         }
         Vec3 step = dir.scale(0.7 / len);
-        Vec3 from = player.getEyePosition().add(dir.scale(1.0 / len)).subtract(0.0, 0.3, 0.0); // a block out, below your eyes
+        Vec3 from = player.getEyePosition().add(dir.scale(1.0 / len)).subtract(0.0, 0.3, 0.0);
         for (int i = 0; i * 0.7 < len - 1.0; i++) {
             Vec3 at = from.add(step.scale(i));
             level.sendParticles(player, alert.colour(), true, at.x, at.y, at.z, 1, 0.0, 0.0, 0.0, 0.0);
@@ -145,10 +141,9 @@ public final class Puppets {
         level.sendParticles(player, ParticleTypes.ANGRY_VILLAGER, true, who.getX(), who.getEyeY() + 0.8, who.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
     }
 
-    /** the wind-up slow of a held move (an evoker's cast, a wolf's maul, a ravager's roar): on while charging. */
+    /** the windup slow of a held move, on while charging */
     public static final net.minecraft.resources.ResourceLocation CHARGE_SLOW_ID = EffectUtil.modifierId("puppeteer_charge_slow");
 
-    /** slows you by {@code amount} (0.4 = -40%) while {@code charging}, and lets go once you're not. */
     public static void chargeSlow(ServerPlayer player, boolean charging, double amount) {
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         boolean slow = charging && amount > 0.0;
@@ -161,7 +156,7 @@ public final class Puppets {
         }
     }
 
-    /** charging a shot slows you on foot (flying, the client slows the fly speed instead — see DisguiseClient). */
+    /** flying, the client slows the fly speed instead */
     public static void chargeSlow(ServerPlayer player) {
         boolean charging = player.getData(WitchModAttachments.PUPPET_FUSE) > 0;
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -174,10 +169,10 @@ public final class Puppets {
         }
     }
 
-    /** puppet-fired projectiles that have already landed a hit (some can register two hits as they pass through). */
+    /** some projectiles can register two hits passing through, this stops that */
     public static final String HIT_TAG = "witchmod_hit";
 
-    /** switch a live puppet to another type in place (zombification, infection): type, speed, reach, size. */
+    /** switch a live puppet to another type in place (zombification, infection) */
     public static void retype(ServerPlayer player, PuppetType type) {
         player.setData(WitchModAttachments.PUPPET_TYPE, type.id());
         EffectUtil.addModifier(player, Attributes.MOVEMENT_SPEED, SPEED_ID, type.speedMultiplier() - 1.0,
@@ -192,12 +187,11 @@ public final class Puppets {
         player.refreshDimensions();
     }
 
-    /** a held, sit-still move in progress (a guardian's beam, an axolotl playing dead): held and running or ready. */
+    /** a sit-still held move in progress (guardian beam, axolotl playing dead) */
     public static boolean channelling(ServerPlayer player) {
         return HELD.contains(player.getUUID()) && (player.getData(WitchModAttachments.PUPPET_FUSE) > 0 || ready(player));
     }
 
-    /** where a beam from {@code player}'s eye ends (first block or living thing within range) and what it's on. */
     public record BeamHit(Vec3 end, @Nullable LivingEntity entity) {}
 
     public static BeamHit beamHit(Player player, double range) {
@@ -217,10 +211,7 @@ public final class Puppets {
         return new BeamHit(end, null);
     }
 
-    /**
-     * a guardian's beam: as beamHit, but anything within {@code margin} of the line counts as on it (the nearest such
-     * thing along the beam), so tracking a moving target is forgiving.
-     */
+    /** anything within margin of the line counts, so you dont have to be pixel perfect */
     public static BeamHit beamHit(Player player, double range, double margin) {
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getLookAngle().scale(range));
@@ -245,7 +236,6 @@ public final class Puppets {
         return best != null ? new BeamHit(bestAt, best) : new BeamHit(end, null);
     }
 
-    /** entities taking beam-trickle damage right now — their knockback is cancelled (see onKnockback). */
     public static final Set<UUID> NO_KNOCKBACK = EffectState.sessionSet("puppeteer/puppets/no_knockback");
 
     @SubscribeEvent
@@ -255,33 +245,27 @@ public final class Puppets {
         }
     }
 
-    // --- flight ------------------------------------------------------------------------------------
+    // flight
 
-    /** a puppet that flies (the bat-disguise style flight). */
     public static boolean flyingPuppet(Player player) {
         PuppetType t = player.hasData(WitchModAttachments.PUPPET_TYPE) ? PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) : null;
         return t == PuppetType.BAT || t == PuppetType.PHANTOM || t == PuppetType.GHAST || t == PuppetType.BLAZE
                 || t == PuppetType.PARROT || t == PuppetType.BEE;
     }
 
-    /** a slow flier: never allowed to sprint-fly, Flight blessing or not. */
     public static boolean slowFlier(Player player) {
         PuppetType t = player.hasData(WitchModAttachments.PUPPET_TYPE) ? PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) : null;
         return t == PuppetType.GHAST || t == PuppetType.BLAZE || t == PuppetType.BREEZE || t == PuppetType.PARROT
                 || t == PuppetType.BEE || t == PuppetType.VEX || t == PuppetType.ALLAY;
     }
 
-    /** a mob that never lands — it's always in the air, so its puppet can't walk. */
     public static boolean permanentFlier(Player player) {
         PuppetType t = player.hasData(WitchModAttachments.PUPPET_TYPE) ? PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) : null;
         return t == PuppetType.BAT || t == PuppetType.PHANTOM || t == PuppetType.GHAST || t == PuppetType.VEX
                 || t == PuppetType.ALLAY || t == PuppetType.BEE;
     }
 
-    /**
-     * flying, and not allowed to sprint-fly right now: a slow flier always; a quick one (bat, phantom; the bat disguise)
-     * unless the Flight blessing gives it its sprint. (vanilla doubles fly speed while sprinting: see PlayerFlySpeedMixin.)
-     */
+    /** slow fliers always, quick ones while charging */
     public static boolean noSprintFly(Player player) {
         if (!player.getAbilities().flying || player.isCreative() || player.isSpectator()) {
             return false;
@@ -295,17 +279,13 @@ public final class Puppets {
         return slowFlier(player) || !flight;
     }
 
-    // --- room to stand -------------------------------------------------------------------------------
+    // room to stand
 
-    /**
-     * the nearest spot to {@code from} where {@code entity} fits without touching a block: straight up first (out of
-     * the ground), then a widening ring. {@code from} itself if it already fits, or nothing nearby does.
-     */
+    /** nearest spot where it fits without touching a block, straight up first */
     public static Vec3 freeSpot(net.minecraft.world.level.Level level, Entity entity, Vec3 from) {
         return freeSpot(level, entity, entity.getDimensions(entity.getPose()).makeBoundingBox(from), from);
     }
 
-    /** as {@link #freeSpot(net.minecraft.world.level.Level, Entity, Vec3)}, for {@code box} (placed at {@code from}). */
     public static Vec3 freeSpot(net.minecraft.world.level.Level level, Entity entity, net.minecraft.world.phys.AABB box, Vec3 from) {
         if (level.noCollision(entity, box)) {
             return from;
@@ -329,7 +309,7 @@ public final class Puppets {
         return from;
     }
 
-    /** out of any block you're stuck in (after stepping out of a puppet that lived in them, or a crash mid-way). */
+    /** out of any block you're stuck in after stepping out (or a crash) */
     public static void unstick(ServerPlayer player) {
         player.noPhysics = false;
         Vec3 spot = freeSpot(player.level(), player, player.position());
@@ -339,7 +319,7 @@ public final class Puppets {
         }
     }
 
-    // --- state ---------------------------------------------------------------------------------------
+    // state
 
     @Nullable
     public static PuppetType possessed(ServerPlayer player) {
@@ -347,19 +327,18 @@ public final class Puppets {
         return id.isEmpty() ? null : PuppetType.byId(id);
     }
 
-    /** isPuppet without creating the (synced) attachment — safe from anywhere, even mid-construction. */
+    /** without creating the synced attachment, safe even mid-construction */
     public static boolean isPuppetSafe(Player player) {
         return player.hasData(WitchModAttachments.PUPPET_TYPE) && !player.getData(WitchModAttachments.PUPPET_TYPE).isEmpty();
     }
 
-    /** the puppets that swim like their mob (dive where they look in water), not just paddle. */
     public static boolean swimmer(@Nullable PuppetType type) {
         return type != null && (type == PuppetType.DROWNED || type.group() == PuppetGroup.FISH || type.group() == PuppetGroup.SQUID
                 || type.group() == PuppetGroup.GUARDIAN || type.group() == PuppetGroup.DOLPHIN || type.group() == PuppetGroup.AXOLOTL
                 || type == PuppetType.TURTLE);
     }
 
-    /** true while {@code player} is wearing a puppet — effects that reshape YOUR body hold off until you step out. */
+    /** effects that reshape your body hold off till you step out */
     public static boolean isPuppet(@Nullable Player player) {
         return player != null && !player.getData(WitchModAttachments.PUPPET_TYPE).isEmpty();
     }
@@ -370,14 +349,14 @@ public final class Puppets {
         return type == null ? null : type.move();
     }
 
-    /** bat: the disguise bat's slow creative-style flight (survival only — a creative player's own flight is left alone). */
+    /** survival only, never touch a creative player's own flight */
     public static void grantBatFlight(ServerPlayer player) {
         if (player.isCreative() || player.isSpectator() || player.getAbilities().mayfly) {
             return;
         }
         player.getAbilities().mayfly = true;
         player.onUpdateAbilities();
-        player.setData(WitchModAttachments.PUPPET_GRANTED_FLIGHT, true); // saved: undone on login after a crash
+        player.setData(WitchModAttachments.PUPPET_GRANTED_FLIGHT, true);  // saved, undone on login after a crash
     }
 
     public static void revokeBatFlight(ServerPlayer player) {
@@ -392,12 +371,11 @@ public final class Puppets {
         }
     }
 
-    /** a skeleton puppet about to draw (not crouching — crouch + right-click still leaves). */
+    /** crouch + right click still leaves */
     public static boolean drawsBow(@Nullable Player player) {
         return player != null && !player.isShiftKeyDown() && (moveOf(player) == PuppetMove.BOW || moveOf(player) == PuppetMove.CROSSBOW);
     }
 
-    /** possessing, or mid-possession: either way, no normal interaction. */
     public static boolean isBusy(@Nullable Player player) {
         return isPuppet(player) || (player != null && player.getData(WitchModAttachments.PUPPET_BINDING_END) > 0);
     }
@@ -581,7 +559,6 @@ public final class Puppets {
         return player.level().getGameTime() >= player.getData(WitchModAttachments.PUPPET_ACTION_READY);
     }
 
-    /** the second move's cooldown (the chicken's explosive egg). */
     public static boolean ready2(ServerPlayer player) {
         return player.level().getGameTime() >= player.getData(WitchModAttachments.PUPPET_ACTION2_READY);
     }
@@ -590,21 +567,50 @@ public final class Puppets {
         player.setData(WitchModAttachments.PUPPET_ACTION_READY, player.level().getGameTime() + ticks);
     }
 
-    /** the puppet did something: every client replays its action (an animation keyed to the count). */
+    public static final Set<UUID> NO_COOLDOWNS = EffectState.sessionSet("puppeteer/debug/no_cooldowns");
+
+    /** puppets whose rage end is actually a cooldown (elsewhere it's a frenzy or a barter) */
+    private static final Set<PuppetType> RAGE_IS_COOLDOWN = Set.of(PuppetType.WARDEN, PuppetType.EVOKER, PuppetType.BREEZE,
+            PuppetType.SHULKER);
+
+    public static boolean refreshCooldowns(ServerPlayer player) {
+        long now = player.level().getGameTime();
+        boolean any = false;
+        List<java.util.function.Supplier<net.neoforged.neoforge.attachment.AttachmentType<Long>>> slots = new ArrayList<>(List.of(
+                WitchModAttachments.PUPPET_COOLDOWN_END, WitchModAttachments.PUPPET_ACTION_READY,
+                WitchModAttachments.PUPPET_ACTION2_READY, WitchModAttachments.PUPPET_ACTION3_READY));
+        PuppetType type = possessed(player);
+        if (type != null && RAGE_IS_COOLDOWN.contains(type)) {
+            slots.add(WitchModAttachments.PUPPET_RAGE_END);
+        }
+        for (var slot : slots) {
+            if (player.getData(slot) > now) {
+                player.setData(slot, 0L);
+                any = true;
+            }
+        }
+        if (type == PuppetType.PHANTOM) {
+            any |= com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.refreshTeleport(now);
+        }
+        if (player.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.POTION)) {
+            player.getCooldowns().removeCooldown(net.minecraft.world.item.Items.POTION);
+            any = true;
+        }
+        return any;
+    }
+
+    /** every client replays the animation off the count */
     public static void countAction(ServerPlayer player) {
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /** the living thing under your crosshair within {@code range} (line of sight — walls block it), or null. */
+    /** walls block it */
     @Nullable
     public static LivingEntity lookTarget(ServerPlayer player, double range) {
         return beamHit(player, range).entity();
     }
 
-    /**
-     * the shared rally: mark {@code prey}, send every {@code kin} within range of {@code centre} after it with a
-     * speed boost, and if none are there (and {@code canSummon}) raise 1-2 {@code spawnType} near it.
-     */
+    /** the shared rally: mark the prey and send kin after it */
     public static void answerCall(ServerLevel level, ServerPlayer caller, @Nullable LivingEntity prey, Vec3 centre,
                                    Class<? extends Mob> kin, EntityType<?> spawnType, boolean canSummon, boolean allowWater) {
         double r = Config.PUPPETEER_ZOMBIE_RALLY_RADIUS.get();
@@ -629,7 +635,7 @@ public final class Puppets {
             m.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 0, false, true));
             if (prey != null) {
                 m.setTarget(prey);
-                // brain-driven mobs (piglins, brutes) fight from their memories, not the target field
+                // brain mobs fight from memories, not the target field
                 if (m.getBrain().checkMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET,
                         net.minecraft.world.entity.ai.memory.MemoryStatus.REGISTERED)) {
                     m.getBrain().setMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET, prey);
@@ -642,13 +648,12 @@ public final class Puppets {
         }
     }
 
-    /** a reinforcement a few blocks from {@code centre}, standing on solid ground (or swimming, if allowed). */
     @Nullable
     public static Mob summonNear(ServerLevel level, Vec3 centre, EntityType<?> type, boolean allowWater) {
         return summonNear(level, centre, type, allowWater, 3.0, 6.0);
     }
 
-    /** as summonNear, between {@code near} and {@code far} blocks off (the further it is, the more tries it gets). */
+    /** the further out, the more tries it gets */
     @Nullable
     public static Mob summonNear(ServerLevel level, Vec3 centre, EntityType<?> type, boolean allowWater, double near, double far) {
         for (int attempt = 0; attempt < 16; attempt++) {
@@ -685,7 +690,6 @@ public final class Puppets {
         }
     }
 
-    /** heal the puppet (capped at its max). */
     public static void scaleHeal(ServerPlayer player, float amount) {
         float max = player.getData(WitchModAttachments.PUPPET_MAX_HEALTH);
         float health = player.getData(WitchModAttachments.PUPPET_HEALTH);

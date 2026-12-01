@@ -10,8 +10,8 @@ import com.oliver.witchmod.data.SacrificialItems;
 import com.oliver.witchmod.items.WitchModItems;
 
 /**
- * one of the table's 4 ritual slots. any item can be placed; a wrong one is flagged (isCorrect) rather than
- * bounced, so the ui can teach what goes where.
+ * one of the table's 4 slots. takes anything, a wrong item gets flagged instead of bounced so the ui can teach what
+ * goes where
  */
 final class RitualSlot extends Slot {
     enum Kind {
@@ -32,26 +32,24 @@ final class RitualSlot extends Slot {
         return kind;
     }
 
-    /** any item may be placed; correctness (isCorrect) drives the red flag and cast validity instead. */
     @Override
     public boolean mayPlace(ItemStack stack) {
         return true;
     }
 
-    /** whether {@code stack} is the right item for this slot — drives the red highlight, shift-click routing and cast validity. */
     boolean isCorrect(ItemStack stack) {
         if (stack.isEmpty()) {
-            return true; // empty is never wrong; only an empty sacrificial slot blocks a cast
+            return true;  // empty's never wrong, only an empty sacrificial slot blocks a cast
         }
         return switch (kind) {
-            // player essence targets a player; a non-full jar bottles the effect instead
+            // essence targets a player, a non-full jar bottles the effect instead
             case PLAYER_ESSENCE -> stack.getItem() == WitchModItems.PLAYER_ESSENCE.get()
                     || (stack.getItem() instanceof com.oliver.witchmod.items.ItemVoodooDoll
                         && stack.has(com.oliver.witchmod.data.WitchModDataComponents.BOUND_PLAYER))
                     || (stack.getItem() instanceof com.oliver.witchmod.items.ItemJar
                         && !com.oliver.witchmod.items.JarContents.isFull(stack));
             case CURSED_ESSENCE -> com.oliver.witchmod.blocks.BewitchingTableRitual.isEssenceItem(stack);
-            // redstone is the "random attachment" table mechanic, not a normal selector
+            // redstone's the random-effect mechanic, not a normal selector
             case SACRIFICIAL_ITEM -> stack.is(Items.REDSTONE)
                     || com.oliver.witchmod.data.CoinGamble.typeOf(stack.getItem()) != null
                     || SacrificialItems.findEffect(stack.getItem()).isPresent();
@@ -59,7 +57,7 @@ final class RitualSlot extends Slot {
         };
     }
 
-    /** only cursed essence stacks (essenceSpent = count); the other 3 are single-item selectors. */
+    /** only essence stacks, the other 3 are single items */
     @Override
     public int getMaxStackSize() {
         return kind == Kind.CURSED_ESSENCE ? 64 : 1;

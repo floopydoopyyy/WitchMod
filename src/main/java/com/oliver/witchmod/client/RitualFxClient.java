@@ -22,12 +22,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * CLIENT-side ritual outcome FX (heavy particle work kept off the server — the server only sends a tiny
- * {@code RitualFxPayload}). Success reads as a "magic missile": the sacrificial item rises over the table
- * ringed by 3 accelerating orbs, then streaks off toward the target, and a beat later a lash homes in on the
- * target. Fizzle is a weak red/smoke puff; backfire is a messy red (or purple) burst out of the table.
- */
+/** ritual outcome fx, client side. the server just sends what happened and where, the particles are all here */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class RitualFxClient {
     private RitualFxClient() {}
@@ -46,7 +41,6 @@ public final class RitualFxClient {
 
     private static final List<Fx> ACTIVE = new ArrayList<>();
 
-    /** called from the network handler when the server reports a ritual outcome. */
     public static void play(int kind, int flags, BlockPos table, ItemStack item, int targetId, int delay) {
         Level level = Minecraft.getInstance().level;
         if (level == null) {
@@ -68,7 +62,6 @@ public final class RitualFxClient {
         ACTIVE.removeIf(fx -> tick(level, fx, (int) (now - fx.start)));
     }
 
-    /** @return true once the FX is finished. */
     private static boolean tick(Level level, Fx fx, int t) {
         return switch (fx.kind) {
             case 1 -> tickFizzle(level, fx, t);
@@ -78,8 +71,6 @@ public final class RitualFxClient {
         };
     }
 
-    // ---- Shockwave: an expanding ground ring (Dragon's Breath), gold for a blessing / purple for a curse ----
-
     private static final int SHOCKWAVE_TICKS = 16;
 
     private static boolean tickShockwave(Level level, Fx fx, int t) {
@@ -87,8 +78,8 @@ public final class RitualFxClient {
             return true;
         }
         DustParticleOptions col = fx.blessing ? GOLD : PURPLE;
-        double radius = fx.delay * (t / (double) SHOCKWAVE_TICKS); // fx.delay carries the radius in blocks
-        double cx = fx.origin.x, cy = fx.origin.y - 0.8, cz = fx.origin.z; // near the caster's feet
+        double radius = fx.delay * (t / (double) SHOCKWAVE_TICKS);  // delay carries the radius here, dont ask
+        double cx = fx.origin.x, cy = fx.origin.y - 0.8, cz = fx.origin.z;
         int points = (int) (radius * 6) + 10;
         for (int i = 0; i < points; i++) {
             double a = i / (double) points * Math.PI * 2;
@@ -101,21 +92,18 @@ public final class RitualFxClient {
         return false;
     }
 
-    // ---- Success: item rises + orbs accelerate, then a lash to the target, then a lash into the target -----
-
     private static boolean tickSuccess(Level level, Fx fx, int t) {
         DustParticleOptions orb = fx.blessing ? GOLD : PURPLE;
         boolean self = fx.targetId < 0;
 
-        // windup: the item floats up, ringed by three accelerating orbs.
         if (t < 30) {
             double rise = 0.4 + Math.min(1.0, t / 26.0) * 1.2;
             Vec3 item = fx.origin.add(0, rise, 0);
             if (!fx.item.isEmpty() && t % 2 == 0) {
                 level.addParticle(new ItemParticleOption(ParticleTypes.ITEM, fx.item), item.x, item.y, item.z, 0, 0.01, 0);
             }
-            double conv = t < 26 ? 0.55 : 0.55 * (30 - t) / 4.0;      // pull in over the last 4 ticks
-            double ang = t * (0.15 + t * 0.012);                       // accelerate
+            double conv = t < 26 ? 0.55 : 0.55 * (30 - t) / 4.0;
+            double ang = t * (0.15 + t * 0.012);
             for (int i = 0; i < 3; i++) {
                 double a = ang + i * (Math.PI * 2 / 3);
                 level.addParticle(orb, item.x + Math.cos(a) * conv, item.y + Math.sin(a * 1.3) * 0.12, item.z + Math.sin(a) * conv, 0, 0, 0);
@@ -131,13 +119,12 @@ public final class RitualFxClient {
             }
         }
         if (self) {
-            return t > 34; // no lash for a self-cast — the effect just settles onto you
+            return t > 34;  // no lash for a self cast
         }
 
         Entity target = level.getEntity(fx.targetId);
         Vec3 targetPos = target != null ? target.position().add(0, target.getBbHeight() * 0.5, 0) : null;
 
-        // launch lash: a short streak leaving the table toward the target, fading fast.
         if (t >= 30 && t < 44 && targetPos != null) {
             Vec3 dir = targetPos.subtract(launch).normalize();
             double travel = (t - 30) * 0.6;
@@ -147,14 +134,13 @@ public final class RitualFxClient {
             }
         }
 
-        // target lash: after the delay, a lash appears out near the target and homes in.
         int ts = 30 + fx.delay;
         if (t >= ts && targetPos != null) {
             int tt = t - ts;
             if (tt > 16) {
                 return true;
             }
-            // the incoming lash approaches FROM the table's direction (where the ritual was cast), a bit above.
+            // the lash comes in from the table's direction
             Vec3 fromTable = fx.origin.subtract(targetPos);
             Vec3 dir = fromTable.lengthSqr() < 1.0e-3 ? new Vec3(1, 0.5, 0) : fromTable.normalize();
             Vec3 approach = targetPos.add(dir.scale(5.0)).add(0, 2.5, 0);
@@ -174,8 +160,6 @@ public final class RitualFxClient {
         return t > 44 && (targetPos == null || t >= ts + 16);
     }
 
-    // ---- Fizzle: a weak but pronounced red + smoke puff over the table --------------------------------------
-
     private static boolean tickFizzle(Level level, Fx fx, int t) {
         if (t < 10) {
             Vec3 o = fx.origin.add(0, 0.3, 0);
@@ -192,8 +176,6 @@ public final class RitualFxClient {
         return t > 16;
     }
 
-    // ---- Backfire: a messy red (or purple) burst out of the table ------------------------------------------
-
     private static boolean tickBackfire(Level level, Fx fx, int t) {
         ParticleOptions col = fx.purple ? BACKFIRE_PURPLE : BACKFIRE_RED;
         Vec3 o = fx.origin.add(0, 0.3, 0);
@@ -205,7 +187,7 @@ public final class RitualFxClient {
             for (int i = 0; i < n; i++) {
                 double a = Math.random() * Math.PI * 2;
                 double p = Math.random() * Math.PI - Math.PI / 2;
-                double s = 0.15 + Math.random() * 0.4;        // messy, varied speeds
+                double s = 0.15 + Math.random() * 0.4;
                 double vx = Math.cos(a) * Math.cos(p) * s;
                 double vy = Math.sin(p) * s + 0.05;
                 double vz = Math.sin(a) * Math.cos(p) * s;

@@ -11,7 +11,7 @@ import net.minecraft.world.item.TooltipFlag;
 import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
-/** shared "Bound to: &lt;name&gt;" tooltip for Player Essence and Voodoo Doll. */
+/** the shared "bound to: <name>" tooltip for essences and dolls */
 public class BoundPlayerItem extends Item {
     public BoundPlayerItem(Properties properties) {
         super(properties);

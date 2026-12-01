@@ -36,16 +36,15 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.GuardianBehaviour.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBehaviour.*;
 
-/** puppeteer: the breeze puppet. */
+/**
+ * the breeze. left click wind charge (hold for a gale), right click dash, leaps instead of flying, bats projectiles
+ * back
+ */
 public final class BreezeBehaviour implements PuppetBehaviour {
     public static final BreezeBehaviour INSTANCE = new BreezeBehaviour();
 
     private BreezeBehaviour() {}
 
-    /**
-     * breeze upkeep: anything hostile that comes too close pushes you away on the wind (gently), the gale charges, and
-     * charging slows you.
-     */
     private static void tickBreeze(ServerPlayer player) {
         double r = Config.PUPPETEER_BREEZE_REPEL_RANGE.get();
         if (r > 0.0) {
@@ -61,12 +60,10 @@ public final class BreezeBehaviour implements PuppetBehaviour {
                 player.hurtMarked = true;
             }
         }
-        // holding left-click (the gale off its cooldown) builds the gale
         if (ATTACK_HELD.contains(player.getUUID()) && ready(player)) {
             int full = Config.PUPPETEER_BREEZE_GALE_CHARGE_TICKS.get();
             player.setData(WitchModAttachments.PUPPET_FUSE, Math.min(full, player.getData(WitchModAttachments.PUPPET_FUSE) + chargeStep(player)));
         }
-        // a left-click that wasn't the start of a hold: a plain wind charge
         Long pressed = PRESSED.get(player.getUUID());
         if (pressed != null && !ATTACK_HELD.contains(player.getUUID()) && player.level().getGameTime() - pressed >= 2) {
             PRESSED.remove(player.getUUID());
@@ -75,18 +72,17 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         chargeSlow(player);
     }
 
-    /** a left-click waiting to see if it's a tap (a wind charge) or the start of a hold (a gale): when it was pressed. */
+    /** a left click waiting to find out if it's a tap or a hold */
     private static final java.util.Map<java.util.UUID, Long> PRESSED =
             com.oliver.witchmod.data.EffectState.sessionConcurrent("puppeteer/breeze/pressed");
 
-    /** right-click: a quick dash on the wind, the way you're looking. */
     private static void dash(ServerPlayer player) {
         long now = player.level().getGameTime();
         if (now < player.getData(WitchModAttachments.PUPPET_RAGE_END)) {
             return;
         }
         player.setData(WitchModAttachments.PUPPET_RAGE_END, now + Config.PUPPETEER_BREEZE_DASH_COOLDOWN_TICKS.get());
-        // vanilla's slide: flat along the way you're facing, quick, for a few ticks
+        // vanilla's slide, flat and quick for a few ticks
         Vec3 look = player.getLookAngle().multiply(1.0, 0.0, 1.0);
         Vec3 dir = look.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : look.normalize();
         SLIDES.put(player.getUUID(), new Slide(dir, Config.PUPPETEER_BREEZE_DASH_TICKS.get()));
@@ -98,7 +94,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** breeze: left-click — the real breeze's wind charge (its knockback, its gust, it trips doors and redstone). */
     private static void breezeShot(ServerPlayer player) {
         if (!ready2(player)) {
             return;
@@ -108,7 +103,7 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         windCharge(player, 1.0F, false);
     }
 
-    /** breeze: let go of the gale — at least half charged or it fizzles; then one slower, far stronger wind charge. */
+    /** at least half charged or it fizzles */
     private static void breezeRelease(ServerPlayer player, int charge) {
         int full = Config.PUPPETEER_BREEZE_GALE_CHARGE_TICKS.get();
         if (charge < full / 2 || !ready(player)) {
@@ -120,10 +115,8 @@ public final class BreezeBehaviour implements PuppetBehaviour {
 
     private static final String GALE_TAG = "witchmod_gale";
 
-    /** gales in flight — they drag a howling wake of gusts behind them. */
     private static final Set<net.minecraft.world.entity.projectile.windcharge.BreezeWindCharge> GALES = ConcurrentHashMap.newKeySet();
 
-    /** each gale in flight leaves a trail of gusts (and a low whoosh now and then), so you see the weight of it coming. */
     public static void trailGales() {
         GALES.removeIf(gale -> {
             if (gale.isRemoved() || !(gale.level() instanceof ServerLevel level)) {
@@ -141,7 +134,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         });
     }
 
-    /** a breeze wind charge from your snout along your aim; a gale flies slower and remembers its strength (tags). */
     private static void windCharge(ServerPlayer player, float strength, boolean gale) {
         ServerLevel level = player.serverLevel();
         net.minecraft.world.entity.projectile.windcharge.BreezeWindCharge charge =
@@ -157,7 +149,7 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         }
         level.addFreshEntity(charge);
         if (gale) {
-            GALES.add(charge); // trails a howling wake (see trailGales)
+            GALES.add(charge);
             level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.PLAYERS, 2.0F, 0.5F);
         }
         level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.BREEZE_SHOOT, SoundSource.PLAYERS,
@@ -165,10 +157,7 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /**
-     * a gale lands: instead of the wind charge's own burst, a far bigger one — radius and knockback scaled by how long
-     * it was charged — with the same gust and the same redstone-tripping. a direct hit also does the gale's damage.
-     */
+    /** a gale lands: a way bigger burst than a normal charge, scaled by charge */
     public static boolean galeImpact(net.minecraft.world.entity.projectile.windcharge.BreezeWindCharge charge,
                                       net.minecraft.world.phys.HitResult hit) {
         if (!charge.getTags().contains(GALE_TAG) || !(charge.level() instanceof ServerLevel level)) {
@@ -199,7 +188,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         tickBreeze(player);
-        // the slide carries it along, low and quick
         Slide slide = SLIDES.get(player.getUUID());
         if (slide != null) {
             double speed = Config.PUPPETEER_BREEZE_DASH_SPEED.get();
@@ -215,14 +203,12 @@ public final class BreezeBehaviour implements PuppetBehaviour {
                 player.serverLevel().sendParticles(ParticleTypes.SMALL_GUST, player.getX(), player.getY() + 0.3, player.getZ(), 1, 0.2, 0.1, 0.2, 0.0);
             }
         }
-        // landed from a leap
         if (state(player) == LEAPING && player.onGround() && player.getDeltaMovement().y <= 0.0) {
             player.setData(WitchModAttachments.PUPPET_DASH_POWER, IDLE);
             player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.BREEZE_LAND, SoundSource.PLAYERS, 1.0F, 1.0F);
         }
     }
 
-    /** pressed: a wind charge if it's let go at once, the gale's charge if it's held. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         PRESSED.put(player.getUUID(), player.level().getGameTime());
@@ -233,7 +219,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** let go: the gale, if it's half charged or more — else just a wind charge. */
     @Override
     public void releaseAttackHeld(ServerPlayer player, PuppetType type, int charge) {
         PRESSED.remove(player.getUUID());
@@ -244,13 +229,11 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** right-click: the dash. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         dash(player);
     }
 
-    /** no melee at all. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
@@ -261,7 +244,7 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    // states (PUPPET_DASH_POWER, synced: the model's animation)
+    // states, synced for the model's animation
     public static final int IDLE = 0;
     public static final int INHALING = 1;
     public static final int LEAPING = 2;
@@ -272,20 +255,17 @@ public final class BreezeBehaviour implements PuppetBehaviour {
                 ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : IDLE;
     }
 
-    /** a slide's way and ticks left (it's carried along it, quick and low, as the real breeze slides). */
     private record Slide(Vec3 dir, int left) {}
 
     private static final java.util.Map<java.util.UUID, Slide> SLIDES =
             com.oliver.witchmod.data.EffectState.sessionConcurrent("puppeteer/breeze/slides");
 
-    /** like a real breeze it doesn't fly: it leaps (hold jump), and hovers while it charges a gale. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         player.setData(WitchModAttachments.PUPPET_DASH_POWER, IDLE);
         Puppets.revokeBatFlight(player);
     }
 
-    /** holding jump draws breath (vanilla's inhale); let go and it launches — the client flies it, the model leaps. */
     @Override
     public void chargedJump(ServerPlayer player, PuppetType type, int phase, int charge) {
         ServerLevel level = player.serverLevel();
@@ -307,7 +287,7 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a breeze puppet deflects projectiles back where they came from (wind charges excepted, as in vanilla). */
+    /** wind charges excepted, as in vanilla */
     @Override
     public void struckByProjectile(ServerPlayer player, PuppetType type, Projectile projectile, ProjectileImpactEvent event) {
         if (!(projectile instanceof net.minecraft.world.entity.projectile.windcharge.AbstractWindCharge)) {
@@ -316,7 +296,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** left-click: a wind charge. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;
@@ -328,7 +307,6 @@ public final class BreezeBehaviour implements PuppetBehaviour {
         SLIDES.remove(player.getUUID());
     }
 
-    /** wind charge (tap) and gale (hold) on left-click; the dash on right-click. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.add(tap(Key.ATTACK), "witchmod.puppeteer.action.wind_charge", PuppetControls.ready2(player));

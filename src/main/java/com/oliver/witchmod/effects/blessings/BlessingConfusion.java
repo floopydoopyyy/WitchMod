@@ -31,15 +31,12 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * blessing of Confusion (OMINOUS BOTTLE): you throw off exact clones of yourself — same skin, same nametag —
- * that wander and do fake actions (swinging at nearby monsters, looking about), so onlookers and mobs can't
- * tell which one is you. Each clone has 1 HP, popping in a flash of dust when hit. It's meant to help you
- * blend into a crowd, so clones are emitted only rarely when there's nobody around to fool.
+ * you throw off exact clones of yourself (same skin, same name) that wander about and fake doing stuff, so nobody can
+ * tell which one's you. each clone pops in one hit. getting hit forces a burst out
  */
 public final class BlessingConfusion extends Effect {
     private static final Map<UUID, Integer> TIMER = EffectState.session("confusion/timer");
     private static final Map<UUID, List<Integer>> CLONES = EffectState.session("confusion/clones");
-    /** forced-spawn state from being attacked: how many clones still owed, and the tick the next one is due. */
     private static final Map<UUID, Integer> PENDING = EffectState.session("confusion/pending");
     private static final Map<UUID, Long> NEXT_FORCED = EffectState.saved("confusion/next_forced", Codec.LONG);
 
@@ -73,7 +70,7 @@ public final class BlessingConfusion extends Effect {
         return "forced a confusion clone burst.";
     }
 
-    /** being hit (by any means) forces out a burst of decoys over the next window, ignoring the audience gate. */
+    /** being hit forces a burst out, ignoring the audience check */
     public static void onOwnerHurt(ServerPlayer target) {
         int count = Config.CONFUSION_ATTACK_SPAWN_COUNT.get();
         if (count <= 0) {
@@ -89,7 +86,6 @@ public final class BlessingConfusion extends Effect {
         UUID id = target.getUUID();
         ServerLevel level = target.serverLevel();
         List<Integer> ids = CLONES.computeIfAbsent(id, k -> new ArrayList<>());
-        // prune dead / gone clones.
         for (Iterator<Integer> it = ids.iterator(); it.hasNext(); ) {
             Entity e = level.getEntity(it.next());
             if (!(e instanceof CloneEntity c) || !c.isAlive()) {
@@ -97,12 +93,11 @@ public final class BlessingConfusion extends Effect {
             }
         }
 
-        // every so often, tug a nearby hostile onto a clone instead of you — sow confusion.
+        // every so often pull a hostile onto a clone instead of you
         if (target.tickCount % 20 == 0 && !ids.isEmpty()) {
             confuseHostiles(target, ids);
         }
 
-        // forced attack-spawns: spread a burst over the window, bypassing the audience gate.
         Integer pending = PENDING.get(id);
         if (pending != null && pending > 0) {
             long now = level.getGameTime();
@@ -138,12 +133,11 @@ public final class BlessingConfusion extends Effect {
         }
         RandomSource rng = target.getRandom();
         if (!hasAudience(target) && rng.nextInt(6) != 0) {
-            return; // nobody to fool → only very rarely bother
+            return;  // nobody to fool, so only very rarely bother
         }
         spawnOne(target, ids);
     }
 
-    /** actually emit one doppelganger next to you (caller has checked the max). */
     private void spawnOne(ServerPlayer target, List<Integer> ids) {
         RandomSource rng = target.getRandom();
         ServerLevel level = target.serverLevel();
@@ -160,14 +154,12 @@ public final class BlessingConfusion extends Effect {
         clone.setLifetime(Config.CONFUSION_CLONE_LIFETIME_TICKS.get());
         level.addFreshEntity(clone);
         ids.add(clone.getId());
-        // A stream of dust FROM you TO the clone, so it looks like the clone peels off you rather than
-        // popping out of thin air.
+        // dust from you to the clone so it looks like it peels off you
         streamToClone(level, target.getX(), target.getEyeY(), target.getZ(), x, target.getY() + 1.0, z);
         level.sendParticles(ParticleTypes.POOF, x, target.getY() + 0.9, z, 12, 0.3, 0.5, 0.3, 0.02);
         markDiscoveredByVictim(target);
     }
 
-    /** A trail of particles running from the player toward the new clone. */
     private static void streamToClone(ServerLevel level, double fx, double fy, double fz,
                                       double tx, double ty, double tz) {
         double dx = tx - fx, dy = ty - fy, dz = tz - fz;
@@ -181,7 +173,6 @@ public final class BlessingConfusion extends Effect {
         }
     }
 
-    /** redirect some nearby hostiles onto the clones so you get lost in the crowd. */
     private void confuseHostiles(ServerPlayer target, List<Integer> ids) {
         ServerLevel level = target.serverLevel();
         AABB box = target.getBoundingBox().inflate(16.0);
@@ -194,15 +185,14 @@ public final class BlessingConfusion extends Effect {
         if (clones.isEmpty()) {
             return;
         }
-        // nearby hostiles auto-aggro onto the doppelgangers: anything idle, or already coming for YOU, gets
-        // pointed at a clone instead — so the crowd of copies draws the heat.
+        // idle hostiles, or ones coming for you, go for the clones
         for (Mob m : level.getEntitiesOfClass(Mob.class, box, e -> e instanceof Enemy
                 && (e.getTarget() == null || e.getTarget() == target))) {
             m.setTarget(clones.get(target.getRandom().nextInt(clones.size())));
         }
     }
 
-    /** other players or hostile/angry mobs nearby — someone worth blending in from. */
+    /** someone worth fooling nearby */
     private static boolean hasAudience(ServerPlayer target) {
         AABB box = target.getBoundingBox().inflate(24.0);
         for (LivingEntity e : target.serverLevel().getEntitiesOfClass(LivingEntity.class, box,
@@ -220,7 +210,6 @@ public final class BlessingConfusion extends Effect {
         return false;
     }
 
-    /** being attacked forces out a burst of decoys, so a fight always throws up doppelgangers. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         onOwnerHurt(self);

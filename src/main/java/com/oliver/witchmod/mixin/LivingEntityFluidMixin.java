@@ -13,10 +13,7 @@ import net.minecraft.world.level.material.FluidState;
 import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.effects.blessings.puppeteer.PuppetType;
 
-/**
- * puppeteer: a strider puppet stands on lava, as the real strider does (its canStandOnFluid) — lava sources become a
- * floor underfoot and it walks rather than wades. both sides (the possessed type is synced).
- */
+/** puppeteer: a strider puppet stands on lava like the real one. both sides */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityFluidMixin {
     @Inject(method = "canStandOnFluid", at = @At("HEAD"), cancellable = true)

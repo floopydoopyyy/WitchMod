@@ -19,21 +19,14 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * you run hot: a furnace, blast furnace or smoker you're
- * LOOKING at cooks {@code hotStuffSpeedMultiplier} (5x) faster. Each tick your gaze lands on a lit furnace
- * (within {@code hotStuffLookRange}) we run its cook logic a few extra times — so it also burns fuel that
- * bit faster, keeping the fuel-per-item the same, just quicker. The prototype's Fire Resistance stand-in is
- * dropped.
- *
- * <p>(Campfires from the spec are deferred — their cook tick needs a recipe-check argument that's awkward to
- * assemble here; the three furnace types cover the ask.)
+ * you run hot. a lit furnace you're looking at cooks way faster, we just run its cook logic a few extra times a tick so
+ * fuel burns at the right rate too
  */
 public final class BlessingHotStuff extends Effect {
     public BlessingHotStuff() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 21, () -> Items.COAL);
     }
 
-    /** you find out the first time your stare gets a furnace going (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -53,18 +46,18 @@ public final class BlessingHotStuff extends Effect {
 
         BlockPos pos = hit.getBlockPos();
         BlockState state = level.getBlockState(pos);
-        // A LIT furnace/blast furnace/smoker (LIT only turns on while it's actually burning fuel to cook).
+        // lit only means it's actually burning fuel
         if (!state.hasProperty(BlockStateProperties.LIT) || !state.getValue(BlockStateProperties.LIT)
                 || !(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
             return;
         }
 
         double mult = Config.HOTSTUFF_SPEED_MULT.get();
-        // scorched_forge synergy (with Floor is Lava): the whole speed-up is scaled again.
+        // scorched forge synergy with floor is lava, scales it again
         if (com.oliver.witchmod.synergy.Synergies.SCORCHED_FORGE.activeFor(target)) {
             mult *= Config.HOTSTUFF_SCORCHED_MULT.get();
         }
-        int extra = (int) Math.round(mult) - 1; // it already ticks once itself
+        int extra = (int) Math.round(mult) - 1;  // it already ticks once itself
         for (int i = 0; i < extra; i++) {
             BlockState now = level.getBlockState(pos);
             if (!(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity f)) {
@@ -74,7 +67,6 @@ public final class BlessingHotStuff extends Effect {
         }
         markDiscoveredByVictim(target);
 
-        // A wisp of extra flame so the heat reads.
         level.sendParticles(ParticleTypes.FLAME, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5,
                 2, 0.2, 0.1, 0.2, 0.01);
     }

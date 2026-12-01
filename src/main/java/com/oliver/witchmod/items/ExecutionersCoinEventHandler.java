@@ -16,7 +16,7 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.data.WitchModRegistries;
 
-/** revives the player from a would-be death, inflicts a random curse, then consumes itself. */
+/** saves you from a death, gives you a random curse for your trouble, then it's gone */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class ExecutionersCoinEventHandler {
     private ExecutionersCoinEventHandler() {}

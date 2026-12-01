@@ -27,28 +27,18 @@ import net.minecraft.world.entity.LivingEntity;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * slip out of sight. You're rendered to NOBODY — armour and
- * held items included — and mobs can't lock onto you, unless they're within {@code unseenRevealDistance}
- * (~6 blocks). Getting close is the obvious, deliberate counterplay.
- *
- * <p>The full-render hide + the cloak/uncloak puff as someone crosses the threshold are client-side (off the
- * synced {@link WitchModAttachments#UNSEEN_ACTIVE} flag; see {@code ClientCurseHandler.onRenderLiving}). The
- * mob-target veto is server-side (the hook below). This class also gives
- * the hidden player their OWN feedback: a puff around them the moment they slip out of / back into someone's
- * view. Replaces the prototype's vanilla Invisibility (which left armour showing).
+ * slip out of sight. nobody can see you (armour and items included) and mobs cant lock on, unless they get within ~6
+ * blocks. getting close is the counterplay. the hiding is client side
  */
 public final class BlessingUnseen extends Effect {
-    /** player -> were they visible to anyone last tick (for the self-feedback puff). */
     private static final Map<UUID, Boolean> VISIBLE = EffectState.session("unseen/visible");
 
-    /** small black smoke — used for BOTH cloaking and uncloaking (scale 0.7 keeps it subtle). */
     public static final DustParticleOptions BLACK = new DustParticleOptions(new Vector3f(0.03F, 0.03F, 0.03F), 0.7F);
 
     public BlessingUnseen() {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 42, () -> Items.INK_SAC);
     }
 
-    /** you find out the moment you first slip out of sight (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -57,7 +47,7 @@ public final class BlessingUnseen extends Effect {
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
         target.setData(WitchModAttachments.UNSEEN_ACTIVE, 1);
-        VISIBLE.put(target.getUUID(), true); // assume seen at first, so casting it fires the "cloak" feedback
+        VISIBLE.put(target.getUUID(), true);  // assume seen at first so casting it fires the cloak feedback
     }
 
     @Override
@@ -73,15 +63,14 @@ public final class BlessingUnseen extends Effect {
         double reveal = Config.UNSEEN_REVEAL_DISTANCE.get();
         double revealSqr = reveal * reveal;
 
-        // you're "seen" if any PLAYER or MOB is within the reveal distance.
+        // seen = any player or mob within reveal distance
         boolean seenByPlayer = !level.getPlayers(p -> p != target && p.isAlive() && !p.isSpectator()
                 && p.distanceToSqr(target) <= revealSqr).isEmpty();
         boolean seenByMob = !level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(reveal),
                 m -> m.isAlive() && m.distanceToSqr(target) <= revealSqr).isEmpty();
         boolean seen = seenByPlayer || seenByMob;
 
-        // shake off any mob that locked onto you up close but is now beyond the reveal distance — cloaking
-        // again genuinely loses them, rather than them tracking you from standard range.
+        // shake off mobs that locked on up close but are now out of range
         for (Mob mob : level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(48.0),
                 m -> m.getTarget() == target)) {
             if (mob.distanceToSqr(target) > revealSqr) {
@@ -89,7 +78,7 @@ public final class BlessingUnseen extends Effect {
             }
         }
 
-        // the icon (no swirls) is shown WHILE cloaked, so you always know your current stealth state.
+        // the icon shows while cloaked so you know where you stand
         if (!seen) {
             target.addEffect(new MobEffectInstance(WitchModMobEffects.UNSEEN, 40, 0, true, false, true));
         } else {
@@ -102,8 +91,6 @@ public final class BlessingUnseen extends Effect {
         }
         VISIBLE.put(target.getUUID(), seen);
 
-        // clear cloak/uncloak feedback — subtle black smoke either way + the Dweller's wind, sped up, server-side
-        // so every nearby client (and the hidden player) gets it.
         double x = target.getX();
         double y = target.getY() + target.getBbHeight() * 0.5;
         double z = target.getZ();
@@ -117,7 +104,6 @@ public final class BlessingUnseen extends Effect {
         }
     }
 
-    /** a mob can't lock onto you unless it's within reveal distance. */
     @Override
     public void onTargeted(ServerPlayer self, LivingEntity by, LivingChangeTargetEvent event) {
         double reveal = Config.UNSEEN_REVEAL_DISTANCE.get();

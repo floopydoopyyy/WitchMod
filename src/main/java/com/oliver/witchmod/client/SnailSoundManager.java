@@ -14,14 +14,10 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.SnailEntity;
 
-/**
- * client driver for the Snail's music: every tick it looks for Snail entities within the music distance of the
- * local player and makes sure a looping {@link SnailSoundInstance} is playing at each. The instance stops
- * ITSELF the moment the snail leaves range or dies; this only (re)starts one, so the loop begins cleanly.
- */
+/** keeps a loop playing for each snail in range */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class SnailSoundManager {
-    /** snail entity id -> its loop, so we never double up. */
+    /** so we never double up */
     private static final Map<Integer, SnailSoundInstance> ACTIVE = new HashMap<>();
 
     private SnailSoundManager() {}

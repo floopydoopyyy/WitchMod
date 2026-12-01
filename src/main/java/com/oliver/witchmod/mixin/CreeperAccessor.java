@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.world.entity.monster.Creeper;
 
-/** puppeteer: lets the client-side creeper puppet show the possessor's fuse and charge. */
+/** puppeteer: lets the creeper puppet show your fuse and charge */
 @Mixin(Creeper.class)
 public interface CreeperAccessor {
     @Accessor("swell")

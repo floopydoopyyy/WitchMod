@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** puppeteer: a turtle puppet's egg-laying dig and full shell on the model (both package-private in vanilla). */
+/** puppeteer: a turtle puppet's egg dig and shell (package private in vanilla) */
 @Mixin(net.minecraft.world.entity.animal.Turtle.class)
 public interface TurtleInvoker {
     @Invoker("setLayingEgg")

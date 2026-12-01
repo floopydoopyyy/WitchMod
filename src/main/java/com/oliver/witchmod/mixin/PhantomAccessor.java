@@ -5,7 +5,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** a phantom puppet's flock: a hunting phantom's flight steered straight at the mark. */
+/** a phantom puppet's flock, steering a hunting phantom at the mark */
 @Mixin(Phantom.class)
 public interface PhantomAccessor {
     @Accessor("moveTargetPoint")

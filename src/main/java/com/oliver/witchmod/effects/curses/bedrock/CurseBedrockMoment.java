@@ -19,7 +19,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -27,9 +26,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
@@ -61,19 +58,16 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * bedrock Moment (sacrificial item CRYING OBSIDIAN): one of the most OVERLOADED curses you can get — very
- * expensive, no benefit, and it plagues the victim's game with a stream of pointlessly elaborate "bugs", a
- * parody of those old short-form clips of infamous Bedrock-edition jank.
- *
- * <p>Some effects are PASSIVE (they trigger off what you do — firing arrows, mounting things, taking fall
- * damage, being shot at). The rest are ACTIVE events fired from a weighted pool on a timer.
+ * bedrock moment. a parody of bedrock edition: lag, rubberbanding, desync, mobs duplicating, fake disconnects, fake
+ * blue screens, ads, the lot. passive bugs always on plus a weighted pool of active ones in three tiers. one of them is
+ * even good, as a treat
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseBedrockMoment extends Effect {
     private static final Map<UUID, State> STATES = EffectState.session("bedrock_moment/states");
-    /** guards damage we re-apply ourselves (Bluetooth/Delay) from being caught by the hook again. */
+    /** guards our own reapplied damage from being caught again */
     private static final Set<UUID> APPLYING = EffectState.sessionSet("bedrock_moment/applying");
-    /** bedrock Cooldowns (the beneficial bug): the ATTACK_SPEED modifier that quarters your swing cooldown. */
+    /** the cooldowns bug, the beneficial one */
     private static final net.minecraft.resources.ResourceLocation COOLDOWNS_ID =
             com.oliver.witchmod.data.EffectUtil.modifierId("bedrock_cooldowns");
 
@@ -93,44 +87,38 @@ public final class CurseBedrockMoment extends Effect {
 
     private record Cand(int weight, BooleanSupplier fn) {}
 
-    /** package-visible so the extracted {@link BedrockEvent} registry can pass it through. */
+    /** package visible so the event registry can pass it through */
     static final class State {
         int nextEvent;
         boolean discovered;
         final List<Pending> pending = new ArrayList<>();
-        // bluetooth
         long bluetoothUntil;
         double bluetoothStored;
-        // delay / Pause / Aimbot bookkeeping
         final Set<Integer> seenOwnProjectiles = new HashSet<>();
         final Set<Integer> boostedArrows = new HashSet<>();
         int lastVehicleId = -1;
-        // drowning
         boolean drowning;
         int drownTick;
-        // helicopter
         int heliId = -1;
         int heliTimer;
-        int heliGround;   // on-ground spin grace before it starts rising
-        // server lag
+        int heliGround;    // spin on the ground a bit before it rises
         final List<Integer> laggedIds = new ArrayList<>();
         final Map<Integer, Vec3> lagPos = new HashMap<>();
         int lagTimer;
-        // creeper boats / blitz creepers
         final List<Integer> creeperBoats = new ArrayList<>();
         final List<Integer> blitzCreepers = new ArrayList<>();
-        long ghostPhaseUntil;   // Ghost Block Phase: blocks placed/broken until this tick revert
-        final Set<Integer> tickspeedIds = new HashSet<>(); // Tickspeed: entities ticked extra each tick
+        long ghostPhaseUntil;    // blocks placed/broken till this tick revert
+        final Set<Integer> tickspeedIds = new HashSet<>();  // ticked extra each tick
         int tickspeedTimer;
         int tickspeedMult;
-        final Set<Integer> pausedIds = new HashSet<>();    // Pause: frozen (AI off) entities
+        final Set<Integer> pausedIds = new HashSet<>();     // frozen, ai off
         int pauseTimer;
-        final Set<Integer> catchupIds = new HashSet<>();   // Pause: post-unpause high-tick catch-up
+        final Set<Integer> catchupIds = new HashSet<>();    // the post-unpause catch-up
         int catchupTimer;
         int catchupMult;
-        final Set<Integer> floatIds = new HashSet<>();     // Float: gravity-off entities
+        final Set<Integer> floatIds = new HashSet<>();      // gravity off
         int floatTimer;
-        long cooldownsUntil;   // Bedrock Cooldowns: game-tick the quartered-swing-cooldown buff ends
+        long cooldownsUntil;
     }
 
     public CurseBedrockMoment() {
@@ -169,7 +157,7 @@ public final class CurseBedrockMoment extends Effect {
             }
         }
         com.oliver.witchmod.data.EffectUtil.removeModifier(target, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED, COOLDOWNS_ID);
-        // drop any TNT still clinging to you when the curse ends.
+        // drop any tnt still clinging when it ends
         for (net.minecraft.world.entity.item.PrimedTnt tnt : target.serverLevel().getEntitiesOfClass(
                 net.minecraft.world.entity.item.PrimedTnt.class, target.getBoundingBox().inflate(3.0),
                 t -> t.getVehicle() == target)) {
@@ -192,7 +180,7 @@ public final class CurseBedrockMoment extends Effect {
         target.setData(WitchModAttachments.BEDROCK_AIR_SWIM, Long.MIN_VALUE);
         target.setData(WitchModAttachments.BEDROCK_HUNGRY, Long.MIN_VALUE);
         State st = STATES.get(target.getUUID());
-        if (st != null) { // un-freeze / re-gravity anything left mid-effect
+        if (st != null) {  // unfreeze anything left mid-effect
             for (int id : st.pausedIds) {
                 if (target.serverLevel().getEntity(id) instanceof Mob m) {
                     m.setNoAi(false);
@@ -231,15 +219,15 @@ public final class CurseBedrockMoment extends Effect {
             tickPause(target, s, level);
         }
         tickFling(target, s);
-        stickTnt(target, level);       // Sticky TNT (passive): lit TNT you touch clings to you
-        tickCooldowns(target, s);      // Bedrock Cooldowns (beneficial): maintain/expire the quartered-swing buff
-        // air Swimming (passive): a chance, WHILE swimming, that you keep swimming after you leave the water.
+        stickTnt(target, level);        // sticky tnt: lit tnt you touch clings to you
+        tickCooldowns(target, s);
+        // air swimming: a chance you keep swimming after leaving water
         if (target.isSwimming()
                 && level.getGameTime() >= target.getData(WitchModAttachments.BEDROCK_AIR_SWIM)
                 && target.getRandom().nextDouble() < Config.BEDROCK_AIR_SWIM_CHANCE.get()) {
             airSwim(target, level);
         }
-        // sleep Cancel (passive): a chance each tick while sleeping to be booted out of the bed.
+        // sleep cancel: a chance to get booted out of bed
         if (target.isSleeping() && target.getRandom().nextDouble() < Config.BEDROCK_SLEEP_CANCEL_CHANCE.get()) {
             target.stopSleeping();
         }
@@ -250,11 +238,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /**
-     * debug: {@code arg} names a sub-bug to force (or none = a random active one). Passive/condition-based bugs
-     * (aimbot, pause, delay, ghost blocks, silent creeper, hotbar drift) report how they trigger.
-     */
-    /** tab-suggests every forcible name: all active events (from the registry) + the passive/info keys. */
+    /** debug: arg names a sub-bug, none = a random active one */
     @Override
     public java.util.List<String> debugArgs() {
         java.util.List<String> args = new java.util.ArrayList<>();
@@ -277,7 +261,7 @@ public final class CurseBedrockMoment extends Effect {
             return "fired a random active bug";
         }
         String key = arg.toLowerCase(java.util.Locale.ROOT);
-        // fling + the passive/hook-driven bugs aren't in the active registry — handled specially.
+        // fling and the passive ones arent in the active registry
         switch (key) {
             case "fling": {
                 Entity veh = target.getVehicle();
@@ -309,18 +293,16 @@ public final class CurseBedrockMoment extends Effect {
                 + " — passive (info): fling, aimbot, pause, delay, ghost, silentcreeper, hotbardrift";
     }
 
-    // --- Sticky TNT (passive) + Bedrock Cooldowns (beneficial) ------------------------------------------
+    // sticky tnt + bedrock cooldowns
 
-    /** passive: any lit TNT you're touching CLINGS to you (rides you), so it goes off in your face. */
     void stickTnt(ServerPlayer target, ServerLevel level) {
         for (net.minecraft.world.entity.item.PrimedTnt tnt : level.getEntitiesOfClass(
                 net.minecraft.world.entity.item.PrimedTnt.class, target.getBoundingBox().inflate(0.9),
                 t -> !t.isPassenger() && t.getVehicle() == null)) {
-            tnt.startRiding(target, true); // stuck — force=true because nothing normally rides a player
+            tnt.startRiding(target, true);  // force=true, nothing normally rides a player
         }
     }
 
-    /** debug/force: spawns a lit TNT already stuck to you (the passive version needs live TNT to be near). */
     boolean stickyTntEvent(ServerPlayer target, ServerLevel level) {
         net.minecraft.world.entity.item.PrimedTnt tnt =
                 new net.minecraft.world.entity.item.PrimedTnt(level, target.getX(), target.getY(), target.getZ(), target);
@@ -330,10 +312,6 @@ public final class CurseBedrockMoment extends Effect {
         return true;
     }
 
-    /**
-     * bedrock Cooldowns (the one BENEFICIAL bug): quarters your weapon swing cooldown for 8-28s — Bedrock has no
-     * attack cooldown, so this mimics it. Done as a temporary ATTACK_SPEED ×4 modifier.
-     */
     boolean cooldownsEvent(ServerPlayer target, State state) {
         int min = Config.BEDROCK_COOLDOWNS_MIN_TICKS.get();
         int max = Math.max(min + 1, Config.BEDROCK_COOLDOWNS_MAX_TICKS.get());
@@ -353,7 +331,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** keeps the cooldowns buff applied for its window and strips it when the window ends. */
     private void tickCooldowns(ServerPlayer target, State state) {
         if (state.cooldownsUntil <= 0) {
             return;
@@ -363,11 +340,11 @@ public final class CurseBedrockMoment extends Effect {
             com.oliver.witchmod.data.EffectUtil.removeModifier(target,
                     net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED, COOLDOWNS_ID);
         } else {
-            applyCooldownBuff(target); // re-assert (transient modifiers drop on reload)
+            applyCooldownBuff(target);  // reassert, transient modifiers drop on reload
         }
     }
 
-    // --- Active event pool ------------------------------------------------------------------------------
+    // active event pool
 
     void runActiveEvent(ServerPlayer target, State state, ServerLevel level) {
         RandomSource r = target.getRandom();
@@ -376,41 +353,41 @@ public final class CurseBedrockMoment extends Effect {
         int t3 = Config.BEDROCK_TIER3_WEIGHT.get();
         List<Cand> pool = new ArrayList<>();
 
-        // ── TIER 1 — very common: the mild, everyday sensory jank you'd shrug at ──────────────────────────
-        add(pool, t1, BedrockEvents.NIGHTCORE, target, state, level);          // everything higher-pitched
-        add(pool, t1, BedrockEvents.SOUND_DELAY, target, state, level);        // sounds replayed a beat late
-        add(pool, t1, BedrockEvents.PHANTOM_DUR, target, state, level);        // jittering fake durability bars
-        add(pool, t1, BedrockEvents.CHUNK_REJECT, target, state, level);       // render distance slams to 2
-        add(pool, t1, BedrockEvents.RUBBERBAND, target, state, level);         // the classic laggy yank-back
-        add(pool, t1, BedrockEvents.BLUETOOTH, target, state, level);          // damage withheld then dumped
-        add(pool, t1, BedrockEvents.GHOST_ITEM, target, state, level);         // held item renders as a random other item
-        add(pool, t1, BedrockEvents.INPUT_LAG, target, state, level);          // movement input applied a beat late
-        add(pool, t1, BedrockEvents.VIBRANT, target, state, level);           // saturation-boost "Bedrock is vibrant" shader
-        add(pool, t1, BedrockEvents.SPRINT_RESET, target, state, level);       // sprint keeps cutting out
+        // tier 1: very common, mild everyday jank
+        add(pool, t1, BedrockEvents.NIGHTCORE, target, state, level);
+        add(pool, t1, BedrockEvents.SOUND_DELAY, target, state, level);
+        add(pool, t1, BedrockEvents.PHANTOM_DUR, target, state, level);
+        add(pool, t1, BedrockEvents.CHUNK_REJECT, target, state, level);
+        add(pool, t1, BedrockEvents.RUBBERBAND, target, state, level);
+        add(pool, t1, BedrockEvents.BLUETOOTH, target, state, level);
+        add(pool, t1, BedrockEvents.GHOST_ITEM, target, state, level);
+        add(pool, t1, BedrockEvents.INPUT_LAG, target, state, level);
+        add(pool, t1, BedrockEvents.VIBRANT, target, state, level);
+        add(pool, t1, BedrockEvents.SPRINT_RESET, target, state, level);
 
-        // ── TIER 2 — medium: the properly disruptive stuff ───────────────────────────────────────────────
-        add(pool, t2, BedrockEvents.MITOSIS, target, state, level);           // mobs duplicate
-        add(pool, t2, BedrockEvents.BLITZ, target, state, level);             // creepers detonate instantly
-        add(pool, t2, BedrockEvents.SERVER_LAG, target, state, level);        // nearby entities freeze
-        add(pool, t2, BedrockEvents.POP, target, state, level);              // armour stands/frames break
-        add(pool, t2, BedrockEvents.INVENTORY_SHUFFLE, target, state, level); // inventory scrambled
-        add(pool, t2, BedrockEvents.HELICOPTER, target, state, level);        // a mob spins up and away
-        add(pool, t2, BedrockEvents.TICKSPEED, target, state, level);         // mobs get Speed + Haste
-        add(pool, t2, BedrockEvents.MARKETPLACE, target, state, level);       // an ad popup you must close
-        add(pool, t2, BedrockEvents.PERSPECTIVE, target, state, level);       // yanked to third-person-front
-        add(pool, t2, BedrockEvents.GHOST_PHASE, target, state, level);       // 4–16s: placed/broken blocks revert
-        add(pool, t2, BedrockEvents.LANGUAGE_ERROR, target, state, level);    // language swaps to a joke language
-        add(pool, t2, BedrockEvents.SPEED_BLITZ, target, state, level);       // freeze, store input, replay at 3x
-        add(pool, t2, BedrockEvents.PAUSE, target, state, level);            // nearby entities pause, then high-tick catch-up
-        add(pool, t2, BedrockEvents.FLOAT, target, state, level);           // nearby entities lose gravity
-        add(pool, t2, BedrockEvents.COOLDOWNS, target, state, level);        // BENEFICIAL: quartered swing cooldown 8-28s
+        // tier 2: the properly disruptive stuff
+        add(pool, t2, BedrockEvents.MITOSIS, target, state, level);
+        add(pool, t2, BedrockEvents.BLITZ, target, state, level);
+        add(pool, t2, BedrockEvents.SERVER_LAG, target, state, level);
+        add(pool, t2, BedrockEvents.POP, target, state, level);
+        add(pool, t2, BedrockEvents.INVENTORY_SHUFFLE, target, state, level);
+        add(pool, t2, BedrockEvents.HELICOPTER, target, state, level);
+        add(pool, t2, BedrockEvents.TICKSPEED, target, state, level);
+        add(pool, t2, BedrockEvents.MARKETPLACE, target, state, level);
+        add(pool, t2, BedrockEvents.PERSPECTIVE, target, state, level);
+        add(pool, t2, BedrockEvents.GHOST_PHASE, target, state, level);
+        add(pool, t2, BedrockEvents.LANGUAGE_ERROR, target, state, level);
+        add(pool, t2, BedrockEvents.SPEED_BLITZ, target, state, level);
+        add(pool, t2, BedrockEvents.PAUSE, target, state, level);
+        add(pool, t2, BedrockEvents.FLOAT, target, state, level);
+        add(pool, t2, BedrockEvents.COOLDOWNS, target, state, level);
 
-        // ── TIER 3 — rare: the big shocks ────────────────────────────────────────────────────────────────
-        add(pool, t3, BedrockEvents.CREEPER_BOAT, target, state, level);      // charged creeper screams in on a boat
-        add(pool, t3, BedrockEvents.DROWNING, target, state, level);         // desync "drowning" on dry land
-        add(pool, t3, BedrockEvents.FAKE_KICK, target, state, level);        // a believable fake disconnect screen
-        add(pool, t3, BedrockEvents.FAKE_BSOD, target, state, level);        // fake blue-screen + "left the game" broadcast
-        add(pool, t3, BedrockEvents.HUNGRY, target, state, level);          // right-click eats whatever you hold
+        // tier 3: rare, the big ones
+        add(pool, t3, BedrockEvents.CREEPER_BOAT, target, state, level);
+        add(pool, t3, BedrockEvents.DROWNING, target, state, level);
+        add(pool, t3, BedrockEvents.FAKE_KICK, target, state, level);
+        add(pool, t3, BedrockEvents.FAKE_BSOD, target, state, level);
+        add(pool, t3, BedrockEvents.HUNGRY, target, state, level);
 
         if (runWeighted(pool, r) && !state.discovered) {
             state.discovered = true;
@@ -418,7 +395,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** adds a weighted pool candidate that runs a {@link BedrockEvent}. */
     private void add(List<Cand> pool, int weight, BedrockEvent event, ServerPlayer target, State state, ServerLevel level) {
         pool.add(new Cand(weight, () -> event.run(this, target, state, level)));
     }
@@ -446,7 +422,7 @@ public final class CurseBedrockMoment extends Effect {
         return false;
     }
 
-    // --- Charged Creeper Boat ---------------------------------------------------------------------------
+    // charged creeper boat
 
     boolean creeperBoat(ServerPlayer target, State state, ServerLevel level) {
         RandomSource r = target.getRandom();
@@ -468,7 +444,7 @@ public final class CurseBedrockMoment extends Effect {
             bolt.setVisualOnly(true);
             bolt.moveTo(sx, sy, sz);
             level.addFreshEntity(bolt);
-            creeper.thunderHit(level, bolt); // charge it
+            creeper.thunderHit(level, bolt);
         }
         creeper.startRiding(boat, true);
         creeper.setTarget(target);
@@ -492,7 +468,7 @@ public final class CurseBedrockMoment extends Effect {
             }
             Vec3 to = target.position().subtract(boat.position());
             double dist = to.horizontalDistance();
-            // drifted past / lost / timed out — despawn quickly.
+            // drifted past or timed out, despawn
             if (dist > 24.0 || boat.tickCount > 220) {
                 boat.getPassengers().forEach(Entity::discard);
                 boat.discard();
@@ -506,7 +482,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Blitz ------------------------------------------------------------------------------------------
+    // blitz
 
     boolean blitz(ServerPlayer target, State state, ServerLevel level) {
         List<Creeper> creepers = level.getEntitiesOfClass(Creeper.class, target.getBoundingBox().inflate(24.0),
@@ -537,17 +513,17 @@ public final class CurseBedrockMoment extends Effect {
                 continue;
             }
             if (c.distanceToSqr(target) <= det * det) {
-                // no windup — instant detonation.
+                // no windup, instant
                 level.explode(c, c.getX(), c.getY(), c.getZ(), c.isPowered() ? 6.0F : 3.0F, Level.ExplosionInteraction.MOB);
                 c.discard();
                 it.remove();
             } else if (c.tickCount > 400) {
-                it.remove(); // stop tracking; the Speed wears off on its own
+                it.remove();  // the speed wears off on its own
             }
         }
     }
 
-    // --- Mitosis ----------------------------------------------------------------------------------------
+    // mitosis
 
     boolean mitosis(ServerPlayer target, ServerLevel level) {
         List<Mob> mobs = level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(12.0),
@@ -573,7 +549,7 @@ public final class CurseBedrockMoment extends Effect {
         return made > 0;
     }
 
-    // --- Rubberbanding ----------------------------------------------------------------------------------
+    // rubberbanding
 
     boolean rubberband(ServerPlayer target, State state) {
         Vec3 saved = target.position();
@@ -581,20 +557,20 @@ public final class CurseBedrockMoment extends Effect {
         float pitch = target.getXRot();
         int delay = Config.BEDROCK_RUBBERBAND_DELAY_TICKS.get();
         int count = Config.BEDROCK_RUBBERBAND_COUNT.get();
-        // 55% of the time it's the EXTRA-QUICK variant: twice the yanks, each at a third of the gap.
+        // 55% it's the extra quick one, twice the yanks
         if (target.getRandom().nextInt(100) < 55) {
             delay = Math.max(1, delay / 3);
             count *= 2;
         }
         for (int i = 1; i <= count; i++) {
             state.pending.add(new Pending((tgt, lvl) ->
-                    // no sound — real rubberbanding is silent; the yank itself is the whole effect.
+                    // no sound, real rubberbanding's silent
                     tgt.connection.teleport(saved.x, saved.y, saved.z, yaw, pitch), i * delay));
         }
         return true;
     }
 
-    // --- Server lag -------------------------------------------------------------------------------------
+    // server lag
 
     void serverLag(ServerPlayer target, State state, ServerLevel level) {
         state.laggedIds.clear();
@@ -625,7 +601,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Pop --------------------------------------------------------------------------------------------
+    // pop
 
     boolean pop(ServerPlayer target, ServerLevel level) {
         List<Entity> hangs = level.getEntitiesOfClass(Entity.class, target.getBoundingBox().inflate(8.0),
@@ -635,12 +611,12 @@ public final class CurseBedrockMoment extends Effect {
         }
         Entity e = hangs.get(target.getRandom().nextInt(hangs.size()));
         level.sendParticles(ParticleTypes.POOF, e.getX(), e.getY() + 0.3, e.getZ(), 12, 0.2, 0.2, 0.2, 0.02);
-        e.hurt(level.damageSources().generic(), 1000.0F); // breaks + drops
+        e.hurt(level.damageSources().generic(), 1000.0F);
         playToVictim(target, SoundEvents.ITEM_FRAME_BREAK, 0.9F, 1.0F);
         return true;
     }
 
-    // --- Nightcore / Chunk Rejection (client windows) --------------------------------------------------
+    // nightcore / chunk rejection (client windows)
 
     void nightcore(ServerPlayer target, ServerLevel level) {
         target.setData(WitchModAttachments.BEDROCK_NIGHTCORE, level.getGameTime() + Config.BEDROCK_NIGHTCORE_TICKS.get());
@@ -653,12 +629,12 @@ public final class CurseBedrockMoment extends Effect {
         target.setData(WitchModAttachments.BEDROCK_CHUNK_REJECT, level.getGameTime() + dur);
     }
 
-    // --- Inventory shuffle ------------------------------------------------------------------------------
+    // inventory shuffle
 
     boolean inventoryShuffle(ServerPlayer target) {
         var inv = target.getInventory();
         RandomSource r = target.getRandom();
-        // fisher-Yates over the main (non-hotbar) slots 9..35.
+        // fisher-yates over the main slots
         for (int i = 35; i > 9; i--) {
             int j = 9 + r.nextInt(i - 9 + 1);
             ItemStack a = inv.getItem(i);
@@ -669,7 +645,7 @@ public final class CurseBedrockMoment extends Effect {
         return true;
     }
 
-    // --- Bluetooth damage -------------------------------------------------------------------------------
+    // bluetooth damage
 
     void bluetoothEvent(ServerPlayer target, State state, ServerLevel level) {
         state.bluetoothUntil = level.getGameTime() + Config.BEDROCK_BLUETOOTH_TICKS.get();
@@ -688,7 +664,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Drowning desync --------------------------------------------------------------------------------
+    // drowning desync
 
     boolean drownEvent(ServerPlayer target, State state) {
         state.drowning = true;
@@ -702,7 +678,7 @@ public final class CurseBedrockMoment extends Effect {
         if (!state.drowning) {
             return;
         }
-        // ends the moment you touch water, or after it gives up on its own.
+        // ends the moment you touch water, or when it gives up
         if (target.isInWater() || ++state.drownTick > Config.BEDROCK_DROWN_TICKS.get()) {
             state.drowning = false;
             state.drownTick = 0;
@@ -715,7 +691,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** called from the death handler — a death clears the fake drowning (it doesn't persist to respawn). */
     public static void onDeath(ServerPlayer player) {
         State s = STATES.get(player.getUUID());
         if (s != null && s.drowning) {
@@ -724,7 +699,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Helicopter -------------------------------------------------------------------------------------
+    // helicopter
 
     boolean helicopter(ServerPlayer target, State state, ServerLevel level) {
         if (state.heliId != -1) {
@@ -733,7 +708,7 @@ public final class CurseBedrockMoment extends Effect {
         List<Mob> targets = level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(12.0),
                 m -> m.isAlive()
                         && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
-                        && !(m instanceof net.minecraft.world.entity.boss.wither.WitherBoss)); // any non-boss entity
+                        && !(m instanceof net.minecraft.world.entity.boss.wither.WitherBoss));
         if (targets.isEmpty()) {
             return false;
         }
@@ -744,7 +719,7 @@ public final class CurseBedrockMoment extends Effect {
         state.heliTimer = min + target.getRandom().nextInt(max - min);
         state.heliGround = Config.BEDROCK_HELICOPTER_GROUND_TICKS.get();
         m.setNoGravity(true);
-        m.setNoAi(true); // otherwise the mob's own AI rewrites its rotation each tick and it never spins
+        m.setNoAi(true);  // or its ai rewrites its rotation and it never spins
         return true;
     }
 
@@ -758,7 +733,7 @@ public final class CurseBedrockMoment extends Effect {
         }
         m.setNoGravity(true);
         m.setDeltaMovement(0, 0, 0);
-        // spins IN PLACE on the ground first (the sudden whip-up), THEN starts to rise.
+        // spins in place first, then rises
         boolean rising = state.heliGround <= 0;
         if (rising) {
             m.setPos(m.getX(), m.getY() + 0.06, m.getZ());
@@ -767,7 +742,7 @@ public final class CurseBedrockMoment extends Effect {
         }
         float prev = m.getYRot();
         float yaw = prev + (float) Config.BEDROCK_HELICOPTER_SPIN.get().doubleValue();
-        m.yRotO = prev; // interpolate FORWARD on the client instead of wiggling across the ±180 wrap
+        m.yRotO = prev;  // interpolate forward instead of wiggling across the 180 wrap
         m.setYRot(yaw);
         m.yBodyRotO = prev;
         m.setYBodyRot(yaw);
@@ -783,15 +758,14 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Tickspeed --------------------------------------------------------------------------------------
+    // tickspeed
 
     boolean tickspeed(ServerPlayer target, State state, ServerLevel level) {
         List<Mob> mobs = level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(12.0), Mob::isAlive);
         if (mobs.isEmpty()) {
             return false;
         }
-        // not a Speed potion — the entities are literally TICKED extra times each server tick, so they move,
-        // path and animate at high tickspeed (the "server lag / everything sped up" clip). No sound.
+        // not a speed potion, they're literally ticked extra times
         state.tickspeedIds.clear();
         for (Mob m : mobs) {
             state.tickspeedIds.add(m.getId());
@@ -801,7 +775,6 @@ public final class CurseBedrockMoment extends Effect {
         return true;
     }
 
-    /** tickspeed: run each affected entity's tick the extra times per server tick, for the window. */
     void tickTickspeed(State state, ServerLevel level) {
         if (state.tickspeedTimer <= 0) {
             return;
@@ -809,7 +782,7 @@ public final class CurseBedrockMoment extends Effect {
         for (int id : state.tickspeedIds) {
             Entity e = level.getEntity(id);
             if (e != null && e.isAlive()) {
-                for (int i = 1; i < state.tickspeedMult; i++) { // vanilla ticks it once already; add the rest
+                for (int i = 1; i < state.tickspeedMult; i++) {  // vanilla ticks it once already
                     e.tick();
                 }
             }
@@ -819,7 +792,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Aimbot (passive: skeleton arrows near you) ----------------------------------------------------
+    // aimbot (passive: skeleton arrows near you)
 
     void tickAimbot(ServerPlayer target, State state, ServerLevel level) {
         double rad = Config.BEDROCK_AIMBOT_RADIUS.get();
@@ -843,7 +816,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    // --- Pause (passive: your own projectiles) --------------------------------------------------------
+    // pause (passive: your projectiles)
 
     void tickPause(ServerPlayer target, State state, ServerLevel level) {
         RandomSource r = target.getRandom();
@@ -866,14 +839,14 @@ public final class CurseBedrockMoment extends Effect {
             state.pending.add(new Pending((tgt, lvl) -> {
                 if (lvl.getEntity(projId) instanceof Projectile p2 && p2.isAlive()) {
                     p2.setDeltaMovement(stored);
-                    p2.setNoGravity(!gravity); // restore its original gravity state
+                    p2.setNoGravity(!gravity);
                     p2.hasImpulse = true;
                 }
             }, freeze));
         }
     }
 
-    // --- Fling (passive: mounting) ---------------------------------------------------------------------
+    // fling (passive: mounting)
 
     void tickFling(ServerPlayer target, State state) {
         Entity vehicle = target.getVehicle();
@@ -889,23 +862,21 @@ public final class CurseBedrockMoment extends Effect {
         if (r.nextFloat() >= Config.BEDROCK_FLING_CHANCE.get()) {
             return;
         }
-        // physics engine "failing": catapult in a RANDOM 3D direction (with enough lift to clear the ground),
-        // not the old axis-aligned slide that only worked launching straight up.
+        // the physics engine "failing", random 3d direction with enough lift
         double f = Config.BEDROCK_FLING_FORCE.get();
         double az = r.nextDouble() * Math.PI * 2.0;
-        double horiz = 0.6 + r.nextDouble() * 0.9;       // strong sideways throw
-        double up = 0.7 + r.nextDouble() * 0.9;          // always some up, so it actually launches
+        double horiz = 0.6 + r.nextDouble() * 0.9;
+        double up = 0.7 + r.nextDouble() * 0.9;
         Vec3 v = new Vec3(Math.cos(az) * horiz, up, Math.sin(az) * horiz).scale(f);
         vehicle.setDeltaMovement(v);
         vehicle.hurtMarked = true;
     }
 
-    // --- Damage hook (static, called from the event handler) -------------------------------------------
+    // damage hook
 
-    /** bluetooth (whole window) + Delay (fall damage). Returns true if it consumed the damage. */
     public static boolean onIncomingDamage(ServerPlayer player, LivingIncomingDamageEvent event) {
         if (APPLYING.contains(player.getUUID())) {
-            return false; // our own re-applied hit — let it through
+            return false;  // our own reapplied hit, let it through
         }
         State s = STATES.get(player.getUUID());
         if (s == null) {
@@ -915,13 +886,13 @@ public final class CurseBedrockMoment extends Effect {
         if (amount <= 0) {
             return false;
         }
-        // bluetooth: everything during the window is withheld and stored.
+        // bluetooth: everything in the window is withheld and stored
         if (s.bluetoothUntil != 0) {
             s.bluetoothStored += amount;
             event.setAmount(0.0F);
             return true;
         }
-        // delay: fall damage lands late.
+        // delay: fall damage lands late
         if (event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
             event.setAmount(0.0F);
             int min = Config.BEDROCK_DELAY_FALL_MIN_TICKS.get();
@@ -940,7 +911,7 @@ public final class CurseBedrockMoment extends Effect {
         APPLYING.remove(player.getUUID());
     }
 
-    // --- Client-window bugs + Ghost Blocks -------------------------------------------------------------
+    // client window bugs + ghost blocks
 
     void soundDelay(ServerPlayer target, ServerLevel level) {
         target.setData(WitchModAttachments.BEDROCK_SOUND_DELAY, level.getGameTime() + Config.BEDROCK_SOUND_DELAY_TICKS.get());
@@ -954,7 +925,7 @@ public final class CurseBedrockMoment extends Effect {
         target.setData(WitchModAttachments.BEDROCK_PERSPECTIVE, level.getGameTime() + Config.BEDROCK_PERSPECTIVE_TICKS.get());
     }
 
-    // --- Newer bugs (client windows / passive phases) ---------------------------------------------------
+    // newer bugs
 
     void ghostItem(ServerPlayer target, ServerLevel level) {
         target.setData(WitchModAttachments.BEDROCK_GHOST_ITEM, level.getGameTime() + Config.BEDROCK_GHOST_ITEM_TICKS.get());
@@ -964,7 +935,6 @@ public final class CurseBedrockMoment extends Effect {
         target.setData(WitchModAttachments.BEDROCK_INPUT_LAG, level.getGameTime() + Config.BEDROCK_INPUT_LAG_TICKS.get());
     }
 
-    /** vibrant: a client saturation-boost post shader for the window ("Bedrock is more vibrant"). */
     void vibrant(ServerPlayer target, ServerLevel level) {
         target.setData(WitchModAttachments.BEDROCK_TEXTURE_FLICKER, level.getGameTime() + Config.BEDROCK_TEXTURE_FLICKER_TICKS.get());
     }
@@ -981,7 +951,6 @@ public final class CurseBedrockMoment extends Effect {
         target.setData(WitchModAttachments.BEDROCK_AIR_SWIM, level.getGameTime() + min + target.getRandom().nextInt(max - min + 1));
     }
 
-    /** pause: nearby non-boss entities have AI off + are frozen for 0.3–5s, then a high-tick catch-up burst. */
     boolean pauseEntities(ServerPlayer target, State state, ServerLevel level) {
         List<Mob> mobs = level.getEntitiesOfClass(Mob.class, target.getBoundingBox().inflate(16.0),
                 m -> m.isAlive()
@@ -1003,7 +972,7 @@ public final class CurseBedrockMoment extends Effect {
     }
 
     void tickPauseEntities(ServerPlayer target, State state, ServerLevel level) {
-        // paused phase: hold everything dead-still.
+        // paused: dead still
         if (state.pauseTimer > 0) {
             for (int id : state.pausedIds) {
                 if (level.getEntity(id) instanceof Mob m && m.isAlive()) {
@@ -1015,7 +984,7 @@ public final class CurseBedrockMoment extends Effect {
                 releasePause(target, state);
             }
         }
-        // catch-up phase: they tick MUCH faster than tickspeed for a bit, lurching to catch up.
+        // catch-up: they tick way faster for a bit, lurching to catch up
         if (state.catchupTimer > 0) {
             for (int id : state.catchupIds) {
                 Entity e = level.getEntity(id);
@@ -1031,7 +1000,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** un-pauses the entities and kicks off the high-tick catch-up burst. */
     private void releasePause(ServerPlayer target, State state) {
         for (int id : state.pausedIds) {
             if (target.serverLevel().getEntity(id) instanceof Mob m) {
@@ -1048,7 +1016,7 @@ public final class CurseBedrockMoment extends Effect {
         state.catchupMult = Config.BEDROCK_PAUSE_CATCHUP_MULT.get();
     }
 
-    /** force-unpause: if a PAUSED entity is hit, its curse's whole pause ends early (→ the catch-up burst). */
+    /** hitting a paused one ends the pause early */
     public static void onEntityHurt(Entity victim) {
         for (var entry : STATES.entrySet()) {
             State s = entry.getValue();
@@ -1063,7 +1031,7 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** float: nearby entities lose gravity (chance each) but keep pathfinding — they drift toward you. */
+    /** they keep pathfinding, so they drift toward you */
     boolean floatEvent(ServerPlayer target, State state, ServerLevel level) {
         List<Entity> nearby = level.getEntitiesOfClass(Entity.class, target.getBoundingBox().inflate(16.0),
                 e -> e != target && e.isAlive() && !e.isNoGravity());
@@ -1098,10 +1066,9 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** hungry: consume one of the held stack (called from the client's C2S when its eat animation finishes). */
     public static void onHungryEat(ServerPlayer player, net.minecraft.world.InteractionHand hand) {
         if (player.level().getGameTime() >= player.getData(WitchModAttachments.BEDROCK_HUNGRY)) {
-            return; // window closed — ignore stale packets
+            return;  // window closed, ignore stale packets
         }
         ItemStack stack = player.getItemInHand(hand);
         if (stack.isEmpty()) {
@@ -1132,18 +1099,18 @@ public final class CurseBedrockMoment extends Effect {
         long now = level.getGameTime();
         int freeze = Config.BEDROCK_SPEEDBLITZ_FREEZE_TICKS.get();
         target.setData(WitchModAttachments.BEDROCK_SPEEDBLITZ_FREEZE, now + freeze);
-        // the client ends the 3x replay once its buffer empties; this is just a hard safety cap.
+        // the client ends the replay, this is a hard safety cap
         target.setData(WitchModAttachments.BEDROCK_SPEEDBLITZ_END, now + freeze + freeze + 40L);
     }
 
     void fakeKick(ServerPlayer target, ServerLevel level) {
-        // bump the nonce → the client shows the (fake) disconnect screen.
+        // a new nonce pops the fake disconnect
         target.setData(WitchModAttachments.BEDROCK_FAKE_KICK, level.getGameTime());
     }
 
     void fakeBsod(ServerPlayer target, ServerLevel level) {
         target.setData(WitchModAttachments.BEDROCK_BSOD, level.getGameTime() + Config.BEDROCK_BSOD_TICKS.get());
-        // broadcast the exact vanilla "left the game" message to EVERYONE, so it looks like they crashed out.
+        // the real vanilla "left the game" to everyone, so it looks like they actually crashed
         net.minecraft.network.chat.Component msg = net.minecraft.network.chat.Component
                 .translatable("multiplayer.player.left", target.getDisplayName())
                 .withStyle(net.minecraft.ChatFormatting.YELLOW);
@@ -1154,18 +1121,16 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** true while a Ghost Block Phase is running for this player (blocks placed/broken revert). */
     public static boolean inGhostPhase(ServerPlayer player) {
         State s = STATES.get(player.getUUID());
         return s != null && player.level().getGameTime() < s.ghostPhaseUntil;
     }
 
-    /** ghost Block Phase break: cancel the break so the block re-appears (client predicted removal → desync). */
+    /** cancel the break so the block comes back */
     public static boolean onBlockBroken(ServerPlayer player) {
         return inGhostPhase(player);
     }
 
-    /** food Reg: chance an eaten food gives NO hunger. Returns true if it negated the gain. */
     public static boolean onFoodEaten(ServerPlayer player, net.minecraft.world.item.ItemStack stack) {
         if (player.getRandom().nextInt(100) >= Config.BEDROCK_FOOD_REG_CHANCE.get()) {
             return false;
@@ -1178,7 +1143,6 @@ public final class CurseBedrockMoment extends Effect {
         return true;
     }
 
-    /** hit Reg: chance a melee hit is invalidated (whiffs). Returns true to cancel + play the empty-swing sound. */
     public static boolean onAttack(ServerPlayer player) {
         if (player.getRandom().nextInt(100) >= Config.BEDROCK_HIT_REG_CHANCE.get()) {
             return false;
@@ -1188,19 +1152,17 @@ public final class CurseBedrockMoment extends Effect {
     }
 
     void marketplace(ServerPlayer target, ServerLevel level) {
-        // A changing, never-zero nonce the client watches to pop the ad screen (also seeds which ad shows).
+        // a never-zero nonce the client watches, also picks which ad
         long nonce = level.getGameTime() * 2862933555777941757L + target.getRandom().nextLong() | 1L;
         target.setData(WitchModAttachments.BEDROCK_MARKETPLACE, nonce);
     }
 
-
-    /** ghost Blocks (passive): a block you place briefly appears, then rejects itself. Called from the place hook. */
     public static void onBlockPlaced(ServerPlayer player, BlockPos pos) {
         State s = STATES.get(player.getUUID());
         if (s == null) {
             return;
         }
-        // in a Ghost Block Phase every placed block is a ghost; otherwise it's the low passive chance.
+        // in a ghost phase every block's a ghost, otherwise a low chance
         boolean phase = player.level().getGameTime() < s.ghostPhaseUntil;
         if (!phase && player.getRandom().nextFloat() >= Config.BEDROCK_GHOST_BLOCK_CHANCE.get()) {
             return;
@@ -1215,7 +1177,7 @@ public final class CurseBedrockMoment extends Effect {
         }, Config.BEDROCK_GHOST_BLOCK_DELAY_TICKS.get()));
     }
 
-    // --- Plumbing --------------------------------------------------------------------------------------
+    // plumbing
 
     void processPending(ServerPlayer target, State state) {
         if (state.pending.isEmpty()) {
@@ -1229,7 +1191,7 @@ public final class CurseBedrockMoment extends Effect {
                 try {
                     p.act.run(target, level);
                 } catch (Exception ignored) {
-                    // stale reference — drop it
+                    // stale reference, drop it
                 }
                 it.remove();
             }
@@ -1248,13 +1210,12 @@ public final class CurseBedrockMoment extends Effect {
                 target.getX(), target.getY(), target.getZ(), volume, pitch, target.getRandom().nextLong()));
     }
 
-    /** its glitches intercept a hit, swing or break before anything else gets to react to it. */
+    /** its glitches get in before anything else */
     @Override
     public int hookPriority() {
         return 50;
     }
 
-    /** bluetooth (withhold + store all damage) / delay (late fall damage): a held-back hit is heard when it lands. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (onIncomingDamage(self, event)) {
@@ -1262,7 +1223,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** hit reg: a small chance the hit just doesn't register. */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         if (onAttack(self)) {
@@ -1270,7 +1230,6 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** ghost block phase: a broken block just... comes back. */
     @Override
     public void onBlockBreak(ServerPlayer self, BlockEvent.BreakEvent event) {
         if (onBlockBroken(self)) {
@@ -1278,25 +1237,21 @@ public final class CurseBedrockMoment extends Effect {
         }
     }
 
-    /** ghost blocks: a block you place may briefly appear, then reject itself. */
     @Override
     public void onBlockPlace(ServerPlayer self, BlockEvent.EntityPlaceEvent event) {
         onBlockPlaced(self, event.getPos());
     }
 
-    /** food reg: a chance the food you just ate provides no hunger at all. */
     @Override
     public void onUseFinish(ServerPlayer self, LivingEntityUseItemEvent.Finish event) {
         onFoodEaten(self, event.getItem());
     }
 
-    /** a death clears the fake drowning so it doesn't carry to respawn. */
     @Override
     public void onDeath(ServerPlayer self, LivingDeathEvent event) {
         onDeath(self);
     }
 
-    /** pause: hitting a paused entity (anyone's) force-ends its pause, for the catch-up burst. */
     @SubscribeEvent
     static void onAnyHurt(LivingIncomingDamageEvent event) {
         onEntityHurt(event.getEntity());

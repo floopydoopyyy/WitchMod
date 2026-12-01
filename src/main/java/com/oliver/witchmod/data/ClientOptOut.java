@@ -16,25 +16,19 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 
-/**
- * per-uuid store of the effects a player has opted out of in their client config (reported by the c2s
- * ClientOptOutPayload on join / client-config reload). not persisted — cleared on logout, re-sent on join.
- * EffectManager.apply and BewitchingTableRitual.cast consult {@link #blocks} unless the server's
- * ignoreClientOptOuts rule is on.
- */
+/** per player store of what they opted out of in their client config. effectmanager asks blocks() */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class ClientOptOut {
     private ClientOptOut() {}
 
     private static final Map<UUID, Set<String>> OPT_OUTS = new ConcurrentHashMap<>();
 
-    /** replaces whatever the player reported before. an empty list clears them. */
     public static void set(UUID player, Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             OPT_OUTS.remove(player);
             return;
         }
-        // cap the list — it's client-supplied, so don't let a modified client stuff the map.
+        // capped, it's client supplied so a modded client cant stuff it
         Set<String> clean = ConcurrentHashMap.newKeySet();
         for (String id : ids) {
             if (id != null && !id.isBlank() && id.length() <= 128 && clean.size() < 64) {
@@ -49,7 +43,7 @@ public final class ClientOptOut {
         return ids == null ? List.of() : List.copyOf(ids);
     }
 
-    /** true if the target opted out of this effect and the server honours opt-outs. matched by full id OR path. */
+    /** matched by full id or bare path */
     public static boolean blocks(ServerPlayer target, ResourceLocation effectId) {
         if (target == null || effectId == null || Config.ignoreClientOptOuts()) {
             return false;

@@ -9,7 +9,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import com.oliver.witchmod.WitchMod;
 
-/** the Organised stash button: a 16x16 editable texture over a small background, shown on the inventory screen. */
+/** organised's stash button on the inventory screen */
 @OnlyIn(Dist.CLIENT)
 public final class OrganisedButton extends Button {
     private static final ResourceLocation TEX =

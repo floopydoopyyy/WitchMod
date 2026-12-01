@@ -14,14 +14,13 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.level.Level;
 
 /**
- * the shadow curse's pursuer: a see-through purple copy of its owner that replays their path a few seconds
- * late. it has no ai or physics of its own — {@link com.oliver.witchmod.effects.curses.CurseShadow} places it
- * every tick. it can't be hit, pushed or targeted, isn't saved, and removes itself if nothing drives it.
+ * the shadow curse's pursuer, a see-through purple copy of its owner replaying their path a few seconds late. no ai or
+ * physics, the curse places it every tick. cant be hit, pushed or targeted, not saved, and removes itself if nobody's
+ * driving it
  */
 public final class ShadowEntity extends Mob {
     private static final EntityDataAccessor<Optional<UUID>> OWNER =
             SynchedEntityData.defineId(ShadowEntity.class, EntityDataSerializers.OPTIONAL_UUID);
-    /** ticks without being placed by the curse before it gives up and vanishes. */
     private static final int ORPHAN_TICKS = 20;
 
     private long lastDriven;
@@ -53,7 +52,6 @@ public final class ShadowEntity extends Mob {
         return entityData.get(OWNER);
     }
 
-    /** called by the curse each tick it places the shadow. */
     public void markDriven() {
         this.lastDriven = level().getGameTime();
     }
@@ -62,7 +60,7 @@ public final class ShadowEntity extends Mob {
     public void tick() {
         super.tick();
         if (level().isClientSide) {
-            // no ai means vanilla never animates the legs; drive the walk cycle from how far it moved.
+            // no ai so vanilla never animates the legs, drive it off how far it moved
             float dx = (float) (getX() - xo);
             float dz = (float) (getZ() - zo);
             walkAnimation.update(Math.min((float) Math.sqrt(dx * dx + dz * dz) * 4.0F, 1.0F), 0.4F);

@@ -1,7 +1,5 @@
 package com.oliver.witchmod.items;
 
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -21,12 +19,13 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
-/** event-driven Voodoo Doll interactions: throwing it flings the victim, and a lightning strike hits them. */
+/**
+ * event driven doll stuff: throwing it flings the victim, a fishing rod yanks them, lightning on the doll hits them too
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class VoodooDollInteractions {
     private VoodooDollInteractions() {}
 
-    /** throwing (dropping) a bound doll flings the victim the same way — for a big chunk of durability. */
     @SubscribeEvent
     static void onToss(ItemTossEvent event) {
         ItemEntity itemEntity = event.getEntity();
@@ -48,7 +47,7 @@ public final class VoodooDollInteractions {
         }
     }
 
-    /** using a FISHING ROD on a bound doll lying in front of you YANKS the victim your way — huge durability cost. */
+    /** fishing rod on a doll in front of you yanks the victim your way */
     @SubscribeEvent
     static void onFishingRod(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickItem event) {
         if (!(event.getEntity() instanceof ServerPlayer caster)
@@ -64,15 +63,15 @@ public final class VoodooDollInteractions {
                         && e.getItem().has(WitchModDataComponents.BOUND_PLAYER))) {
             Vec3 dir = ie.position().subtract(caster.getEyePosition());
             if (dir.lengthSqr() > range * range || dir.normalize().dot(look) < 0.5) {
-                continue; // must be roughly in front of you
+                continue;  // roughly in front of you
             }
             dollEntity = ie;
             break;
         }
         if (dollEntity == null) {
-            return; // no doll aimed at — let the rod cast normally
+            return;  // no doll aimed at, normal cast
         }
-        event.setCanceled(true); // it's a voodoo yank, not a fishing cast
+        event.setCanceled(true);  // a voodoo yank, not a fishing cast
         ItemStack doll = dollEntity.getItem();
         PlayerEssenceData bound = doll.get(WitchModDataComponents.BOUND_PLAYER);
         ServerPlayer target = caster.getServer().getPlayerList().getPlayer(bound.playerId());
@@ -88,7 +87,6 @@ public final class VoodooDollInteractions {
         }
     }
 
-    /** A bound doll struck by lightning calls a bolt down on the victim — and is destroyed. */
     @SubscribeEvent
     static void onLightning(EntityStruckByLightningEvent event) {
         if (!(event.getEntity() instanceof ItemEntity itemEntity)) {

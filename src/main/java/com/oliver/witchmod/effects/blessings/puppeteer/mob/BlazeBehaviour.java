@@ -24,24 +24,20 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.GuardianBehavi
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBehaviour.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SkeletonBehaviour.*;
 
-/** puppeteer: the blaze puppet. */
+/** the blaze. flies, lights up in a fight, water hurts, tap for its three fireball burst or charge a bigger volley */
 public final class BlazeBehaviour implements PuppetBehaviour {
     public static final BlazeBehaviour INSTANCE = new BlazeBehaviour();
 
     private BlazeBehaviour() {}
 
-    /** a blaze in a fight lights up: refreshed by hitting, being hit and firing (PUPPET_RAGE_END doubles as its timer). */
+    /** rage end doubles as the lit-up timer */
     private static void blazeCombat(ServerPlayer player) {
         player.setData(WitchModAttachments.PUPPET_RAGE_END,
                 player.level().getGameTime() + Config.PUPPETEER_BLAZE_COMBAT_SECONDS.get() * 20L);
     }
 
-    /**
-     * blaze upkeep: water and rain hurt, the right-click wind-up charges (sped by Dexterous), the volley streams out,
-     * and charging slows you.
-     */
     private static void tickBlaze(ServerPlayer player, int ticksRemaining) {
-        // keep the blaze able to fly — re-grant each tick in case anything strips mayfly (it flies like the breeze).
+        // re-grant flight each tick in case something strips mayfly
         if (!player.getAbilities().mayfly && !player.isCreative() && !player.isSpectator()) {
             player.getAbilities().mayfly = true;
             player.setData(WitchModAttachments.PUPPET_GRANTED_FLIGHT, true);
@@ -55,14 +51,11 @@ public final class BlazeBehaviour implements PuppetBehaviour {
         chargeSlow(player);
     }
 
-    /**
-     * blaze: let go of the wind-up — at least puppeteerBlazeWindupTicks or it fizzles; then a volley of its fireballs,
-     * more the longer you held (min..max fireballs over the charge), one every 3 ticks.
-     */
+    /** at least the windup or it fizzles */
     private static void blazeRelease(ServerPlayer player, int charge) {
         int windup = Config.PUPPETEER_BLAZE_WINDUP_TICKS.get();
         if (charge > 0 && charge < windup && ready(player) && !STREAMS.containsKey(player.getUUID())) {
-            // a TAP: the real blaze's burst — three of its fireballs, six ticks apart, at its own speed
+            // a tap: the real blaze's burst, three fireballs six ticks apart
             STREAMS.put(player.getUUID(), new Stream(Config.PUPPETEER_BLAZE_TAP_FIREBALLS.get(), player.level().getGameTime(), 6, false));
             cooldown(player, Config.PUPPETEER_BLAZE_VOLLEY_COOLDOWN_TICKS.get());
             blazeCombat(player);
@@ -81,16 +74,15 @@ public final class BlazeBehaviour implements PuppetBehaviour {
         blazeCombat(player);
     }
 
-    /** one of the blaze's own small fireballs (sets things alight), with a little scatter, and its shot sound. */
     public static void blazeFireball(ServerPlayer player, boolean enhanced) {
         ServerLevel level = player.serverLevel();
         Vec3 look = scattered(player, 4.0F);
         net.minecraft.world.entity.projectile.SmallFireball fireball =
-                new net.minecraft.world.entity.projectile.SmallFireball(level, player, look.scale(enhanced ? 1.4 : 1.0)); // enhanced: quicker
+                new net.minecraft.world.entity.projectile.SmallFireball(level, player, look.scale(enhanced ? 1.4 : 1.0));
         Vec3 from = player.getEyePosition().add(look.scale(0.9));
         fireball.setPos(from.x, from.y - 0.2, from.z);
         level.addFreshEntity(fireball);
-        level.levelEvent(null, 1018, player.blockPosition(), 0); // the blaze's shot
+        level.levelEvent(null, 1018, player.blockPosition(), 0);
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
@@ -109,7 +101,6 @@ public final class BlazeBehaviour implements PuppetBehaviour {
         Puppets.grantBatFlight(player);
     }
 
-    /** a blaze lights up when it fights... */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getEntity() != player) {
@@ -117,7 +108,6 @@ public final class BlazeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** ...and when it's hit. */
     @Override
     public void damaged(ServerPlayer player, PuppetType type, DamageSource source) {
         blazeCombat(player);
@@ -130,7 +120,7 @@ public final class BlazeBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a snowball stings a blaze (3, like the real one). */
+    /** a snowball stings a blaze (3, like the real one) */
     @Override
     public void struckByProjectile(ServerPlayer player, PuppetType type, Projectile projectile, ProjectileImpactEvent event) {
         if (projectile instanceof net.minecraft.world.entity.projectile.Snowball ball) {

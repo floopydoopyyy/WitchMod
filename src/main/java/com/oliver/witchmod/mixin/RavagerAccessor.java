@@ -3,7 +3,7 @@ package com.oliver.witchmod.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** puppeteer: a ravager puppet's bite + roar animations, run by hand (the client-side dummy is never ticked). */
+/** puppeteer: a ravager puppet's bite and roar, run by hand */
 @Mixin(net.minecraft.world.entity.monster.Ravager.class)
 public interface RavagerAccessor {
     @Accessor("attackTick")

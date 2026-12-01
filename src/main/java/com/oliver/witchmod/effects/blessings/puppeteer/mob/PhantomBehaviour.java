@@ -44,19 +44,8 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
 /**
- * puppeteer: the phantom. it flies; left-click bites. right-click is a belt you scroll:
- * <ul>
- * <li><b>Dive</b> — tap: a quick dive down your look that bends towards whatever's ahead of it (your client flies it;
- * climbing, it's slower), hits hard on whatever it reaches, and pulls up. what it's aimed at (or hits) is <b>marked</b>:
- * green on your screen, and the phantoms near keep after it, swooping again and again, each on its own rhythm.</li>
- * <li><b>Teleport</b> — hold (15s): you hang still and shake as the dark gathers on you and on your quarry (the nearest
- * player who hasn't slept for three nights) — then you and every phantom near you are gone, and back high in the sky over
- * them. one cooldown shared by every phantom puppet.</li>
- * <li><b>Call</b> — tap: phantoms answer — two if none are near, one if a few are, none past that.</li>
- * </ul>
- * the sleepless are green on your screen alone; your bites and dives hurt them more (and everyone else less).
- * PUPPET_SPELL_SELECT is the belt; ACTION the dive's cooldown, ACTION2 the call's, ACTION3 the teleport's; PUPPET_MARK
- * the mark.
+ * the phantom. flies, left click bites (harder on the sleepless). right click is a belt: dive at someone to mark them
+ * for the flock, call phantoms from the dark, or charge a teleport to the nearest sleepless player
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PhantomBehaviour implements PuppetBehaviour {
@@ -69,16 +58,15 @@ public final class PhantomBehaviour implements PuppetBehaviour {
     public static final int CALL = 2;
     private static final String[] BELT = {"phantom_dive", "phantom_teleport", "phantom_call"};
 
-    /** the one Teleport cooldown every phantom puppet shares (key: nil uuid → when it's ready). */
+    /** one teleport cooldown shared by every phantom puppet (key: nil uuid) */
     private static final Map<UUID, Long> TELEPORT_READY = EffectState.sessionConcurrent("puppeteer/phantom/teleport_ready");
     private static final UUID SHARED = new UUID(0L, 0L);
 
-    /** a phantom puppet's mark: its prey, and until when. */
     private record Mark(UUID prey, long until) {}
 
     private static final Map<UUID, Mark> MARKS = new ConcurrentHashMap<>();
 
-    /** a phantom hunting a mark: until when, when its next swoop goes in, and when the one in flight gives up (0: circling). */
+    /** when it's next swooping, and when the one in flight gives up (0 = circling) */
     private static final class Hunt {
         final UUID prey;
         long until;
@@ -94,36 +82,33 @@ public final class PhantomBehaviour implements PuppetBehaviour {
 
     private static final Map<UUID, Hunt> FLOCK = new ConcurrentHashMap<>();
 
-    /** a teleport charged to the full: nothing more until let go. */
+    /** charged to full, nothing more till let go */
     private static final Set<UUID> SPENT = EffectState.sessionSet("puppeteer/phantom/spent");
 
-    /** whoever a teleport's gathering on. */
     private static final Map<UUID, UUID> QUARRY = EffectState.sessionConcurrent("puppeteer/phantom/quarry");
 
-    /** when "no one to find" was last said (so a held click doesn't repeat it every tick). */
+    /** so a held click doesnt repeat it every tick */
     private static final Map<UUID, Long> SAID_NONE = new ConcurrentHashMap<>();
 
-    /** whoever the last bite was at (so its damage knows if they're sleepless). */
+    /** so the bite knows if they're sleepless */
     private static final Map<UUID, Entity> BIT = EffectState.sessionConcurrent("puppeteer/phantom/bit");
 
     public static int selection(Player player) {
         return Mth.clamp(player.getData(WitchModAttachments.PUPPET_SPELL_SELECT), 0, BELT.length - 1);
     }
 
-    /** a phantom puppet gathering a teleport (both sides): it hangs still and shakes. */
     public static boolean teleportCharging(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PHANTOM && selection(player) == TELEPORT
                 && player.getData(WitchModAttachments.PUPPET_FUSE) > 0;
     }
 
-    // --- the sleepless -----------------------------------------------------------------------------------
+    // the sleepless
 
-    /** whether {@code player} is one a phantom would come for (synced, for the green). */
     public static boolean sleepless(Entity e) {
         return e instanceof Player p && p.hasData(WitchModAttachments.PUPPET_INSOMNIAC) && p.getData(WitchModAttachments.PUPPET_INSOMNIAC);
     }
 
-    /** every few seconds, everyone's sleeplessness (vanilla's test: three days and nights, in survival); the marks and hunts. */
+    /** vanilla's test: three days and nights in survival */
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         if (event.getServer().getTickCount() % 100 == 0) {
@@ -143,13 +128,12 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a phantom puppet's damage: more to the sleepless, less to anyone else. */
     private static float scaled(Entity victim, float amount) {
         return sleepless(victim) ? amount * (1.0F + Config.PUPPETEER_PHANTOM_SLEEPLESS_BONUS.get().floatValue())
                 : amount * Config.PUPPETEER_PHANTOM_OTHERS_MULTIPLIER.get().floatValue();
     }
 
-    // --- dive and the mark -------------------------------------------------------------------------------
+    // dive and the mark
 
     private static void startDive(ServerPlayer player) {
         long now = player.level().getGameTime();
@@ -167,10 +151,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * mark {@code prey}: green on your screen, and every phantom near hunts it for the mark's length — a first swoop a
-     * moment after yours (each its own moment), then again and again. one already after it keeps its rhythm.
-     */
+    /** green on your screen, every phantom near hunts it */
     private static void mark(ServerPlayer player, LivingEntity prey) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
@@ -190,7 +171,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** marks run out (or their prey's gone): the green goes. */
     private static void tickMarks(net.minecraft.server.MinecraftServer server) {
         MARKS.entrySet().removeIf(e -> {
             ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
@@ -206,7 +186,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         });
     }
 
-    /** the hunts: each phantom kept on its mark (vanilla drops its target after every sweep), swooping on its own rhythm. */
+    /** vanilla drops its target after each sweep, so keep them on it */
     private static void tickFlock(net.minecraft.server.MinecraftServer server) {
         FLOCK.entrySet().removeIf(e -> {
             Hunt hunt = e.getValue();
@@ -223,7 +203,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
                 hunt(level, phantom, prey, hunt, now);
                 return false;
             }
-            return true; // gone
+            return true;
         });
     }
 
@@ -232,13 +212,12 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         return gap + level.random.nextInt(Math.max(1, gap * 3 / 5));
     }
 
-    /** one hunting phantom's tick: circling (vanilla's), or a swoop straight in — a bite on contact, then it pulls away. */
     private static void hunt(ServerLevel level, Phantom phantom, LivingEntity prey, Hunt hunt, long now) {
         if (phantom.getTarget() != prey) {
             phantom.setTarget(prey);
         }
         if (hunt.swoopEnd != 0L && now >= hunt.swoopEnd) {
-            hunt.swoopEnd = 0L; // missed: round again, a little sooner
+            hunt.swoopEnd = 0L;  // missed, round again a bit sooner
             hunt.nextSwoop = now + swoopGap(level) / 2;
         }
         if (hunt.swoopEnd == 0L) {
@@ -259,7 +238,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
         if (phantom.getBoundingBox().inflate(0.3).intersects(prey.getBoundingBox())) {
             phantom.doHurtTarget(prey);
-            level.levelEvent(1039, phantom.blockPosition(), 0); // the bite
+            level.levelEvent(1039, phantom.blockPosition(), 0);
             phantom.setDeltaMovement(phantom.getDeltaMovement().multiply(0.4, 0.0, 0.4).add(0.0, 0.5, 0.0));
             hunt.swoopEnd = 0L;
             hunt.nextSwoop = now + swoopGap(level);
@@ -269,10 +248,9 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the dive connects with the first thing it reaches (a generous reach): big damage, the mark, and you pull up. */
     private static void tickDive(ServerPlayer player, Lunge dive) {
         if (player.onGround() && player.level().getGameTime() - dive.start() > 2) {
-            endLunge(player); // pulled up short — into the ground
+            endLunge(player);  // pulled up short, into the ground
             return;
         }
         double reach = Config.PUPPETEER_PHANTOM_DIVE_HIT_RADIUS.get();
@@ -287,7 +265,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
             mark(player, e);
             player.swing(InteractionHand.MAIN_HAND, true);
             player.serverLevel().playSound(null, e.blockPosition(), SoundEvents.PHANTOM_BITE, SoundSource.PLAYERS, 1.2F, 0.9F);
-            // pull up out of the dive, like a phantom peeling away after a strike.
+            // pull up out of the dive like a phantom peeling away
             player.setDeltaMovement(player.getDeltaMovement().multiply(0.3, 0.0, 0.3).add(0.0, 0.7, 0.0));
             player.hurtMarked = true;
             endLunge(player);
@@ -295,14 +273,17 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- teleport ---------------------------------------------------------------------------------------
+    // teleport
 
-    /** when the shared Teleport is ready again. */
+    public static boolean refreshTeleport(long now) {
+        Long ready = TELEPORT_READY.remove(SHARED);
+        return ready != null && ready > now;
+    }
+
     private static long teleportReady() {
         return TELEPORT_READY.getOrDefault(SHARED, 0L);
     }
 
-    /** the nearest sleepless player (not you, same world), or null. */
     @Nullable
     private static ServerPlayer nearestSleepless(ServerPlayer player) {
         ServerPlayer best = null;
@@ -315,7 +296,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         return best;
     }
 
-    /** the teleport's quarry: the one it's been gathering on while they're still fair game, else the nearest sleepless. */
     @Nullable
     private static ServerPlayer quarry(ServerPlayer player) {
         UUID kept = QUARRY.get(player.getUUID());
@@ -331,10 +311,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         return q;
     }
 
-    /**
-     * the gathering: souls drawn in on a tightening spiral round you, soul fire at the end; over your quarry, souls drift
-     * down out of the dark, thicker as it builds, and the phantoms' cry now and then.
-     */
     private static void teleportFx(ServerPlayer player, int hold, int full) {
         ServerLevel level = player.serverLevel();
         float share = Math.min(1.0F, hold / (float) full);
@@ -380,23 +356,19 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * gone in a burst — you and the flock — and back out of the dark high over your quarry, a ring of you, with the
-     * phantoms' cry falling on them.
-     */
     private static void teleport(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         ServerPlayer quarry = quarry(player);
         QUARRY.remove(player.getUUID());
         if (quarry == null) {
             player.displayClientMessage(Component.translatable("witchmod.puppeteer.phantom_no_quarry").withStyle(ChatFormatting.GRAY), true);
-            return; // no one to find: nothing spent
+            return;  // no one to find, nothing spent
         }
         long ready = level.getGameTime() + Config.PUPPETEER_PHANTOM_TELEPORT_COOLDOWN_TICKS.get();
         TELEPORT_READY.put(SHARED, ready);
         for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
             if (PuppetType.byId(p.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PHANTOM) {
-                p.setData(WitchModAttachments.PUPPET_ACTION3_READY, ready); // (it's every phantom's cooldown)
+                p.setData(WitchModAttachments.PUPPET_ACTION3_READY, ready);  // every phantom's cooldown
             }
         }
         double r = Config.PUPPETEER_PHANTOM_FLOCK_RADIUS.get();
@@ -412,7 +384,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
             double ring = 6.0 + level.random.nextDouble() * 6.0;
             double x = quarry.getX() + Math.cos(a) * ring;
             double z = quarry.getZ() + Math.sin(a) * ring;
-            // in the open sky over them — above the ground there, even if they're down a hole (under a roof: just above them)
+            // the open sky over them, even if they're down a hole
             double y = level.dimensionType().hasCeiling() ? quarry.getY() + 4.0
                     : Math.max(quarry.getY() + height, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,
                             Mth.floor(x), Mth.floor(z)) + 4.0) + level.random.nextDouble() * 6.0;
@@ -437,7 +409,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
     }
 
     private static void appearFx(ServerLevel level, Vec3 at) {
-        // out of the dark: a falling trail of soul fire and smoke, then the flash of it
         for (int k = 0; k < 6; k++) {
             level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, at.x, at.y + 3.0 - k * 0.5, at.z, 2, 0.15, 0.1, 0.15, 0.01);
         }
@@ -446,9 +417,9 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         level.sendParticles(ParticleTypes.FLASH, at.x, at.y, at.z, 1, 0.0, 0.0, 0.0, 0.0);
     }
 
-    // --- call --------------------------------------------------------------------------------------------
+    // call
 
-    /** phantoms answer from the dark: two with none near, one with a few, none past that. */
+    /** two with none near, one with a few, none past that */
     private static void call(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
@@ -475,7 +446,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    // --- the belt ----------------------------------------------------------------------------------------
+    // the belt
 
     @Override
     public boolean scrolls(PuppetType type) {
@@ -494,7 +465,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
                 Component.translatable("witchmod.puppeteer.action." + BELT[sel])).withStyle(ChatFormatting.AQUA), true);
     }
 
-    /** only Teleport charges (the rest go off on the click) — and only with someone to find. */
+    /** only teleport charges, and only with someone to find */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         if (selection(player) != TELEPORT || SPENT.contains(player.getUUID()) || player.level().getGameTime() < teleportReady()) {
@@ -517,7 +488,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.PLAYERS, 1.5F, 0.6F);
     }
 
-    /** let go: a dive or a call; a teleport let go early is called off. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (SPENT.remove(player.getUUID())) {
@@ -533,7 +503,7 @@ public final class PhantomBehaviour implements PuppetBehaviour {
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        Lunges.tickLunge(player, type); // the dive
+        Lunges.tickLunge(player, type);
         Holds.tickHold(player, type);
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (selection(player) == TELEPORT && hold > 0) {
@@ -552,7 +522,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         tickDive(player, lunge);
     }
 
-    /** a bite: more to the sleepless. */
     @Override
     public boolean takesOverMelee(ServerPlayer player, PuppetType type, Entity target) {
         BIT.put(player.getUUID(), target);
@@ -586,13 +555,12 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         BIT.remove(player.getUUID());
         QUARRY.remove(player.getUUID());
         SAID_NONE.remove(player.getUUID());
-        MARKS.remove(player.getUUID()); // (the flock still finishes its hunt)
+        MARKS.remove(player.getUUID());  // the flock still finishes its hunt
         if (player.getData(WitchModAttachments.PUPPET_MARK) != -1) {
             player.setData(WitchModAttachments.PUPPET_MARK, -1);
         }
     }
 
-    /** the hud's bar: the teleport gathering. */
     public static float hudProgress(Player player) {
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (hold <= 0 || selection(player) != TELEPORT) {
@@ -605,7 +573,6 @@ public final class PhantomBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the belt (scroll, then its move), the bite, and its flight. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         int sel = selection(player);

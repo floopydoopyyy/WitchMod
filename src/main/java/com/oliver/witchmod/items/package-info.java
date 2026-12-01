@@ -1,2 +1,2 @@
-/** Items from CLAUDE.md section 3 (Phase 3): Cursed Essence, Player Essence, Voodoo Doll, Ward, etc. */
+/** items: essence, doll, ward, jars, coins, mirror, grenade and friends */
 package com.oliver.witchmod.items;

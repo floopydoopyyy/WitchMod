@@ -34,42 +34,18 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * sudden, unprovoked violent urges. Your hand goes for whoever is nearby on its own,
- * and the hit is <b>vanilla's own {@link Player#attack}</b> — enchantments, knockback, crits, sweeping and
- * sounds all genuinely applied with the held item, not imitated.
- *
- * <p><b>Two different urges, deliberately behaving differently:</b>
- * <ul>
- *   <li><b>Sight swings</b> — whatever you are looking straight at (within a cone, and in line of sight) is
- *       in serious danger, and far more so if a shove would drop it off a ledge or into lava. These take
- *       INSTANT priority and never ramp: staring at something in reach is simply dangerous. No camera
- *       hijack, because you were already looking.</li>
- *   <li><b>Impulsive swings</b> — the camera IS hijacked onto something you weren't looking at. Possible at
- *       any moment, and the chance ramps the longer you have gone without a swing. Anything that loiters at
- *       a ledge or hazard for {@code violenceHazardSustainTicks} overrides that ramp outright.</li>
- * </ul>
- *
- * <p><b>Target priority is tiered, not just weighted</b>, because the spec demands guarantees that
- * multiplying scores together can't deliver — a wounded player has to outrank everything, and a wounded mob
- * has to outrank a healthy player. See {@link #priorityTier}. Within a tier it's nearest-first, nudged by
- * how badly the shove would end.
- *
- * <p>A stolen swing costs you the attack cooldown exactly like a real one ({@link Player#attack} resets that
- * counter itself), so it takes your next hit's damage with it rather than being a free extra attack.
+ * sudden unprovoked violent urges. your hand goes for whoever's nearby on its own using vanilla's real attack, so
+ * enchants, crits, sweeps all apply. looking straight at someone can set it off instantly, otherwise it builds and
+ * hijacks your camera onto a victim. it prefers shoves that end badly
  */
 public final class CurseViolence extends Effect {
-    /**
-     * vanilla's attack-charge counter. {@code protected} in LivingEntity, so reflection is the only way to
-     * force a swing to full strength without adding an access transformer to the build. Resolved once; if it
-     * ever fails the curse still works, swings just land at whatever charge you happened to have.
-     */
+    /** vanilla's attack ticker, protected so reflection it is */
     @Nullable
     private static final Field ATTACK_STRENGTH_TICKER = resolveAttackStrengthTicker();
 
-    /** in-progress flurries: player -> {extra swings left, ticks until the next one}. Transient by design. */
+    /** {swings left, ticks till next} */
     private static final Map<UUID, int[]> FLURRIES = EffectState.session("violence/flurries");
 
-    /** how long each entity has loitered somewhere dangerous: entity id -> {first seen, last seen}. */
     private static final Map<Integer, long[]> HAZARD_PERCHES = new HashMap<>();
 
     private static final int HAZARD_TRACK_INTERVAL = 5;
@@ -80,7 +56,6 @@ public final class CurseViolence extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 45, () -> Items.IRON_SWORD);
     }
 
-    /** you find out the first time your own arm swings without you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -129,7 +104,7 @@ public final class CurseViolence extends Effect {
             return;
         }
 
-        // 1. Sight swings take instant priority — no ramp, no camera hijack.
+        // 1. looking at someone: instant, no ramp, no camera hijack
         LivingEntity looked = entityInSight(target);
         if (looked != null) {
             int chance = shoveEndsBadly(target, looked)
@@ -141,7 +116,7 @@ public final class CurseViolence extends Effect {
             }
         }
 
-        // 2. Otherwise an impulsive urge, which ramps and hijacks the camera.
+        // 2. otherwise an impulsive urge that ramps and grabs the camera
         LivingEntity victim = pickVictim(target);
         if (victim == null) {
             return;
@@ -151,10 +126,6 @@ public final class CurseViolence extends Effect {
         }
     }
 
-    /**
-     * the impulsive chance: grows with every second since the last swing, up to a ceiling — unless something
-     * has been loitering somewhere dangerous, which overrides the ramp entirely.
-     */
     private static int impulsiveChance(ServerPlayer player, long now) {
         if (hasSustainedHazardPerch(player)) {
             return Config.VIOLENCE_IMPULSIVE_HAZARD_CHANCE_PERCENT.get();
@@ -162,7 +133,7 @@ public final class CurseViolence extends Effect {
         double seconds = Math.max(0.0, (now - player.getData(WitchModAttachments.VIOLENCE_LAST_SWING)) / 20.0);
         double chance = Config.VIOLENCE_IMPULSIVE_BASE_CHANCE_PERCENT.get()
                 + Config.VIOLENCE_IMPULSIVE_RAMP_PER_SECOND.get() * seconds;
-        // frenzy synergy (with Berserker): the arm goes off far more often, feeding free berserker stacks.
+        // frenzy synergy with berserker: goes off far more, feeds free stacks
         double cap = Config.VIOLENCE_IMPULSIVE_CAP_PERCENT.get();
         if (com.oliver.witchmod.synergy.Synergies.FRENZY.activeFor(player)) {
             double mult = Config.VIOLENCE_FRENZY_CHANCE_MULT.get();
@@ -172,7 +143,6 @@ public final class CurseViolence extends Effect {
         return (int) Math.min(cap, chance);
     }
 
-    /** @return true if a flurry is mid-swing this tick, which suppresses the normal rolls. */
     private boolean continueFlurry(ServerPlayer target) {
         int[] flurry = FLURRIES.get(target.getUUID());
         if (flurry == null) {
@@ -186,7 +156,7 @@ public final class CurseViolence extends Effect {
         if (victim != null) {
             swingAt(target, victim, !isLookingAt(target, victim));
         } else {
-            target.swing(InteractionHand.MAIN_HAND, true); // nothing left to hit — flail at the air anyway
+            target.swing(InteractionHand.MAIN_HAND, true);  // nothing left to hit, flail anyway
         }
 
         if (--flurry[0] <= 0) {
@@ -197,21 +167,20 @@ public final class CurseViolence extends Effect {
         return true;
     }
 
-    /** swings for real, optionally dragging the camera onto the target first. */
     private void swingAt(ServerPlayer player, LivingEntity victim, boolean hijackCamera) {
         if (hijackCamera) {
-            // A genuine camera move — ServerPlayer.lookAt sends the look-at packet, so the client really turns.
+            // a real camera move, lookat sends the packet so the client turns
             player.lookAt(EntityAnchorArgument.Anchor.EYES, victim, EntityAnchorArgument.Anchor.EYES);
         }
         player.swing(InteractionHand.MAIN_HAND, true);
 
         int ticker = readAttackTicker(player);
         if (Config.VIOLENCE_FULL_STRENGTH_SWINGS.get()) {
-            // land it as a properly-timed swing rather than a limp mid-cooldown tap (also allows sweep/crit).
+            // land it as a properly timed swing, not a limp mid-cooldown tap
             writeAttackTicker(player, (int) Math.ceil(player.getCurrentItemAttackStrengthDelay()));
         }
-        player.attack(victim); // vanilla: damage, enchantments, knockback, crits, sweeping, sounds
-        // attack() resets the cooldown itself, so by default the swing costs you your next hit's damage.
+        player.attack(victim);  // vanilla: damage, enchants, knockback, crits, sweeping, sounds
+        // attack() resets the cooldown itself, so the swing costs your next hit by default
         if (Config.VIOLENCE_REFUNDS_ATTACK_COOLDOWN.get() && ticker >= 0) {
             writeAttackTicker(player, ticker);
         }
@@ -228,19 +197,17 @@ public final class CurseViolence extends Effect {
         }
     }
 
-    // --- Targeting -------------------------------------------------------------------------------------
+    // targeting
 
-    /** everything alive, hittable and in range — the candidate pool for both urge types. */
     private static List<LivingEntity> candidates(ServerPlayer player) {
         double range = Config.VIOLENCE_TARGET_RANGE.get();
         return player.serverLevel().getEntitiesOfClass(LivingEntity.class,
                 player.getBoundingBox().inflate(range),
                 e -> e != player && e.isAlive() && e.isAttackable()
                         && !(e instanceof Player other && (other.isCreative() || other.isSpectator()))
-                        && player.distanceTo(e) <= range); // the inflated box has corners; keep it a real radius
+                        && player.distanceTo(e) <= range);  // the inflated box has corners, keep it a real radius
     }
 
-    /** the nearest thing you are looking straight at, if any. */
     @Nullable
     private static LivingEntity entityInSight(ServerPlayer player) {
         LivingEntity best = null;
@@ -268,14 +235,13 @@ public final class CurseViolence extends Effect {
                 && player.hasLineOfSight(candidate);
     }
 
-    /** picks the impulsive victim: highest priority tier first, then nearest (nudged by a lethal shove). */
     @Nullable
     private static LivingEntity pickVictim(ServerPlayer player) {
         List<LivingEntity> pool = candidates(player);
         if (pool.isEmpty()) {
             return null;
         }
-        // every so often the urge ignores all of the above and just lashes out at whoever, for variety.
+        // every so often it just lashes out at anyone for variety
         if (player.getRandom().nextInt(100) < Config.VIOLENCE_RANDOM_TARGET_CHANCE_PERCENT.get()) {
             return pool.get(player.getRandom().nextInt(pool.size()));
         }
@@ -288,7 +254,7 @@ public final class CurseViolence extends Effect {
             boolean lethalShove = shoveEndsBadly(player, candidate);
             int tier = priorityTier(candidate, lethalShove);
 
-            double score = 1.0 / (1.0 + player.distanceTo(candidate)); // nearest-first within the tier
+            double score = 1.0 / (1.0 + player.distanceTo(candidate));  // nearest first within the tier
             if (candidate instanceof Player) {
                 score *= Config.VIOLENCE_PLAYER_PRIORITY_MULTIPLIER.get();
             }
@@ -305,21 +271,7 @@ public final class CurseViolence extends Effect {
         return best;
     }
 
-    /**
-     * the pecking order, as tiers so the guarantees actually hold — multiplied weights can't promise
-     * "always", since a big enough product elsewhere would eventually overtake. Each trait is worth strictly
-     * more than everything beneath it combined, so the ordering is exact:
-     * <ul>
-     *   <li><b>+4 environmental kill</b> — the shove would put them off a ledge, into lava/fire/cactus, or
-     *       next to lit TNT. This is the dominant term: ANY hazard shove outranks any non-hazard target,
-     *       however wounded.</li>
-     *   <li><b>+2 wounded</b> — at or under {@code violenceLowHealthPercent} health. Ranks below hazards but
-     *       above being a player, so a wounded mob outranks a healthy player standing safely.</li>
-     *   <li><b>+1 player</b> — the tie-breaker between otherwise equal targets.</li>
-     * </ul>
-     * Giving 7 (wounded player at a ledge) down to 0 (an ordinary mob standing somewhere harmless). To
-     * re-rank, change these three weights — nothing else needs touching.
-     */
+    /** tiers so the guarantees actually hold, weights cant promise anything */
     private static int priorityTier(LivingEntity candidate, boolean lethalShove) {
         boolean wounded = candidate.getHealth()
                 <= candidate.getMaxHealth() * (Config.VIOLENCE_LOW_HEALTH_PERCENT.get() / 100.0F);
@@ -337,9 +289,8 @@ public final class CurseViolence extends Effect {
         return tier;
     }
 
-    // --- Hazards ---------------------------------------------------------------------------------------
+    // hazards
 
-    /** remembers how long each nearby entity has been standing somewhere it really shouldn't. */
     private static void trackHazardPerches(ServerPlayer player, long now) {
         for (LivingEntity candidate : candidates(player)) {
             if (isPerchedDangerously(player.serverLevel(), candidate)) {
@@ -353,11 +304,10 @@ public final class CurseViolence extends Effect {
                 HAZARD_PERCHES.remove(candidate.getId());
             }
         }
-        // drop anything we've stopped hearing about, so the map can't grow without bound.
+        // drop stale stuff so the map cant grow forever
         HAZARD_PERCHES.values().removeIf(perch -> now - perch[1] > HAZARD_PERCH_FORGET_TICKS);
     }
 
-    /** whether anything in reach has now been loitering somewhere dangerous for long enough to tempt fate. */
     private static boolean hasSustainedHazardPerch(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         int sustain = Config.VIOLENCE_HAZARD_SUSTAIN_TICKS.get();
@@ -370,10 +320,6 @@ public final class CurseViolence extends Effect {
         return false;
     }
 
-    /**
-     * whether the entity is loitering at the edge of something nasty — used for the sustained timer, so it's
-     * deliberately independent of where the cursed player happens to be standing.
-     */
     private static boolean isPerchedDangerously(ServerLevel level, LivingEntity entity) {
         BlockPos at = entity.blockPosition();
         if (litTntNear(level, entity.position())) {
@@ -391,10 +337,6 @@ public final class CurseViolence extends Effect {
         return false;
     }
 
-    /**
-     * whether knocking {@code victim} back would send them off a ledge or into something that hurts. Vanilla
-     * knockback pushes directly away from the attacker, so this walks that line and looks for trouble.
-     */
     private static boolean shoveEndsBadly(ServerPlayer player, LivingEntity victim) {
         Vec3 away = victim.position().subtract(player.position());
         if (away.horizontalDistanceSqr() < 1.0E-4) {
@@ -414,7 +356,7 @@ public final class CurseViolence extends Effect {
         return false;
     }
 
-    /** lit TNT is an ENTITY, not a block, so it needs its own look — the block scan would never see it. */
+    /** lit tnt's an entity, the block scan would never see it */
     private static boolean litTntNear(ServerLevel level, Vec3 spot) {
         return !level.getEntitiesOfClass(PrimedTnt.class, new AABB(spot, spot).inflate(TNT_DANGER_RADIUS)).isEmpty();
     }
@@ -429,7 +371,6 @@ public final class CurseViolence extends Effect {
                 || state.is(Blocks.WITHER_ROSE) || state.is(Blocks.POINTED_DRIPSTONE);
     }
 
-    /** A ledge: nothing solid for several blocks straight down. */
     private static boolean isDrop(ServerLevel level, BlockPos pos) {
         for (int depth = 0; depth <= Config.VIOLENCE_LEDGE_DROP_MIN.get(); depth++) {
             if (!level.getBlockState(pos.below(depth)).isAir()) {
@@ -439,7 +380,7 @@ public final class CurseViolence extends Effect {
         return true;
     }
 
-    // --- Attack cooldown plumbing ----------------------------------------------------------------------
+    // attack cooldown plumbing
 
     private static int readAttackTicker(ServerPlayer player) {
         if (ATTACK_STRENGTH_TICKER == null) {
@@ -459,7 +400,7 @@ public final class CurseViolence extends Effect {
         try {
             ATTACK_STRENGTH_TICKER.setInt(player, value);
         } catch (IllegalAccessException ignored) {
-            // non-fatal: the swing already happened, we just couldn't set the charge.
+            // non-fatal, the swing happened, we just couldnt set the charge
         }
     }
 

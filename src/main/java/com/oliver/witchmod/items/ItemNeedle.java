@@ -18,8 +18,8 @@ import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
 /**
- * right-click a needle with a bound doll held to jab the target ({@code witchmod:voodoo} damage, armour-scaling,
- * no knockback). spends the needle + some doll durability. can also be right-clicked onto the doll in the gui.
+ * jab a needle with a bound doll held and the target feels it. voodoo damage, scales with armour, no knockback. costs
+ * the needle and some doll durability
  */
 public final class ItemNeedle extends Item {
     public ItemNeedle(Properties properties) {
@@ -40,7 +40,7 @@ public final class ItemNeedle extends Item {
 
         ItemStack doll = ItemVoodooDoll.findBoundDoll(caster);
         if (doll.isEmpty()) {
-            return InteractionResultHolder.fail(needle); // no doll — nothing happens
+            return InteractionResultHolder.fail(needle);  // no doll, nothing happens
         }
         PlayerEssenceData bound = doll.get(WitchModDataComponents.BOUND_PLAYER);
         ServerPlayer target = caster.getServer().getPlayerList().getPlayer(bound.playerId());
@@ -49,7 +49,6 @@ public final class ItemNeedle extends Item {
             return InteractionResultHolder.fail(needle);
         }
 
-        // the jab (FX on the victim handled inside voodooHurt) + a camera jolt on the caster.
         ItemVoodooDoll.voodooHurt(target, caster, (float) (double) Config.VOODOO_NEEDLE_BASE_DAMAGE.get());
         ItemVoodooDoll.casterShake(caster);
 

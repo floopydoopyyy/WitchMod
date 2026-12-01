@@ -13,13 +13,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * main Character's looping battle theme, following a powered-up player. Everyone nearby hears it, not just the
- * protagonist. The supplied track is stereo, which OpenAL can't positionally attenuate, so the volume is faded
- * MANUALLY by distance each tick (full at the source, silent past {@code mainCharMusicRange}). A looping
- * tickable instance so it stops the instant the tier drops to 0 (the server's sticky window keeps it up ~4s
- * after the crowd thins).
- */
+/** main character's looping battle theme, following a powered up player. everyone nearby hears it */
 @OnlyIn(Dist.CLIENT)
 public final class MainCharSoundInstance extends AbstractTickableSoundInstance {
     private final Player source;
@@ -30,12 +24,11 @@ public final class MainCharSoundInstance extends AbstractTickableSoundInstance {
         this.looping = true;
         this.delay = 0;
         this.pitch = 1.0F;
-        this.relative = true;             // volume is driven manually, so keep it centred on the listener
+        this.relative = true;              // volume's done by hand, so keep it on the listener
         this.attenuation = Attenuation.NONE;
         this.volume = computeVolume();
     }
 
-    /** whether this source should still have a theme playing. */
     static boolean shouldPlay(Player source) {
         return source.isAlive() && !source.isRemoved()
                 && source.getData(WitchModAttachments.MAINCHAR_TIER) > 0;

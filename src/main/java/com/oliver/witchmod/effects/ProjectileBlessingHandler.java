@@ -23,28 +23,20 @@ import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * the archery blessings' shared projectile code: dexterous speeds the draw (both sides), hawk guy bends a marked
- * shot toward its target each tick, forgiveness's near-miss assist, and the aim helpers. the launch-time parts
- * are {@code onProjectileLaunched} hooks on {@code BlessingDexterous} / {@code BlessingHawkGuy}.
+ * shared projectile code for the archery blessings. dexterous draws faster, hawk guy homes, forgiveness gets a bigger
+ * hitbox
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class ProjectileBlessingHandler {
     private ProjectileBlessingHandler() {}
 
-    /**
-     * Steady Hands: draw a bow / load a crossbow quicker by crediting extra charge ticks each use tick.
-     * <b>Runs on BOTH sides</b> (gated on the SYNCED flag, not {@code isActive}) so the client speeds up the
-     * visible draw to match the server — otherwise the animation looks normal but the shot fires at full power,
-     * which reads as broken.
-     */
     @SubscribeEvent
     static void onUseTick(LivingEntityUseItemEvent.Tick event) {
         if (!(event.getEntity() instanceof Player player)
                 || player.getData(WitchModAttachments.DEXTEROUS_ACTIVE) < 0) {
             return;
         }
-        // dexterous (renamed from Steady Hands): quicker bow/crossbow charge AND quicker eat / drink / shield
-        // raise — all run through the item-use duration, so crediting extra ticks each tick speeds them all.
+        // dexterous: quicker bow/crossbow, and quicker eating, drinking and shield raising
         net.minecraft.world.item.UseAnim anim = event.getItem().getUseAnimation();
         boolean speedUp = event.getItem().getItem() instanceof BowItem
                 || event.getItem().getItem() instanceof CrossbowItem
@@ -59,30 +51,26 @@ public final class ProjectileBlessingHandler {
         }
     }
 
-    /** hawk Guy: each tick, bend a marked AIRBORNE projectile toward its target (speed-preserving). */
     @SubscribeEvent
     static void onProjectileTick(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Projectile projectile) || projectile.level().isClientSide()) {
             return;
         }
-        // forgiveness: YOUR projectiles have an enlarged effective hitbox — curve onto an entity whose 40%-bigger
-        // box the shot was about to pass through, so near-misses connect. Only the shooter's own shots benefit.
+        // forgiveness: bigger effective hitbox on your projectiles
         if (projectile.getDeltaMovement().lengthSqr() > 0.02 * 0.02
                 && projectile.getOwner() instanceof ServerPlayer shooter
                 && EffectManager.isActive(shooter, Blessings.FORGIVENESS)) {
             LivingEntity near = forgivenessTarget(projectile, shooter);
             if (near != null) {
                 steer(projectile, near.getBoundingBox().getCenter(), Config.FORGIVENESS_PROJECTILE_STEER.get());
-                Blessings.FORGIVENESS.get().markDiscoveredByVictim(shooter); // discover on the first assisted shot
+                Blessings.FORGIVENESS.get().markDiscoveredByVictim(shooter);
             }
         }
         int targetId = projectile.getData(WitchModAttachments.HAWKGUY_TARGET);
         if (targetId < 0) {
             return;
         }
-        // once it's landed/stuck (a stuck arrow has zero velocity) or otherwise stopped, drop the mark so we
-        // don't keep doing entity lookups + distance maths for it every tick for the rest of its life on the
-        // floor. This is the fix for arrows "still tracking on the ground".
+        // landed or stuck, drop the mark
         if (projectile.getDeltaMovement().lengthSqr() < 0.02 * 0.02) {
             projectile.setData(WitchModAttachments.HAWKGUY_TARGET, -1);
             return;
@@ -91,19 +79,14 @@ public final class ProjectileBlessingHandler {
         double maxRange = Config.HAWKGUY_MAX_HOMING_RANGE.get();
         double distSqr = target == null ? 0.0 : projectile.distanceToSqr(target);
         if (target == null || !target.isAlive() || distSqr > maxRange * maxRange) {
-            projectile.setData(WitchModAttachments.HAWKGUY_TARGET, -1); // give up — target gone or too far
+            projectile.setData(WitchModAttachments.HAWKGUY_TARGET, -1);
             return;
         }
-        // homing gets much more BLATANT the further the shot is from its target — gentle up close (where it's
-        // already good), forgiving and sharp far away (where a distant shot needs help curving in).
+        // homing gets way more blatant the further it is from the target
         hawkSteer(projectile, target, hawkGuyHomingStrength(Math.sqrt(distSqr)));
     }
 
-    /**
-     * hawk guy's smarter homing: aim at a part of the target the shot can actually see (its middle, else its head or
-     * feet); none visible — it's behind cover — fly on as fired rather than bury itself in the wall. and never take a
-     * bend that would run it into a block its own path would have cleared (easing off, then not at all).
-     */
+    /** aims at a part of the target it can actually see */
     private static void hawkSteer(Projectile projectile, Entity target, double strength) {
         Vec3 from = projectile.position();
         net.minecraft.world.phys.AABB box = target.getBoundingBox();
@@ -116,14 +99,14 @@ public final class ProjectileBlessingHandler {
             }
         }
         if (aim == null) {
-            return; // behind cover: fly on as fired
+            return;  // behind cover, fly on as fired
         }
         Vec3 before = projectile.getDeltaMovement();
         double speed = before.length();
         if (speed < 1.0E-3) {
             return;
         }
-        // look a few ticks ahead: would the bend hit a block the straight path wouldn't?
+        // would the bend hit a block the straight path wouldnt
         Vec3 lookAhead = before.normalize().scale(Math.max(1.5, speed * 3.0));
         boolean straightClear = clear(projectile, from, from.add(lookAhead));
         for (double s = strength; s > 0.02; s *= 0.5) {
@@ -140,13 +123,11 @@ public final class ProjectileBlessingHandler {
         }
     }
 
-    /** no block between {@code a} and {@code b} (for the projectile). */
     private static boolean clear(Projectile projectile, Vec3 a, Vec3 b) {
         return projectile.level().clip(new ClipContext(a, b, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, projectile)).getType()
                 == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
-    /** hawk Guy: per-tick homing strength, lerped from the close value up to the far value across the distance band. */
     private static double hawkGuyHomingStrength(double distance) {
         double near = Config.HAWKGUY_HOMING_STRENGTH.get();
         double far = Config.HAWKGUY_HOMING_STRENGTH_FAR.get();
@@ -156,7 +137,6 @@ public final class ProjectileBlessingHandler {
         return Mth.lerp(t, near, far);
     }
 
-    /** forgiveness: the nearest living entity whose ENLARGED box the projectile's forward path is about to cross. */
     private static LivingEntity forgivenessTarget(Projectile p, ServerPlayer shooter) {
         Vec3 vel = p.getDeltaMovement();
         double speed = vel.length();
@@ -164,8 +144,7 @@ public final class ProjectileBlessingHandler {
             return null;
         }
         Vec3 pos = p.position();
-        // look ahead a few TICKS of travel, not a fixed 2.5 blocks — a fast arrow covers ~3 blocks/tick, so a
-        // fixed short look-ahead almost never catches it. This is what makes Forgiveness actually assist arrows.
+        // a few ticks of travel ahead, fast arrows cover ~3 blocks a tick
         double lookAhead = Math.max(2.5, speed * Config.FORGIVENESS_PROJECTILE_LOOKAHEAD_TICKS.get());
         Vec3 to = pos.add(vel.normalize().scale(lookAhead));
         double baseInflate = Config.FORGIVENESS_HITBOX_INFLATE.get();
@@ -173,7 +152,7 @@ public final class ProjectileBlessingHandler {
         double bestD = Double.MAX_VALUE;
         for (LivingEntity e : p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(lookAhead + 1.0),
                 e -> e != shooter && e.isAlive() && e.isPickable() && !e.isSpectator())) {
-            double inf = Math.max(baseInflate, e.getBbWidth() * 0.2); // ~40% wider, with a floor that helps babies
+            double inf = Math.max(baseInflate, e.getBbWidth() * 0.2);
             if (e.getBoundingBox().inflate(inf).clip(pos, to).isPresent()) {
                 double d = e.distanceToSqr(pos);
                 if (d < bestD) {
@@ -185,7 +164,6 @@ public final class ProjectileBlessingHandler {
         return best;
     }
 
-    /** the intended target: the living entity most in line with where the shooter is aiming, with clear sight. */
     public static LivingEntity acquireTarget(ServerLevel level, ServerPlayer shooter) {
         double range = Config.HAWKGUY_ACQUIRE_RANGE.get();
         double cosCone = Math.cos(Math.toRadians(Config.HAWKGUY_ACQUIRE_CONE.get()));
@@ -193,7 +171,7 @@ public final class ProjectileBlessingHandler {
         Vec3 look = shooter.getLookAngle();
 
         LivingEntity best = null;
-        double bestDot = cosCone; // must be at least inside the cone to qualify
+        double bestDot = cosCone;
         AABB box = shooter.getBoundingBox().inflate(range);
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e != shooter && e.isAlive() && e.isPickable() && !e.isSpectator())) {
@@ -217,12 +195,11 @@ public final class ProjectileBlessingHandler {
                 ClipContext.Fluid.NONE, shooter)).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
-    /** bend the projectile's velocity toward {@code point}, preserving speed (mirrors the Magnet steer). */
     private static void steer(Projectile projectile, Vec3 point, double strength) {
         Vec3 velocity = projectile.getDeltaMovement();
         double speed = velocity.length();
         if (speed < 1.0E-3) {
-            return; // stuck in a block, or otherwise not moving
+            return;
         }
         Vec3 toTarget = point.subtract(projectile.position());
         if (toTarget.lengthSqr() < 1.0E-4) {
@@ -235,7 +212,7 @@ public final class ProjectileBlessingHandler {
         faceVelocity(projectile, aimed.normalize().scale(speed));
     }
 
-    /** set the projectile's velocity and point its model where it's now heading (or it flies sideways). */
+    /** set velocity and point the model where it's going, or it flies sideways */
     public static void faceVelocity(Projectile projectile, Vec3 result) {
         projectile.setDeltaMovement(result);
         projectile.hasImpulse = true;

@@ -8,9 +8,8 @@ import net.minecraft.core.GlobalPos;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * funnel for who cursed/blessed whom (incl. blocked attempts). each logged cast is pushed at cast time into
- * the nearby Ledger blocks that persist it (see {@link com.oliver.witchmod.blocks.LedgerFeedback#record}) —
- * event-driven, no global store and no per-tick scanning. stores names, not uuids (display only).
+ * funnel for who did what to who, blocked attempts included. pushed straight into nearby ledgers at cast time, no
+ * global store, no scanning. names not uuids since it's just for display
  */
 public final class LedgerLog {
     private LedgerLog() {}
@@ -22,13 +21,12 @@ public final class LedgerLog {
         log(casterName, targetName, effectId, result, gameTime, false);
     }
 
-    /** scribbled entries (the paper modifier) render as an unreadable scrawl. */
+    /** scribbled (paper modifier) shows as scrawl */
     public static void log(Optional<String> casterName, String targetName, ResourceLocation effectId, String result,
                            long gameTime, boolean scribbled) {
         log(casterName, targetName, effectId, result, gameTime, scribbled, null, null);
     }
 
-    /** full entry: {@code pos} is where it happened (for range filtering); both nullable. */
     public static void log(Optional<String> casterName, String targetName, ResourceLocation effectId, String result,
                            long gameTime, boolean scribbled, @Nullable GlobalPos pos, @Nullable String modifier) {
         com.oliver.witchmod.blocks.LedgerFeedback.record(new Entry(casterName, targetName, effectId, result,

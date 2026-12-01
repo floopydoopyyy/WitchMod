@@ -16,9 +16,8 @@ import net.minecraft.world.level.saveddata.SavedData;
 import com.oliver.witchmod.Config;
 
 /**
- * everything the tax man has confiscated, one shared server-wide pot. persisted {@link SavedData} on the
- * overworld — the payday blessing hands it back out, possibly days later to a different player. must never
- * void items (it stops taking when full rather than dropping any).
+ * the tax man's shared server-wide pot of confiscated stuff. saved on the overworld, payday hands it back out, maybe
+ * days later, maybe to someone else. never voids items, it just stops taking when full
  */
 public final class TaxBank extends SavedData {
     private static final String NAME = "witchmod_tax_bank";
@@ -56,53 +55,36 @@ public final class TaxBank extends SavedData {
         return tag;
     }
 
-    /**
-     * Adds a confiscated stack to the pot.
-     *
-     * @return false if the bank is full, in which case NOTHING was stored and the caller must leave the
-     *         items where they are — see {@link #isFull()}
-     */
+    /** false = full, and nothing was taken */
     public boolean deposit(ItemStack stack) {
         if (stack.isEmpty()) {
             return true;
         }
         if (isFull()) {
-            return false; // caller must not take it. Items are NEVER voided here.
+            return false;  // caller must not take it, items are never voided
         }
         held.add(stack.copy());
         setDirty();
         return true;
     }
 
-    /**
-     * <b>⚠ This ceiling exists for MEMORY, not balance, and it must never destroy anything.</b>
-     *
-     * <p>The bank is a persisted list that only ever grows — it is drained solely by the Tax Man BLESSING,
-     * which may not be cast for weeks — so without a cap it would accumulate for the lifetime of the world.
-     * When full, the correct behaviour everywhere is to STOP TAKING: the Taxes curse is refused at the table
-     * and by command, and the Tax Man leaves valuables untouched. Discarding items to make room would be a
-     * silent, unrecoverable loss of somebody's diamonds, and is never acceptable.
-     */
+    /** this cap is for memory not balance, and it must never delete anything */
     public boolean isFull() {
         return held.size() >= Config.TAXES_BANK_CAPACITY.get();
     }
 
-    /** 0..1, how close the bank is to its memory ceiling. */
     public float fullness() {
         return held.size() / (float) Config.TAXES_BANK_CAPACITY.get();
     }
 
-    /** true once it's worth telling an operator that the bank needs emptying. */
     public boolean shouldWarn() {
         return fullness() * 100.0F >= Config.TAXES_BANK_WARN_AT.get();
     }
 
-    /** everything currently held, for the Tax Man blessing to pay back out. */
     public List<ItemStack> contents() {
         return List.copyOf(held);
     }
 
-    /** empties the pot and hands back what was in it. */
     public List<ItemStack> withdrawAll() {
         List<ItemStack> payout = List.copyOf(held);
         held.clear();

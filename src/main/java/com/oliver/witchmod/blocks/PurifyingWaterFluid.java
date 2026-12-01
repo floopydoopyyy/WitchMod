@@ -8,15 +8,10 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 
-/**
- * purifying water's fluids — lowest priority: it refuses to spread into a block already holding any other
- * fluid, so it stops at the edge rather than replacing it. only {@code spreadTo} is overridden; the rest is
- * stock {@link BaseFlowingFluid} configured in {@link WitchModFluids}.
- */
+/** holy water's fluids. lowest priority, it wont spread into any other fluid so it just stops at the edge */
 public final class PurifyingWaterFluid {
     private PurifyingWaterFluid() {}
 
-    /** true if {@code target} already contains a DIFFERENT fluid, so purifying water must not enter it. */
     private static boolean blockedByForeignFluid(BlockState target) {
         FluidState fs = target.getFluidState();
         if (fs.isEmpty()) {

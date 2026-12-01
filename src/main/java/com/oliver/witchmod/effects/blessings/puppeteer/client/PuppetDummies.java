@@ -44,12 +44,14 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetMovem
 import static com.oliver.witchmod.effects.blessings.puppeteer.client.PuppetSenses.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.client.PuppeteerClient.*;
 
-/** puppeteer, client: the dummy mob a puppet is drawn as — kept in step with the player, posed and animated by hand. */
+/**
+ * the dummy mob a puppet's drawn as. kept in step with the player and posed and animated by hand every tick, since a
+ * dummy never ticks itself. this file is basically a list of every mob's little quirks, good luck
+ */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class PuppetDummies {
     private PuppetDummies() {}
 
-    /** a zombie keeps its arms raised this long after a swing, then lowers them back to the normal shamble. */
     static final int ARMS_UP_TICKS = 15;
 
     static final ItemStack TRIDENT = new ItemStack(Items.TRIDENT);
@@ -58,7 +60,6 @@ public final class PuppetDummies {
 
     static final Map<UUID, CompoundTag> LOADED = new HashMap<>();
 
-    /** a polar bear puppet's last growl (client tick), for its rear-up. */
     static final Map<UUID, Integer> BEAR_GROWL = new java.util.HashMap<>();
 
     static final Map<UUID, Integer> LAST_SWING = new HashMap<>();
@@ -73,19 +74,15 @@ public final class PuppetDummies {
 
     static final java.util.Set<UUID> HORSE_LEAPING = new java.util.HashSet<>();
 
-    /** a ghast puppet keeps its mouth open until this tick (just fired). */
     static final Map<UUID, Integer> GHAST_FACE = new HashMap<>();
 
-    /** a breeze puppet plays its shoot animation until this tick (just fired). */
     static final Map<UUID, Integer> BREEZE_SHOT = new HashMap<>();
 
-    /** a camel puppet plays its dash animation until this tick. */
     static final Map<UUID, Integer> CAMEL_DASH = new HashMap<>();
 
-    /** a ravager puppet's remaining roar-animation ticks (set when a roar fires). */
     static final Map<UUID, Integer> RAVAGER_ROAR = new HashMap<>();
 
-    /** runs before the disguise renderer so a puppet always wins. */
+    /** before the disguise renderer so a puppet always wins */
     @SubscribeEvent(priority = EventPriority.HIGH)
     static void onRenderPre(RenderPlayerEvent.Pre event) {
         Player p = event.getEntity();
@@ -95,7 +92,7 @@ public final class PuppetDummies {
         }
         event.setCanceled(true);
         if (isHidden(p) || VillagerBehaviour.stealthed(p)) {
-            return; // a silverfish inside its stone, or a trader that drank invisibility: nothing to see
+            return;  // hidden silverfish or invisible trader, nothing to see
         }
         float pt = event.getPartialTick();
         float bodyYaw = Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot);
@@ -109,7 +106,7 @@ public final class PuppetDummies {
         m.yHeadRotO = headYaw;
         m.setXRot(pitch);
         m.xRotO = pitch;
-        // a shulker sits square on its block: its shell never turns — only its head looks about, as you do
+        // a shulker's shell never turns, only its head looks about
         boolean gridded = m instanceof net.minecraft.world.entity.monster.Shulker;
         if (gridded) {
             bodyYaw = 0.0F;
@@ -123,17 +120,16 @@ public final class PuppetDummies {
         m.yo = p.yo;
         m.zo = p.zo;
         m.setOnGround(p.onGround());
-        // only on a change: a frog's / warden's pose STARTS its animation (tongue, leap, roar, sniff, dig...) each time it's set
+        // only on a change, a pose start kicks off its animation
         net.minecraft.world.entity.Pose mobPose = p.getPose();
         if (m instanceof net.minecraft.world.entity.animal.frog.Frog) {
-            // its tongue as it eats; its long-jump pose in the air
             if (com.oliver.witchmod.effects.blessings.puppeteer.mob.FrogBehaviour.tongueOut(p)) {
                 mobPose = net.minecraft.world.entity.Pose.USING_TONGUE;
             } else if (!p.onGround() && !p.isInWater()) {
                 mobPose = net.minecraft.world.entity.Pose.LONG_JUMPING;
             }
         } else if (m instanceof net.minecraft.world.entity.monster.warden.Warden) {
-            mobPose = com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenBehaviour.pose(p); // roaring, sniffing, digging, emerging
+            mobPose = com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenBehaviour.pose(p);
         }
         if (m.getPose() != mobPose) {
             m.setPose(mobPose);
@@ -141,46 +137,43 @@ public final class PuppetDummies {
         m.attackAnim = p.attackAnim;
         m.oAttackAnim = p.oAttackAnim;
         m.swinging = p.swinging;
-        // burning shows as on the real mob: vanilla wipes a player's fire ticks client-side, so go by the synced flag. a
-        // fire-proof mob (blaze, ghast, magma cube...) never shows flames, as its own isOnFire says.
+        // vanilla wipes a player's fire ticks client side, so go by the shared flag
         m.setSharedFlagOnFire(p.isOnFire());
-        m.hurtTime = p.hurtTime; // the red flinch when the puppet takes a hit
+        m.hurtTime = p.hurtTime;
         m.hurtDuration = p.hurtDuration;
         int hold = p.getData(WitchModAttachments.PUPPET_FUSE);
         boolean recentSwing = p.tickCount - LAST_SWING.getOrDefault(p.getUUID(), -1000) < ARMS_UP_TICKS;
-        // arms: a drowned raises its trident only while charging a throw, a skeleton aims only while drawing its
-        // bow (the vanilla poses — both models key off "aggressive" + the held item), zombies after a swing.
+        // drowned raise the trident only while charging, skeletons aim only while drawing
         if (m instanceof Drowned) {
-            m.setItemSlot(EquipmentSlot.MAINHAND, TRIDENT); // a possessed drowned always has its trident
+            m.setItemSlot(EquipmentSlot.MAINHAND, TRIDENT);
             m.setAggressive(hold > 0);
         } else if (m instanceof net.minecraft.world.entity.monster.AbstractSkeleton
-                && !(m instanceof net.minecraft.world.entity.monster.WitherSkeleton)) { // a wither skeleton keeps its sword
+                && !(m instanceof net.minecraft.world.entity.monster.WitherSkeleton)) {
             if (!m.getMainHandItem().is(Items.BOW)) {
                 m.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
             }
             m.setAggressive(p.isUsingItem());
         } else if (m instanceof net.minecraft.world.entity.monster.piglin.PiglinBrute) {
-            m.setAggressive(true); // always holds the axe out; swings animate it
+            m.setAggressive(true);
         } else if (m instanceof net.minecraft.world.entity.monster.Vindicator) {
-            // arms folded, as the real one stands, until it's fighting: a swing in the last 2s, a lunge charging or running
+            // arms folded like the real one until it's actually fighting
             boolean fighting = p.tickCount - LAST_SWING.getOrDefault(p.getUUID(), -1000) < 40 || hold > 0 || lungeTick(p) >= 0;
             m.setAggressive(fighting);
         } else {
             m.setAggressive(recentSwing);
         }
         if (m instanceof net.minecraft.world.entity.ambient.Bat bat) {
-            bat.setResting(false); // a bat puppet is always on the wing, flapping
+            bat.setResting(false);
             bat.flyAnimationState.animateWhen(true, bat.tickCount);
             bat.restAnimationState.stop();
         }
         if (m instanceof net.minecraft.world.entity.monster.Ghast ghast) {
-            // the open-mouthed charging face while you hold a shot, and for a moment after it flies
-            // the open-mouthed face only as it actually fires (and a moment after) — not while charging
+            // open mouth while holding a shot, and a moment after it fires
             ghast.setCharging(p.tickCount < GHAST_FACE.getOrDefault(p.getUUID(), 0));
         }
         if (m instanceof net.minecraft.world.entity.monster.piglin.Piglin piglin) {
-            piglin.setDancing(PiglinBehaviour.dancing(p)); // a victory dance after a hoglin kill
-            // bartering: gold in its off hand puts it in vanilla's admiring pose
+            piglin.setDancing(PiglinBehaviour.dancing(p));
+            // gold in the off hand = vanilla's admiring pose
             boolean admiring = PiglinBehaviour.bartering(p);
             if (admiring && !piglin.getOffhandItem().is(Items.GOLD_INGOT)) {
                 piglin.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.GOLD_INGOT));
@@ -189,12 +182,10 @@ public final class PuppetDummies {
             }
         }
         if (m instanceof net.minecraft.world.entity.monster.Blaze blaze) {
-            // a blaze in a fight lights up (and its fire shows), like the real one attacking
             ((com.oliver.witchmod.mixin.BlazeAccessor) blaze).witchmodSetCharged(
                     p.getData(WitchModAttachments.PUPPET_RAGE_END) > p.level().getGameTime() || hold > 0);
         }
         if (m instanceof net.minecraft.world.entity.monster.breeze.Breeze breeze) {
-            // its own animations: idling always, drawing breath while a gale charges, the shot on each wind charge
             breeze.idle.startIfStopped(p.tickCount);
             int bs = com.oliver.witchmod.effects.blessings.puppeteer.mob.BreezeBehaviour.state(p);
             if (hold > 0 || bs == com.oliver.witchmod.effects.blessings.puppeteer.mob.BreezeBehaviour.INHALING) {
@@ -219,30 +210,28 @@ public final class PuppetDummies {
             }
         }
         if (m instanceof net.minecraft.world.entity.monster.Evoker evoker) {
-            // arms up while a spell winds up (the spell's id — vanilla's own numbering — in its casting flag)
+            // the spell id in its casting flag, vanilla's numbering
             evoker.getEntityData().set(com.oliver.witchmod.mixin.SpellcasterIllagerAccessor.witchmodSpellKey(),
                     (byte) p.getData(WitchModAttachments.PUPPET_DASH_POWER).intValue());
         }
         if (m instanceof net.minecraft.world.entity.animal.Fox fox) {
-            fox.setIsCrouching(p.isCrouching()); // the stalking crouch
-            fox.setIsPouncing(lungeTick(p) >= 0); // and the pounce
+            fox.setIsCrouching(p.isCrouching());
+            fox.setIsPouncing(lungeTick(p) >= 0);
         }
         if (m instanceof net.minecraft.world.entity.animal.Wolf wolfDummy) {
-            wolfDummy.setInSittingPose(p.isCrouching()); // crouch = sit, like a pet
-            // no visible bristle while frenzied — it's a disguise; the rage shows only in your own faster bite + maul.
+            wolfDummy.setInSittingPose(p.isCrouching());
+            // no visible bristle while frenzied, it's a disguise
         }
         if (m instanceof net.minecraft.world.entity.animal.Cat catDummy) {
-            catDummy.setInSittingPose(p.isCrouching()); // crouch = sit
+            catDummy.setInSittingPose(p.isCrouching());
         }
         if (m instanceof net.minecraft.world.entity.monster.Pillager pillager) {
-            // its own crossbow poses: aimed while held, drawn back while loading
             if (!pillager.getMainHandItem().is(Items.CROSSBOW)) {
                 pillager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
             }
             pillager.setChargingCrossbow(p.isUsingItem());
         }
         if (m instanceof net.minecraft.world.entity.monster.Witch witch) {
-            // the witch's swig: the potion up at her mouth (the one picked on your belt) while you drink
             boolean drinking = WitchBehaviour.drinking(p);
             witch.setUsingItem(drinking);
             witch.setItemSlot(EquipmentSlot.MAINHAND, drinking ? p.getMainHandItem().copy() : ItemStack.EMPTY);
@@ -255,13 +244,12 @@ public final class PuppetDummies {
             }
         }
         if (m instanceof net.minecraft.world.entity.animal.goat.Goat goat) {
-            // head down while charging a ram (or a shriek) and through the ram itself, up again after — its own curve
+            // head down while charging a ram, up again after
             com.oliver.witchmod.mixin.GoatAccessor acc = (com.oliver.witchmod.mixin.GoatAccessor) goat;
             boolean lowering = hold > 0 || lungeTick(p) >= 0;
             acc.witchmodSetLowerHeadTick(Mth.clamp(acc.witchmodGetLowerHeadTick() + (lowering ? 1 : -2), 0, 20));
         }
         if (m instanceof net.minecraft.world.entity.monster.EnderMan) {
-            // enraged: the jaw drops and it shakes, as a real one does when stared at
             m.getEntityData().set(com.oliver.witchmod.mixin.EnderManAccessor.witchmodCreepyKey(), EndermanBehaviour.enraged(p));
         }
         if (m instanceof Creeper creeper) {
@@ -269,16 +257,14 @@ public final class PuppetDummies {
             ((CreeperAccessor) creeper).witchmodSetSwell(hold);
             creeper.getEntityData().set(CreeperAccessor.witchmodPoweredKey(), p.getData(WitchModAttachments.PUPPET_CHARGED));
         }
-        // a fish swims upright in water and lies on its side out of it (the renderer reads its water state); on
-        // land it also writhes, like the disguise fish.
-        // models that read the mob's own motion (dolphin tilt, axolotl swim / walk / lie-still) get the player's.
+        // the renderer reads its water state to swim upright or flop
         m.setDeltaMovement(p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo);
         if (m instanceof net.minecraft.world.entity.animal.Dolphin) {
             DisguiseClient.mirrorWaterState(m, p.isInWater());
         }
         if (m instanceof net.minecraft.world.entity.animal.axolotl.Axolotl axolotl) {
             DisguiseClient.mirrorWaterState(m, p.isInWater());
-            axolotl.setPlayingDead(hold > 0); // flops over belly-up while playing dead
+            axolotl.setPlayingDead(hold > 0);
         }
         boolean flop = false;
         if (m instanceof net.minecraft.world.entity.animal.AbstractFish) {
@@ -286,14 +272,13 @@ public final class PuppetDummies {
             flop = !p.isInWater();
         }
         PoseStack pose = event.getPoseStack();
-        // a killer bunny mid-scrap thrashes about in its fight cloud; a ghast / blaze / breeze winding up a shot trembles
+        // a scrapping bunny thrashes, wind-ups shake a bit
         PuppetType shaker = PuppetType.byId(typeOf(p));
         boolean thrash = hold > 0 && shaker == PuppetType.KILLER_RABBIT;
         boolean tremble = hold > 0 && (shaker == PuppetType.GHAST || shaker == PuppetType.BLAZE
                 || shaker == PuppetType.BREEZE || shaker == PuppetType.SCREAMING_GOAT
                 || shaker == PuppetType.RAVAGER || com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.teleportCharging(p));
-        // a sitting cat/wolf's model tucks down a touch below the feet — a small lift sits it ON the floor without floating
-        // (per-species: the two models tuck by different amounts).
+        // sitting pets tuck a bit below the feet, a small lift puts them on the floor
         boolean sittingCat = m instanceof net.minecraft.world.entity.animal.Cat && p.isCrouching();
         boolean sittingWolf = m instanceof net.minecraft.world.entity.animal.Wolf && p.isCrouching();
         boolean sitting = sittingCat || sittingWolf;
@@ -313,9 +298,8 @@ public final class PuppetDummies {
             pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(Mth.sin(t * 0.9F) * 40.0F));
             pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(Mth.cos(t * 1.1F) * 25.0F));
         } else if (tremble) {
-            // a slight shake that builds as the charge does
             float t = (p.tickCount + pt) * 3.1F;
-            float amount = shaker == PuppetType.PHANTOM ? 0.03F + 0.1F * Math.max(0.0F, com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.hudProgress(p)) // a teleport gathering
+            float amount = shaker == PuppetType.PHANTOM ? 0.03F + 0.1F * Math.max(0.0F, com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.hudProgress(p))
                     : 0.02F + 0.04F * Math.min(1.0F, hold / 30.0F);
             pose.pushPose();
             pose.translate(Mth.sin(t * 1.9F) * amount, Mth.cos(t * 2.3F) * amount * 0.5F, Mth.sin(t * 1.3F + 1.0F) * amount);
@@ -324,7 +308,7 @@ public final class PuppetDummies {
             double lx = Mth.lerp(pt, p.xo, p.getX());
             double lz = Mth.lerp(pt, p.zo, p.getZ());
             pose.pushPose();
-            pose.translate(Math.floor(lx) + 0.5 - lx, 0.0, Math.floor(lz) + 0.5 - lz); // snapped to its block
+            pose.translate(Math.floor(lx) + 0.5 - lx, 0.0, Math.floor(lz) + 0.5 - lz);
         }
         render(Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(m), m, bodyYaw, pt,
                 pose, event.getMultiBufferSource(), event.getPackedLight());
@@ -342,7 +326,6 @@ public final class PuppetDummies {
         renderer.render(m, yaw, pt, pose, buffer, light);
     }
 
-    /** the player wearing {@code dummy}, if it's one of the puppet models, or null. */
     static Player ownerOf(net.minecraft.world.entity.Entity dummy) {
         if (!(dummy instanceof Mob) || dummy.level() == null) {
             return null;
@@ -355,7 +338,6 @@ public final class PuppetDummies {
         return null;
     }
 
-    /** the cached dummy for a possessed player (reloaded whenever the puppet's data changes), or null. */
     static Mob puppetFor(Player p) {
         String type = typeOf(p);
         if (type.isEmpty()) {
@@ -364,7 +346,7 @@ public final class PuppetDummies {
             return null;
         }
         PuppetType puppet = PuppetType.byId(type);
-        EntityType<?> want = puppet == null ? null : puppet.entityType(); // (not byString: the killer rabbit has its own id)
+        EntityType<?> want = puppet == null ? null : puppet.entityType();  // not bystring, the killer rabbit has its own id
         if (want == null) {
             return null;
         }
@@ -380,19 +362,16 @@ public final class PuppetDummies {
         CompoundTag tag = p.getData(WitchModAttachments.PUPPET_DATA);
         if (!tag.isEmpty() && !tag.equals(LOADED.get(p.getUUID()))) {
             try {
-                m.load(tag.copy()); // the real mob's look: armour, held items, wool, baby, charge, profession...
+                m.load(tag.copy());  // the real mob's look: armour, wool, baby, charge, profession...
             } catch (RuntimeException ignored) {
-                // unreadable data just leaves the default look
+                // unreadable data leaves the default look
             }
             LOADED.put(p.getUUID(), tag.copy());
         }
         return m;
     }
 
-    /**
-     * a squid's tentacle pulse and body tilt, as its own aiStep would do it: in water it pulses and leans into its
-     * motion; out of water the tentacles flail and it slumps flat.
-     */
+    /** as its own aistep would, the dummy never ticks */
     static void swimSquid(net.minecraft.world.entity.animal.Squid s, Player p) {
         boolean wet = p.isInWater();
         s.oldTentacleMovement = s.tentacleMovement;
@@ -422,10 +401,7 @@ public final class PuppetDummies {
         }
     }
 
-    /**
-     * a guardian's tail and spikes, as its own aiStep would do it: on land the tail thrashes and the spikes twitch;
-     * swimming, the tail beats and the spikes fold in; holding still (spikes out = thorns), it idles with them raised.
-     */
+    /** same deal */
     static void swishGuardian(GuardianAccessor g, Player p, float horizontal) {
         boolean wet = p.isInWater();
         boolean moving = horizontal + Math.abs(p.getY() - p.yo) > 0.01;
@@ -452,17 +428,13 @@ public final class PuppetDummies {
         }
     }
 
-    /**
-     * an armadillo's curl, as its own tick + setupAnimationStates would run it: its state from the puppet, the time in
-     * that state (which decides what the shell hides), and the roll / peek / unroll animations; {@code peek} replays the
-     * peek out of the shell.
-     */
+    /** as its own tick would run it */
     static void animateArmadillo(net.minecraft.world.entity.animal.armadillo.Armadillo a, Player p, boolean peek) {
         var state = com.oliver.witchmod.effects.blessings.puppeteer.mob.ArmadilloBehaviour.vanillaState(
                 com.oliver.witchmod.effects.blessings.puppeteer.mob.ArmadilloBehaviour.curlState(p));
         com.oliver.witchmod.mixin.ArmadilloAccessor ticks = (com.oliver.witchmod.mixin.ArmadilloAccessor) a;
         if (a.getState() != state) {
-            a.switchToState(state); // (resets its time in the state)
+            a.switchToState(state);  // resets its time in the state
         } else {
             ticks.witchmodSetInStateTicks(ticks.witchmodGetInStateTicks() + 1);
         }
@@ -499,7 +471,7 @@ public final class PuppetDummies {
         }
     }
 
-    /** a chicken's wing flap, as its own aiStep would do it (the dummy is never ticked). */
+    /** the dummy's never ticked so the flap's done by hand */
     static void flap(Chicken c, boolean onGround) {
         c.oFlap = c.flap;
         c.oFlapSpeed = c.flapSpeed;
@@ -511,7 +483,6 @@ public final class PuppetDummies {
         c.flap += c.flapping * 2.0F;
     }
 
-    /** leaving the world: every dummy and its remembered animation state goes. */
     static void clearAll() {
         PUPPETS.clear();
         LOADED.clear();
@@ -523,7 +494,6 @@ public final class PuppetDummies {
         WardenFx.clearAll();
     }
 
-    /** advance each puppet's animations and remember swings / fuse / moves for the next frame. */
     static void tickAnimations(Minecraft mc) {
         PUPPETS.entrySet().removeIf(e -> {
             Player p = mc.level.getPlayerByUUID(e.getKey());
@@ -542,16 +512,15 @@ public final class PuppetDummies {
         });
     }
 
-    /** one puppet's dummy, one tick on: walk cycle, swings, and each mob's own little animations, by hand (it's never ticked). */
     static void animate(Minecraft mc, Player p, Mob m) {
         float dx = (float) (p.getX() - p.xo);
         float dz = (float) (p.getZ() - p.zo);
-        // a sitting cat/wolf holds still — don't drive its walk cycle, or its legs/tail splay out of the sitting curl.
+        // a sitting pet holds still, driving its walk cycle splays its legs
         boolean sittingPet = (m instanceof net.minecraft.world.entity.animal.Cat
                 || m instanceof net.minecraft.world.entity.animal.Wolf) && p.isCrouching();
         float stride = sittingPet ? 0.0F : Math.min((float) Math.sqrt(dx * dx + dz * dz) * 4.0F, 1.0F);
         if (com.oliver.witchmod.effects.blessings.puppeteer.mob.TurtleBehaviour.laying(p)) {
-            stride = 0.6F; // vanilla's laying turtle digs with its flippers: its model drives that off the walk cycle
+            stride = 0.6F;  // a laying turtle digs with its flippers off the walk cycle
         }
         m.walkAnimation.update(stride, 0.4F);
         m.tickCount = p.tickCount;
@@ -559,12 +528,10 @@ public final class PuppetDummies {
         if (p.swinging) {
             LAST_SWING.put(p.getUUID(), p.tickCount);
         }
-        // hoglin / zoglin: the tusk toss plays on each swing and runs down over 10 ticks, like the real one.
         if (m instanceof net.minecraft.world.entity.monster.hoglin.Hoglin hoglin) {
             ((com.oliver.witchmod.mixin.HoglinAccessor) hoglin).witchmodSetAttackAnimationTicks(
                     swingStart ? 10 : Math.max(0, hoglin.getAttackAnimationRemainingTicks() - 1));
         }
-        // iron golem: arms swing up on each attack (10 ticks, like the real one), and it holds out a poppy while offering.
         if (m instanceof net.minecraft.world.entity.animal.IronGolem golem) {
             ((com.oliver.witchmod.mixin.IronGolemAccessor) golem).witchmodSetAttackAnimationTick(
                     swingStart ? 10 : Math.max(0, golem.getAttackAnimationTick() - 1));
@@ -577,11 +544,10 @@ public final class PuppetDummies {
             ((com.oliver.witchmod.mixin.ZoglinAccessor) zoglin).witchmodSetAttackAnimationTicks(
                     swingStart ? 10 : Math.max(0, zoglin.getAttackAnimationRemainingTicks() - 1));
         }
-        // vex: the red charging look (and arm raise) while it winds up / dashes a lunge
         if (m instanceof net.minecraft.world.entity.monster.Vex vex) {
             vex.setIsCharging(lungeTick(p) >= 0);
         }
-        // panda: the pre-sneeze head-tilt and sneeze, and the roll (its own tumble, from rollCounter) — as its tick would
+        // panda: head tilt, sneeze and the roll
         if (m instanceof net.minecraft.world.entity.animal.Panda panda) {
             int sneeze = com.oliver.witchmod.effects.blessings.puppeteer.mob.PandaBehaviour.sneezeCounter(p);
             panda.sneeze(sneeze > 0);
@@ -594,20 +560,16 @@ public final class PuppetDummies {
             rolling.witchmodSetRollAmountO(was);
             rolling.witchmodSetRollAmount(roll >= 0 ? Math.min(1.0F, was + 0.15F) : Math.max(0.0F, was - 0.19F));
         }
-        // strider: shivering (the cold, purple look) out of the warm
         if (m instanceof net.minecraft.world.entity.monster.Strider strider) {
             boolean cold = com.oliver.witchmod.effects.blessings.puppeteer.mob.StriderBehaviour.cold(p);
             if (strider.isSuffocating() != cold) {
                 strider.setSuffocating(cold);
             }
         }
-        // pufferfish: puffed up as far as the puppet is
         if (m instanceof net.minecraft.world.entity.animal.Pufferfish puffer
                 && puffer.getPuffState() != com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.puffLevel(p)) {
             puffer.setPuffState(com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.puffLevel(p));
         }
-        // allay: holds whatever it's carrying out in front, like the real one — its arms come up over 5 ticks as its own
-        // tick would raise them (the item alone just hangs at its side)
         if (m instanceof net.minecraft.world.entity.animal.allay.Allay allay) {
             ItemStack carried = AllayBehaviour.allayHeld(p);
             if (!ItemStack.matches(allay.getMainHandItem(), carried)) {
@@ -629,12 +591,11 @@ public final class PuppetDummies {
             boolean aloft = !p.onGround() && !p.isPassenger();
             parrot.flapSpeed = Mth.clamp(parrot.flapSpeed + (aloft ? 4.0F : -1.0F) * 0.3F, 0.0F, 1.0F);
             parrot.flap += parrot.flapSpeed * 2.0F;
-            parrot.setOnGround(!aloft); // its model flies or stands by this
-            parrot.setInSittingPose(p.isPassenger() || p.isCrouching()); // on a shoulder it sits, as the shoulder parrot does — and when you crouch
+            parrot.setOnGround(!aloft);
+            parrot.setInSittingPose(p.isPassenger() || p.isCrouching());
             parrot.setRecordPlayingNearby(p.blockPosition(), com.oliver.witchmod.effects.blessings.puppeteer.mob.ParrotBehaviour.dancing(p));
         }
         if (m instanceof net.minecraft.world.entity.animal.PolarBear bear) {
-            // rears up for a swipe, and for its warning growl (each growl bumps the action count)
             if (lastAction != null && action != lastAction) {
                 BEAR_GROWL.put(p.getUUID(), p.tickCount);
             }
@@ -650,23 +611,21 @@ public final class PuppetDummies {
             animateArmadillo(armadillo, p, lastAction != null && action != lastAction);
         }
         if (m instanceof net.minecraft.world.entity.animal.Bee bee) {
-            // the angry look while roused, or just after a sting
             boolean angry = com.oliver.witchmod.effects.blessings.puppeteer.mob.BeeBehaviour.angry(p)
                     || p.tickCount - LAST_SWING.getOrDefault(p.getUUID(), -1000) < 20;
             bee.setRemainingPersistentAngerTime(angry ? 40 : 0);
         }
         if (m instanceof net.minecraft.world.entity.animal.sniffer.Sniffer sniffer) {
-            // its own states drive its own animations (sniff, scent, dig, rise, happy)
+            // its own states drive its own animations
             var state = com.oliver.witchmod.effects.blessings.puppeteer.mob.SnifferBehaviour.state(p);
             if (((com.oliver.witchmod.mixin.SnifferInvoker) sniffer).witchmodState() != state) {
                 sniffer.transitionTo(state);
             }
         }
         if (m instanceof net.minecraft.world.entity.monster.warden.Warden warden) {
-            WardenFx.animate(mc, p, warden); // tendrils, heart, swing, boom, dig dust
+            WardenFx.animate(mc, p, warden);
         }
         if (m instanceof net.minecraft.world.entity.monster.Shulker shulker) {
-            // the shell: shut, peeking or wide open, easing between as its own tick does
             com.oliver.witchmod.mixin.ShulkerInvoker shell = (com.oliver.witchmod.mixin.ShulkerInvoker) shulker;
             shell.witchmodSetPeek(com.oliver.witchmod.effects.blessings.puppeteer.mob.ShulkerBehaviour.peek(p));
             shell.witchmodUpdatePeek();
@@ -681,15 +640,13 @@ public final class PuppetDummies {
         if (m instanceof Sheep sheep) {
             SheepAccessor acc = (SheepAccessor) sheep;
             if (lastAction != null && action != lastAction) {
-                sheep.handleEntityEvent((byte) 10); // start the grazing head-dip
+                sheep.handleEntityEvent((byte) 10);
             }
             acc.witchmodSetEatAnimationTick(Math.max(0, acc.witchmodGetEatAnimationTick() - 1));
         }
-        // ghast: its mouth stays open a moment after each fireball (the hold's charging face is set at render)
         if (m instanceof net.minecraft.world.entity.monster.Ghast && lastAction != null && action != lastAction) {
             GHAST_FACE.put(p.getUUID(), p.tickCount + 10);
         }
-        // ravager: the head pokes out over 10 ticks on each swing (the bite), and it rears into a roar when one fires.
         if (m instanceof net.minecraft.world.entity.monster.Ravager ravager) {
             com.oliver.witchmod.mixin.RavagerAccessor acc = (com.oliver.witchmod.mixin.RavagerAccessor) ravager;
             acc.witchmodSetAttackTick(swingStart ? 10 : Math.max(0, acc.witchmodGetAttackTick() - 1));
@@ -697,12 +654,12 @@ public final class PuppetDummies {
             RAVAGER_ROAR.put(p.getUUID(), roar);
             acc.witchmodSetRoarTick(roar);
         }
-        // evoker: while a spell winds up, its arms go up and its spell's coloured sparks rise from its hands (vanilla's look)
         if (m instanceof net.minecraft.world.entity.monster.Evoker) {
             int spell = p.getData(WitchModAttachments.PUPPET_DASH_POWER);
             if (spell > 0) {
                 float[] c = spell == 1 ? new float[] {0.7F, 0.7F, 0.8F} : spell == 3 ? new float[] {0.7F, 0.5F, 0.2F}
-                        : spell == 4 ? new float[] {0.3F, 0.3F, 0.8F} : new float[] {0.4F, 0.3F, 0.35F}; // (4: vanish, the illusioner's blue)
+                        // 4 is vanish, the illusioner's blue
+                        : spell == 4 ? new float[] {0.3F, 0.3F, 0.8F} : new float[] {0.4F, 0.3F, 0.35F};
                 float a = p.yBodyRot * Mth.DEG_TO_RAD + Mth.cos(p.tickCount * 0.6662F) * 0.25F;
                 double handX = Mth.cos(a) * 0.6;
                 double handZ = Mth.sin(a) * 0.6;
@@ -718,7 +675,6 @@ public final class PuppetDummies {
         if (m instanceof net.minecraft.world.entity.monster.breeze.Breeze && lastAction != null && action != lastAction) {
             BREEZE_SHOT.put(p.getUUID(), p.tickCount + 12);
         }
-        // horse / donkey / mule: rears up while you charge a leap and through the leap itself, as a ridden horse does
         if (m instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse) {
             com.oliver.witchmod.mixin.AbstractHorseAccessor acc = (com.oliver.witchmod.mixin.AbstractHorseAccessor) horse;
             boolean airborne = !p.onGround();
@@ -727,12 +683,12 @@ public final class PuppetDummies {
             } else if (!airborne) {
                 HORSE_LEAPING.remove(p.getUUID());
             }
-            // (only once it's actually leaping — a ridden horse doesn't rear while you build the jump)
+            // only once it's actually leaping, a ridden horse doesnt rear while charging
             boolean rearing = HORSE_LEAPING.contains(p.getUUID());
             float stand = acc.witchmodGetStandAnim();
             acc.witchmodSetStandAnimO(stand);
             stand = rearing ? Math.min(1.0F, stand + (1.0F - stand) * 0.4F + 0.05F)
-                    : Math.max(0.0F, stand + ((0.8F * stand * stand * stand - stand) * 0.6F - 0.05F)); // vanilla's curve
+                    : Math.max(0.0F, stand + ((0.8F * stand * stand * stand - stand) * 0.6F - 0.05F));  // vanilla's curve
             acc.witchmodSetStandAnim(stand);
             if (airborne) {
                 WAS_AIRBORNE.add(p.getUUID());
@@ -740,7 +696,6 @@ public final class PuppetDummies {
                 WAS_AIRBORNE.remove(p.getUUID());
             }
         }
-        // slime / magma cube: stretch on take-off, squash on landing, settle in between — its own tick, by hand
         if (m instanceof net.minecraft.world.entity.monster.Slime slime) {
             boolean airborne = !p.onGround();
             boolean was = WAS_AIRBORNE.contains(p.getUUID());
@@ -758,7 +713,6 @@ public final class PuppetDummies {
                 WAS_AIRBORNE.remove(p.getUUID());
             }
         }
-        // rabbit: the hop animation plays from each take-off, like the real one's (10 ticks)
         if (m instanceof net.minecraft.world.entity.animal.Rabbit rabbit) {
             com.oliver.witchmod.mixin.RabbitAccessor acc = (com.oliver.witchmod.mixin.RabbitAccessor) rabbit;
             boolean airborne = !p.onGround();

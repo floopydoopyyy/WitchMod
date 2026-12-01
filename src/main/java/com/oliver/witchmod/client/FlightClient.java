@@ -15,20 +15,18 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * blessing of Flight (client half): while it's active, holding JUMP pulls you up (client-authoritative
- * movement), draining the energy bar. We report the rising state to the server (which owns the energy +
- * the after-hit lockout) only when it changes.
+ * flight, client half. hold jump to rise, sprint to glide forward. tells the server which mode you're in so it can
+ * drain energy
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class FlightClient {
-    private static int lastMode;      // 0 none / 1 push-up / 2 sprint-glide, last reported to the server
-    private static int risingTicks;   // for the ~1s acceleration buildup
-    private static int jumpHeldTicks; // how long jump has been held (a tap = a normal jump, not flight)
-    private static int fullIdleTicks;  // ticks at max energy without flying (bar auto-hides after 2s)
+    private static int lastMode;       // 0 none / 1 rise / 2 glide
+    private static int risingTicks;
+    private static int jumpHeldTicks;
+    private static int fullIdleTicks;
 
     private FlightClient() {}
 
-    /** the bar hides once you've been at full charge and unused for ~2s. */
     public static boolean barHidden() {
         return fullIdleTicks > 40;
     }
@@ -41,7 +39,7 @@ public final class FlightClient {
             return;
         }
         int active = player.getData(WitchModAttachments.FLIGHT_ACTIVE);
-        if (active < 1) { // -1/0 = blessing not active
+        if (active < 1) {
             if (lastMode != 0) {
                 PacketDistributor.sendToServer(new WitchModNetwork.FlightRisePayload(0));
                 lastMode = 0;
@@ -50,8 +48,7 @@ public final class FlightClient {
             fullIdleTicks = 0;
             return;
         }
-        // a bat disguise flies creatively (abilities.flying) — Flight yields to it (DisguiseClient owns the
-        // speed, the server keeps the bar full), so we don't fight it with our own rise/glide push.
+        // a bat disguise flies creatively, flight backs off and lets it
         if (player.getAbilities().flying) {
             if (lastMode != 0) {
                 PacketDistributor.sendToServer(new WitchModNetwork.FlightRisePayload(0));
@@ -63,34 +60,30 @@ public final class FlightClient {
         long now = player.level().getGameTime();
         boolean locked = now < player.getData(WitchModAttachments.FLIGHT_LOCKOUT_END);
         float energy = player.getData(WitchModAttachments.FLIGHT_ENERGY);
-        // jump must be HELD past a short threshold before flight engages — a quick tap is just a normal jump
-        // (no flight, no drain), so you can still hop about and refill on the ground.
+        // jump has to be held past a threshold, a tap's just a jump
         if (mc.options.keyJump.isDown()) {
             jumpHeldTicks++;
         } else {
             jumpHeldTicks = 0;
         }
-        // active == 2 is the depleted lockout: you can't rise until it refills (server flips it back to 1).
+        // 2 = depleted, cant rise till it refills
         boolean canFly = active == 1 && energy > 0.0F && !locked && !player.isSpectator();
         boolean jumpHeld = jumpHeldTicks >= Config.FLIGHT_HOLD_TICKS.get();
         boolean rising = canFly && jumpHeld;
         boolean elytra = player.isFallFlying() && canFly;
         boolean activeElytra = elytra && (jumpHeld || player.isSprinting());
 
-        // auto-hide the bar after 2s at max charge with no flying.
         if (energy >= 1.0F && !rising && !activeElytra) {
             fullIdleTicks++;
         } else {
             fullIdleTicks = 0;
         }
 
-        int mode = 0; // 0 none / 1 push-up / 2 sprint-glide
+        int mode = 0;
         double max = Config.FLIGHT_RISE_SPEED.get();
         int accel = Math.max(1, Config.FLIGHT_ACCEL_TICKS.get());
         if (elytra) {
-            // ENHANCE the elytra rather than override it: hold jump for a SMALL extra lift (so you stop losing
-            // height), hold sprint for a decent forward push. either counts as active flight (drains the bar);
-            // just gliding with neither refuels it (mode 0). keeps the elytra's own momentum.
+            // adds to the elytra rather than overriding it, small extra lift
             Vec3 v = player.getDeltaMovement();
             Vec3 look = player.getLookAngle();
             boolean sprint = player.isSprinting();
@@ -110,12 +103,12 @@ public final class FlightClient {
         } else if (rising) {
             risingTicks++;
             double frac = Math.min(1.0, risingTicks / (double) accel);
-            double rise = max * (0.22 + 0.78 * frac); // slow start, ramping to full over ~1s
+            double rise = max * (0.22 + 0.78 * frac);  // slow start, full after ~1s
             Vec3 v = player.getDeltaMovement();
             boolean moveKey = mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
                     || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown();
             if (player.isSprinting() && moveKey) {
-                // sprinting + a movement key trades upward rise for a fast forward GLIDE along your look direction.
+                // sprint + a movement key trades rise for a fast glide
                 mode = 2;
                 rise *= Config.FLIGHT_SPRINT_RISE_MULT.get();
                 Vec3 look = player.getLookAngle();

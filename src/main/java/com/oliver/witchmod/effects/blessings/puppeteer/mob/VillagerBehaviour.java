@@ -41,29 +41,29 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the villager puppet. */
+/**
+ * the villager and wandering trader. hmm at people (every villager hmms back), run a shop other players can trade at,
+ * panic when hurt (golems come for the culprit), get infected by zombies. the trader can drink invisibility instead
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class VillagerBehaviour implements PuppetBehaviour {
     public static final VillagerBehaviour INSTANCE = new VillagerBehaviour();
 
     private VillagerBehaviour() {}
 
-    // --- villager -----------------------------------------------------------------------------------
-
-    /** villagers due to "hmm" back at you: when, and who. */
     public record Echo(long at, net.minecraft.world.entity.npc.Villager villager) {}
 
     public static final List<Echo> ECHOES = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    /** temporary villagers standing in for a villager puppet's shop → the puppet (see openShop). */
+    /** temporary villagers standing in for a puppet's shop */
     public static final Map<net.minecraft.world.entity.npc.AbstractVillager, UUID> SHOPS = new ConcurrentHashMap<>();
 
     private static final String TILL_KEY = "witchmod_till";
 
-    /** villager: Hmm — and every villager around turns to look at you, then hmms back, one after another. */
+    /** every villager around turns and hmms back, one after another */
     public static void hmm(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
-        // your own voice is the puppet's (a wandering trader keeps its own "hmm"); the villagers that answer are real.
+        // your voice is the puppet's, the trader keeps its own
         level.playSound(null, player.blockPosition(), ambientOf(possessed(player)), SoundSource.PLAYERS, 1.0F, 1.0F);
         double r = Config.PUPPETEER_VILLAGER_HMM_RADIUS.get();
         long now = level.getGameTime();
@@ -75,16 +75,13 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * wandering trader: right-click drinks a potion of invisibility and the puppet vanishes entirely (no model, no
-     * nametag, no bubbles — solid-snake stealth); right-click again opts back out. also makes mobs lose track of you.
-     */
     private static void toggleTraderStealth(ServerPlayer player) {
         boolean on = !player.getData(WitchModAttachments.PUPPET_STEALTH);
         player.setData(WitchModAttachments.PUPPET_STEALTH, on);
         ServerLevel level = player.serverLevel();
         if (on) {
-            player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, -1, 0, false, false, false)); // hidden: no icon, no particles
+            // hidden, no icon, no particles
+            player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, -1, 0, false, false, false));
             level.playSound(null, player.blockPosition(), SoundEvents.WANDERING_TRADER_DRINK_POTION, SoundSource.PLAYERS, 1.0F, 1.0F);
         } else {
             player.removeEffect(MobEffects.INVISIBILITY);
@@ -92,7 +89,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whether a puppet is in wandering-trader stealth (hide the dummy entirely). */
     public static boolean stealthed(Player player) {
         return player.getData(WitchModAttachments.PUPPET_STEALTH);
     }
@@ -109,14 +105,9 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * another player right-clicks a villager puppet: they get its shop — the real villager's trades (it's a stand-in
-     * loaded from the puppet's data), and the emeralds they pay go in the puppet's till.
-     */
     private static void openShop(ServerPlayer puppet, ServerPlayer customer) {
         ServerLevel level = puppet.serverLevel();
         Entity e = EntityType.loadEntityRecursive(puppet.getData(WitchModAttachments.PUPPET_DATA).copy(), level, x -> x);
-        // a villager OR a wandering trader (both are AbstractVillager merchants) can run a shop.
         if (!(e instanceof net.minecraft.world.entity.npc.AbstractVillager shop)) {
             return;
         }
@@ -130,7 +121,7 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
         CompoundTag tag = puppet.getData(WitchModAttachments.PUPPET_DATA);
         if (!tag.contains("Offers")) {
-            // one that never traded rolls its trades on first look — keep them, or they'd re-roll every visit.
+            // one that never traded rolls its trades on first look, keep them or they reroll every visit
             CompoundTag saved = new CompoundTag();
             shop.saveWithoutId(saved);
             if (saved.contains("Offers")) {
@@ -145,7 +136,7 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         level.playSound(null, puppet.blockPosition(), trader ? SoundEvents.WANDERING_TRADER_TRADE : SoundEvents.VILLAGER_TRADE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** a trade at a puppet's shop: its trades / xp carry back into the puppet, and the emeralds paid go in the till. */
+    /** trades and xp carry back into the puppet, emeralds go in its till */
     @SubscribeEvent
     public static void onTrade(net.neoforged.neoforge.event.entity.player.TradeWithVillagerEvent event) {
         UUID owner = SHOPS.get(event.getAbstractVillager());
@@ -179,7 +170,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
                 trader ? SoundEvents.WANDERING_TRADER_YES : SoundEvents.VILLAGER_YES, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** close every customer's shop window for this puppet (it's leaving / changing). */
     private static void closeShops(ServerPlayer puppet) {
         SHOPS.entrySet().removeIf(e -> {
             if (!e.getValue().equals(puppet.getUUID())) {
@@ -192,10 +182,7 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         });
     }
 
-    /**
-     * killed by a zombie, a villager puppet doesn't die: it's infected, and you carry on as a zombie villager (its
-     * profession, trades and till come along — zombie villagers keep them, ready for a cure).
-     */
+    /** killed by a zombie, it gets infected instead and you carry on */
     private static boolean infectVillager(ServerPlayer player, DamageSource source) {
         Entity killer = source.getEntity();
         boolean zombie = killer instanceof Zombie && !(killer instanceof net.minecraft.world.entity.monster.ZombifiedPiglin)
@@ -207,7 +194,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** the infection itself: villager puppet → zombie villager puppet, in place. */
     public static void infect(ServerPlayer player) {
         closeShops(player);
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
@@ -225,10 +211,9 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         player.displayClientMessage(Component.translatable("witchmod.puppeteer.villager_infected").withStyle(ChatFormatting.DARK_GREEN), true);
     }
 
-    /** a villager's takings, taken out of the saved mob on stepping out and paid once your inventory is back. */
+    /** a villager's takings, paid once your inventory's back */
     private static final Map<UUID, Integer> TILL_DUE = EffectState.sessionConcurrent("puppeteer/villager/till_due");
 
-    /** a villager hmms; a wandering trader's right-click drinks its invisibility (or opts back out). */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (type == PuppetType.WANDERING_TRADER) {
@@ -243,7 +228,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a wandering trader's hmm is on the LEFT-click (right-click is its stealth). */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (type == PuppetType.WANDERING_TRADER && Puppets.ready(player)) {
@@ -252,19 +236,16 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a wandering trader doesn't hit anything. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return type != PuppetType.WANDERING_TRADER;
     }
 
-    /** killed by a zombie, a villager carries on as a zombie villager. */
     @Override
     public boolean cheatsDeath(ServerPlayer player, PuppetType type, DamageSource source) {
         return type == PuppetType.VILLAGER && infectVillager(player, source);
     }
 
-    /** a hurt villager / trader panics, and the village's iron golems come for whoever did it. */
     @Override
     public void damaged(ServerPlayer player, PuppetType type, DamageSource source) {
         if (!(source.getEntity() instanceof LivingEntity attacker) || attacker == player) {
@@ -280,7 +261,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** right-clicking a villager / wandering-trader puppet opens its shop (whatever's in your hand). */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (user instanceof ServerPlayer customer && hand == InteractionHand.MAIN_HAND) {
@@ -292,18 +272,17 @@ public final class VillagerBehaviour implements PuppetBehaviour {
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         closeShops(player);
-        if (player.getData(WitchModAttachments.PUPPET_STEALTH)) { // leaving a stealthed trader: drop the invisibility
+        if (player.getData(WitchModAttachments.PUPPET_STEALTH)) {  // leaving a stealthed trader, drop the invisibility
             player.removeEffect(MobEffects.INVISIBILITY);
             player.setData(WitchModAttachments.PUPPET_STEALTH, false);
         }
-        int till = data.getInt(TILL_KEY); // the takings stay with you, not the mob
+        int till = data.getInt(TILL_KEY);  // the takings stay with you, not the mob
         data.remove(TILL_KEY);
         if (till > 0) {
             TILL_DUE.merge(player.getUUID(), till, Integer::sum);
         }
     }
 
-    /** your takings, paid out in emeralds now your inventory is back. */
     @Override
     public void released(ServerPlayer player) {
         Integer due = TILL_DUE.remove(player.getUUID());
@@ -317,7 +296,6 @@ public final class VillagerBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a wandering trader's hmm is on the left-click. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return type == PuppetType.WANDERING_TRADER;

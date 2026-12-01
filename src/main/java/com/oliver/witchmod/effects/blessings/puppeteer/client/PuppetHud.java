@@ -30,17 +30,14 @@ import com.oliver.witchmod.effects.blessings.puppeteer.PuppetMove;
 import com.oliver.witchmod.effects.blessings.puppeteer.PuppetType;
 
 /**
- * puppeteer's hud. while you're a puppet, your hearts / hunger / armour / hotbar are swapped for the puppet's
- * own health ({@link Hearts}); a console-style prompt panel in the bottom-right ({@link Controls}) lists what
- * your buttons do, shows the possession's progress, and — when you have the blessing and look at something
- * possessable — offers "possess". a soul-blue flash marks the moment control is handed over.
+ * puppeteer's hud. your hearts, hunger, armour and hotbar get swapped for the puppet's health and a console style
+ * controls panel bottom right
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class PuppetHud {
     private static final ResourceLocation HEART_CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container");
     private static final ResourceLocation HEART_FULL = ResourceLocation.withDefaultNamespace("hud/heart/full");
     private static final ResourceLocation HEART_HALF = ResourceLocation.withDefaultNamespace("hud/heart/half");
-    /** the vanilla (and mod) layers a puppet doesn't have. */
     private static final Set<ResourceLocation> HIDDEN = Set.of(VanillaGuiLayers.PLAYER_HEALTH, VanillaGuiLayers.ARMOR_LEVEL,
             VanillaGuiLayers.FOOD_LEVEL, VanillaGuiLayers.HOTBAR, VanillaGuiLayers.SELECTED_ITEM_NAME,
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "allergic_hearts"),
@@ -60,7 +57,7 @@ public final class PuppetHud {
     @SubscribeEvent
     static void onLayer(RenderGuiLayerEvent.Pre event) {
         LocalPlayer player = Minecraft.getInstance().player;
-        // (a witch keeps her hotbar — it's her potion belt)
+        // a witch keeps her hotbar, it's her potion belt
         boolean belt = player != null && PuppetType.byId(PuppeteerClient.typeOf(player)) == PuppetType.WITCH
                 && (event.getName().equals(VanillaGuiLayers.HOTBAR) || event.getName().equals(VanillaGuiLayers.SELECTED_ITEM_NAME));
         if (player != null && isPuppet(player) && HIDDEN.contains(event.getName()) && !belt) {
@@ -80,7 +77,6 @@ public final class PuppetHud {
         wasPuppet = puppet;
     }
 
-    /** the puppet's health as hearts, where yours normally sit, with its name above. */
     public static final class Hearts implements LayeredDraw.Layer {
         @Override
         public void render(GuiGraphics g, DeltaTracker deltaTracker) {
@@ -92,7 +88,7 @@ public final class PuppetHud {
             float health = player.getData(WitchModAttachments.PUPPET_HEALTH);
             float max = Math.max(1.0F, player.getData(WitchModAttachments.PUPPET_MAX_HEALTH));
             if (max > com.oliver.witchmod.ClientConfig.puppetHealthBarAbove()) {
-                bar(g, mc, player, health, max, deltaTracker); // a warden's 250 hearts would fill the screen
+                bar(g, mc, player, health, max, deltaTracker);  // a warden's 250 hearts would fill the screen
                 return;
             }
             int hearts = Mth.ceil(max / 2.0F);
@@ -121,7 +117,6 @@ public final class PuppetHud {
             mc.gui.leftHeight += (rows - 1) * rowHeight + 10;
         }
 
-        /** a big puppet's health, minecraft-style: its name, then one heart and the number (a warden's 250 hearts won't fit). */
         private static void bar(GuiGraphics g, Minecraft mc, LocalPlayer player, float health, float max, DeltaTracker delta) {
             int x = g.guiWidth() / 2 - 91;
             int y = g.guiHeight() - 39;
@@ -136,7 +131,6 @@ public final class PuppetHud {
         }
     }
 
-    /** bottom-right, console style: "[Right Button] Rally". also the possession progress and the soul flash. */
     public static final class Controls implements LayeredDraw.Layer {
         private record Line(List<Component> keys, Component action, boolean ready) {}
 
@@ -161,7 +155,7 @@ public final class PuppetHud {
 
             long bindingEnd = player.getData(WitchModAttachments.PUPPET_BINDING_END);
             String type = PuppeteerClient.typeOf(player);
-            if (bindingEnd != seenBindingEnd) { // a new possession: its length is however long it has left now
+            if (bindingEnd != seenBindingEnd) {  // a new possession, its length is whatever's left now
                 seenBindingEnd = bindingEnd;
                 bindingTotal = Math.max(1L, bindingEnd - now);
             }
@@ -174,12 +168,12 @@ public final class PuppetHud {
                 int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
                 if (puppet != null) {
                     PuppetMove move = puppet.move();
-                    // the puppet says what its controls are (PuppetBehaviour.controls); drawn here in your own key names
+                    // the puppet says what its controls are, drawn here in your key names
                     PuppetControls controls = new PuppetControls();
                     try {
                         puppet.behaviour().controls(player, puppet, controls);
                     } catch (IllegalStateException e) {
-                        // the server's config hasn't reached us yet: no control lines this frame
+                        // server config hasnt arrived, no lines this frame
                     }
                     for (PuppetControls.Line control : controls.lines()) {
                         lines.add(line(mc, control, now));
@@ -200,25 +194,25 @@ public final class PuppetHud {
                             case FUSE -> hold / (float) Math.max(1, fuseTicks());
                             case EGG -> Math.min(1.0F, hold / 20.0F);
                             case BEAM -> Math.min(1.0F, hold / (float) Math.max(1, beamTicks()));
-                            case PLAY_DEAD -> -1.0F; // held for as long as you like: nothing to fill
+                            case PLAY_DEAD -> -1.0F;
                             case OFFER -> Math.min(1.0F, hold / (float) Math.max(1, poppyTicks()));
                             case VOLLEY -> Math.min(1.0F, hold / (float) Math.max(1, volleyTicks()));
                             case EMBED -> player.getData(WitchModAttachments.PUPPET_HIDDEN) ? -1.0F
                                     : Math.min(1.0F, hold / (float) Math.max(1, embedTicks()));
-                            case MAUL -> -1.0F; // mid-scrap: no bar
-                            case PERCH, CURL -> -1.0F; // a dance, a curl: nothing to fill
-                            case DIVE -> com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.hudProgress(player); // its teleport
-                            case SHELL -> com.oliver.witchmod.effects.blessings.puppeteer.mob.ShulkerBehaviour.hudProgress(player); // its volley
+                            case MAUL -> -1.0F;
+                            case PERCH, CURL -> -1.0F;
+                            case DIVE -> com.oliver.witchmod.effects.blessings.puppeteer.mob.PhantomBehaviour.hudProgress(player);
+                            case SHELL -> com.oliver.witchmod.effects.blessings.puppeteer.mob.ShulkerBehaviour.hudProgress(player);
                             case WARDEN_BELT -> com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenBehaviour.hudProgress(player);
                             case SNIFF_DIG -> Math.min(1.0F, hold / (float) Math.max(1, com.oliver.witchmod.Config.PUPPETEER_SNIFFER_SEED_TICKS.get()));
                             case LAY_EGGS -> Math.min(1.0F, hold / (float) Math.max(1, com.oliver.witchmod.Config.PUPPETEER_TURTLE_LAY_CHARGE_TICKS.get()));
-                            case PUFF -> com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.puffLevel(player) / 2.0F; // how puffed
+                            case PUFF -> com.oliver.witchmod.effects.blessings.puppeteer.mob.FishBehaviour.puffLevel(player) / 2.0F;
                             case WOLF_MAUL -> PuppetMovement.holdingStill(player) ? -1.0F
                                     : Math.min(1.0F, hold / (float) Math.max(1, com.oliver.witchmod.Config.PUPPETEER_WOLF_MAUL_CHARGE_TICKS.get()));
                             case LUNGE_HEAVY -> Math.min(1.0F, hold / (float) Math.max(1, com.oliver.witchmod.Config.PUPPETEER_VINDICATOR_LUNGE_CHARGE_TICKS.get()));
                             case FIREBALL, BLAZE_VOLLEY, POTION, DASH, RAM, ROAR -> Math.max(0.0F, PuppetCamera.shotCharge(player));
-                            case BREEZE_DASH -> hold > 0 ? Math.max(0.0F, PuppetCamera.shotCharge(player)) : -1.0F; // its gale
-                            case PIGLIN_CALL -> -1.0F; // a tap or a dance: nothing to fill
+                            case BREEZE_DASH -> hold > 0 ? Math.max(0.0F, PuppetCamera.shotCharge(player)) : -1.0F;
+                            case PIGLIN_CALL -> -1.0F;
                             case SPELL -> Math.min(1.0F, hold / (float) com.oliver.witchmod.effects.blessings.puppeteer.mob.EvokerBehaviour
                                     .chargeTicks(com.oliver.witchmod.effects.blessings.puppeteer.mob.EvokerBehaviour.evokerSpell(player)));
                             case MITOSIS -> Math.min(1.0F, hold / (float) Math.max(1, com.oliver.witchmod.Config.PUPPETEER_ALLAY_MITOSIS_CHARGE_TICKS.get()));
@@ -235,14 +229,13 @@ public final class PuppetHud {
                 return;
             }
             g.pose().pushPose();
-            // drawn at 85% size, anchored to the bottom-right corner — present, but out of the way.
+            // 85% size in the corner, there but out of the way
             g.pose().translate(g.guiWidth(), g.guiHeight(), 0.0F);
             g.pose().scale(SCALE, SCALE, 1.0F);
             draw(g, mc.font, lines, Mth.clamp(progress, -1.0F, 1.0F));
             g.pose().popPose();
         }
 
-        /** a control line in your own key names — "[Right Button] Rally" — greyed with the seconds left while it recharges. */
         private static Line line(Minecraft mc, PuppetControls.Line control, long now) {
             List<Component> keys = new ArrayList<>();
             for (PuppetControls.Input input : control.keys()) {
@@ -253,7 +246,6 @@ public final class PuppetHud {
                     : new Line(keys, control.label(), true);
         }
 
-        /** a key cap's text: the key you've bound (or the wheel), held / double-tapped as the control says. */
         private static Component keyName(Minecraft mc, PuppetControls.Input input) {
             Component key = switch (input.key()) {
                 case USE -> mc.options.keyUse.getTranslatedKeyMessage();
@@ -278,7 +270,7 @@ public final class PuppetHud {
                     : new Line(keys, label, true);
         }
 
-        /** draws relative to (0, 0) = the bottom-right corner (the caller translates and scales). */
+        /** relative to the bottom right, caller translates */
         private static void draw(GuiGraphics g, Font font, List<Line> lines, float progress) {
             int lineH = 13;
             int pad = 3;
@@ -303,7 +295,6 @@ public final class PuppetHud {
                     }
                     Component key = line.keys().get(i);
                     int kw = font.width(key) + 6;
-                    // a faint outlined key cap
                     g.fill(x, y, x + kw, y + 1, 0x70FFFFFF);
                     g.fill(x, y + 10, x + kw, y + 11, 0x70FFFFFF);
                     g.fill(x, y, x + 1, y + 11, 0x70FFFFFF);
@@ -337,7 +328,6 @@ public final class PuppetHud {
             return target != null && PuppetType.of(target.getType()) != null;
         }
 
-        /** the possession being shown: its end, and its whole length. */
         private static long seenBindingEnd;
         private static long bindingTotal = 1L;
 

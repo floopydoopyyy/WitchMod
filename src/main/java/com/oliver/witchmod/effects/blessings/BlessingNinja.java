@@ -29,29 +29,21 @@ import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * shadow-quick (statement blessing, sacrificial item BLACK DYE — Ink Sac is taken by Unseen): you move faster,
- * swing far quicker, and can flip a second jump out of thin air. Every swing snaps out with a sharp woosh,
- * and the double jump kicks up a puff of ninja smoke.
- *
- * <p>Speed + attack-speed are attribute modifiers here (transient, self-healed); the double jump, the swing
- * woosh and the smoke FX are client-side ({@code client/ClientCurseHandler}) off the synced
- * {@link WitchModAttachments#NINJA_ACTIVE} flag, since jumps/animation are client-authoritative.
+ * shadow quick. faster, quieter, double jump, swing whoosh, smoke, and your hits barely knock back so you can keep at
+ * them. the movement bits are client side
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingNinja extends Effect {
     public static final ResourceLocation SPEED_ID = EffectUtil.modifierId("blessing_ninja_speed");
     public static final ResourceLocation ATTACK_ID = EffectUtil.modifierId("blessing_ninja_attack");
 
-    /** entityId -> game tick a ninja hit landed on it, so the same-tick knockback hook softens it (mark-then-cut, like Heavy Hitter). */
+    /** entity -> tick a ninja hit it, for the same tick knockback hook */
     private static final Map<Integer, Long> KNOCKBACK_MARK = new HashMap<>();
 
-    /** the ninja just landed a melee hit — mark the victim so the knockback hook cuts its knockback this tick. */
     public static void onMeleeHit(LivingEntity victim) {
         KNOCKBACK_MARK.put(victim.getId(), victim.level().getGameTime());
     }
 
-    /** @return the knockback multiplier for a victim a ninja hit this tick (else 1.0); a melee hit fires two
-     *  knockback events, so this matches by tick rather than removing on first use. */
     public static float knockbackMultiplier(LivingEntity victim) {
         Long tick = KNOCKBACK_MARK.get(victim.getId());
         if (tick == null) {
@@ -79,7 +71,7 @@ public final class BlessingNinja extends Effect {
         if (target.getData(WitchModAttachments.NINJA_ACTIVE) != 1) {
             target.setData(WitchModAttachments.NINJA_ACTIVE, 1);
         }
-        applyModifiers(target); // self-heal the transient modifiers after a death/reload
+        applyModifiers(target);  // self heal after death/reload
     }
 
     @Override
@@ -102,7 +94,7 @@ public final class BlessingNinja extends Effect {
         }
     }
 
-    /** your hits carry much less knockback, unless you also boost knockback (then it's off). */
+    /** unless you're boosting knockback too, then it's off */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         if (target instanceof LivingEntity victim

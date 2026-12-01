@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
-/** the compendium — right-click opens its two-page book ui; purely client-side display, no networking or menu. */
+/** the compendium. right click opens the book, all client side */
 public final class ItemCompendium extends Item {
     public ItemCompendium(Properties properties) {
         super(properties);

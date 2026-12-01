@@ -26,20 +26,21 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.BlazeBehaviour
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SkeletonBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the ghast puppet. */
+/**
+ * the ghast. always flying, slowly. right click one fireball, hold left click to charge a volley. it's huge so
+ * everything hits it
+ */
 public final class GhastBehaviour implements PuppetBehaviour {
     public static final GhastBehaviour INSTANCE = new GhastBehaviour();
 
     private GhastBehaviour() {}
 
-    // --- ghast / blaze / breeze: charged shots ------------------------------------------------------
+    // charged shots for ghast / blaze / breeze
 
-    /** projectile streams in progress (ghast volley, blaze volley) → shots still to come, and the tick of the next one. */
     public record Stream(int left, long next, int interval, boolean enhanced) {}
 
     public static final Map<UUID, Stream> STREAMS = EffectState.sessionConcurrent("puppeteer/ghast/streams");
 
-    /** ghast upkeep: the volley charge (while left-click is held and the volley's ready), and the stream once it fires. */
     private static void tickGhast(ServerPlayer player) {
         if (ATTACK_HELD.contains(player.getUUID()) && ready2(player) && !STREAMS.containsKey(player.getUUID())) {
             int cap = Config.PUPPETEER_GHAST_VOLLEY_CHARGE_TICKS.get();
@@ -52,27 +53,25 @@ public final class GhastBehaviour implements PuppetBehaviour {
         chargeSlow(player);
     }
 
-    /** ghast: right-click — one fireball, straight away (the face and the cry come with it). */
     private static void ghastShot(ServerPlayer player) {
         cooldown(player, Config.PUPPETEER_GHAST_FIREBALL_COOLDOWN_TICKS.get());
         player.serverLevel().levelEvent(null, 1015, player.blockPosition(), 0);
         ghastFireball(player, 0.0F);
     }
 
-    /** the ghast's own fireball (its blast power from the puppet's data), launched clear of its 4-wide body. */
+    /** launched clear of its 4 wide body */
     private static void ghastFireball(ServerPlayer player, float scatter) {
         ServerLevel level = player.serverLevel();
         Vec3 look = scattered(player, scatter);
         int power = Math.max(1, player.getData(WitchModAttachments.PUPPET_DATA).getByte("ExplosionPower"));
         net.minecraft.world.entity.projectile.LargeFireball fireball = new net.minecraft.world.entity.projectile.LargeFireball(level, player, look, power);
-        Vec3 from = player.getEyePosition().add(look.scale(3.0)); // vanilla spawns it 4 out from the ghast's middle
+        Vec3 from = player.getEyePosition().add(look.scale(3.0));  // vanilla spawns it 4 out from the middle
         fireball.setPos(from.x, from.y - 0.5, from.z);
         level.addFreshEntity(fireball);
-        level.levelEvent(null, 1016, player.blockPosition(), 0); // the ghast's shot
+        level.levelEvent(null, 1016, player.blockPosition(), 0);
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /** your aim, nudged up to {@code degrees} off at random (a volley's scatter). */
     public static Vec3 scattered(ServerPlayer player, float degrees) {
         if (degrees <= 0.0F) {
             return player.getLookAngle();
@@ -82,7 +81,6 @@ public final class GhastBehaviour implements PuppetBehaviour {
         return Vec3.directionFromRotation(pitch, yaw);
     }
 
-    /** fires the next shot of a stream when it's due (the ghast's / blaze's volley), following your aim with scatter. */
     public static void tickStream(ServerPlayer player, PuppetType type) {
         Stream stream = STREAMS.get(player.getUUID());
         long now = player.level().getGameTime();
@@ -107,7 +105,6 @@ public final class GhastBehaviour implements PuppetBehaviour {
         tickGhast(player);
     }
 
-    /** one fireball (sets its own cooldown). */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -117,7 +114,6 @@ public final class GhastBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a ghast's left-click is its volley — it has no melee. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
@@ -128,7 +124,6 @@ public final class GhastBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** always flying (a ghast never really lands). */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         Puppets.grantBatFlight(player);
@@ -145,7 +140,6 @@ public final class GhastBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** its 4x4x4 body is what gets hit (and what has to fit). */
     @Override
     public boolean fullWidth(PuppetType type) {
         return true;
@@ -156,13 +150,11 @@ public final class GhastBehaviour implements PuppetBehaviour {
         STREAMS.remove(player.getUUID());
     }
 
-    /** hold left-click: charge the volley. */
     @Override
     public boolean holdsAttack(PuppetType type) {
         return true;
     }
 
-    /** fully charged: the stream goes — and only now the face and the cry. */
     @Override
     public void releaseAttackHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge >= Config.PUPPETEER_GHAST_VOLLEY_CHARGE_TICKS.get() && Puppets.ready2(player) && !STREAMS.containsKey(player.getUUID())) {

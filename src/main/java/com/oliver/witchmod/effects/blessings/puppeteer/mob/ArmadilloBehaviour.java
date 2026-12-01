@@ -30,24 +30,16 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
-/**
- * puppeteer: the armadillo. an armadillo's pace; lured by spider eyes; no bite. drops a scute now and then, and a brush
- * still takes one off you, as from the real one. it's skittish: whatever would scare a real one (the undead, a
- * sprinting or riding player, within its 7x2x7 range) glows for you alone, with a warning in the corner. hold
- * right-click to CURL UP — no cooldown, rooted, vanilla's damage cut ((damage - 1) / 2) and far less knockback — and now
- * and then you peek out. the curl runs through vanilla's states (rolling, scared, unrolling) with their animations;
- * PUPPET_DASH_POWER is the state (synced, for the model); a peek bumps PUPPET_ACTION_COUNT.
- */
+/** the armadillo. armadillo pace, lured by spider eyes, no bite, sheds scutes, hold to curl up */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class ArmadilloBehaviour implements PuppetBehaviour {
     public static final ArmadilloBehaviour INSTANCE = new ArmadilloBehaviour();
 
     private ArmadilloBehaviour() {}
 
-    /** vanilla's states, in id order. */
+    /** vanilla's states in id order */
     public static final int IDLE = 0, ROLLING = 1, SCARED = 2, UNROLLING = 3;
 
-    /** ticks in the current curl state, and when the next scute drops. */
     private static final Map<UUID, Integer> IN_STATE = EffectState.sessionConcurrent("puppeteer/armadillo/in_state");
     private static final Map<UUID, Long> SCUTE_AT = EffectState.sessionConcurrent("puppeteer/armadillo/scute_at");
 
@@ -56,12 +48,11 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
                 ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : IDLE;
     }
 
-    /** rolling up, rolled, or unrolling: the shell's protection (and you can't move). */
     public static boolean curled(Player player) {
         return curlState(player) != IDLE;
     }
 
-    /** vanilla's isScaredBy: the undead, or a sprinting / riding player, within its 7x2x7 box. */
+    /** vanilla's isscaredby: undead, or a sprinting/riding player, within 7x2x7 */
     public static boolean scares(Player armadillo, Entity entity) {
         if (entity == armadillo || !(entity instanceof LivingEntity living) || !living.isAlive()
                 || !armadillo.getBoundingBox().inflate(7.0, 2.0, 7.0).intersects(entity.getBoundingBox())) {
@@ -80,7 +71,7 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        FarmAnimalBehaviour.lure(player, type); // spider eyes draw it in
+        FarmAnimalBehaviour.lure(player, type);
         tickScute(player);
         int state = curlState(player);
         int in = IN_STATE.merge(player.getUUID(), 1, Integer::sum);
@@ -102,23 +93,22 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
                 } else if (state == ROLLING && in > 10) {
                     setState(player, SCARED);
                 } else if (state == SCARED && player.getRandom().nextInt(Math.max(1, Config.PUPPETEER_ARMADILLO_PEEK_CHANCE.get())) == 0) {
-                    // a peek out of the shell, as the real one does when it thinks the coast is clear
+                    // a peek out of the shell, like the real one when it thinks the coast's clear
                     player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.ARMADILLO_PEEK, SoundSource.PLAYERS, 1.0F, 1.0F);
                     Puppets.countAction(player);
                 }
             }
         }
         if (curled(player)) {
-            player.setDeltaMovement(0.0, Math.min(player.getDeltaMovement().y, 0.0), 0.0); // rooted (your client holds you too)
+            player.setDeltaMovement(0.0, Math.min(player.getDeltaMovement().y, 0.0), 0.0);  // rooted, the client holds you too
         }
     }
 
-    /** vanilla's canStayRolledUp: not swimming, not riding or ridden. */
+    /** vanilla's canstayrolledup */
     private static boolean canStayRolledUp(ServerPlayer player) {
         return !player.isInLiquid() && !player.isPassenger() && !player.isVehicle();
     }
 
-    /** a grown armadillo sheds a scute every 5-10 minutes, as the real one does. */
     private static void tickScute(ServerPlayer player) {
         if (player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0) {
             return;
@@ -135,7 +125,7 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** curled: vanilla's damage cut, (damage - 1) / 2. */
+    /** vanilla's damage cut, (damage - 1) / 2 */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (curled(player)) {
@@ -143,7 +133,6 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** curled up, you barely budge when hit. */
     @SubscribeEvent
     static void onKnockback(LivingKnockBackEvent event) {
         if (event.getEntity() instanceof Player player && curled(player)) {
@@ -151,7 +140,7 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a brush takes a scute off a grown one (wearing the brush, as vanilla's does). */
+    /** wears the brush like vanilla's */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (!stack.canPerformAction(net.neoforged.neoforge.common.ItemAbilities.BRUSH_BRUSH)
@@ -166,13 +155,11 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** the curl charges nothing — holding is just being curled. */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return false;
     }
 
-    /** letting go just unrolls (tick): nothing fires. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
     }
@@ -188,7 +175,6 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         SCUTE_AT.remove(player.getUUID());
     }
 
-    /** hold to curl; a warning while something scary's about. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);
@@ -197,7 +183,6 @@ public final class ArmadilloBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a real armadillo's states, for the model. */
     public static Armadillo.ArmadilloState vanillaState(int state) {
         return Armadillo.ArmadilloState.values()[Math.max(0, Math.min(3, state))];
     }

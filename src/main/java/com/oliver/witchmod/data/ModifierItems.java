@@ -5,7 +5,7 @@ import java.util.Optional;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
-/** reverse lookup from a modifier item back to its {@link Modifier}. every modifier reuses a vanilla item. */
+/** modifier item -> modifier lookup. they're all vanilla items */
 public final class ModifierItems {
     private ModifierItems() {}
 
@@ -76,12 +76,10 @@ public final class ModifierItems {
         if (item == Items.ENDER_EYE) {
             return Optional.of(Modifier.EYE_OF_ENDER);
         }
-        // gunpowder / redstone / milk bucket are deliberately not modifiers — they're sacrificial items / the
-        // redstone table mechanic instead (the modifier slot is separate, so no collision)
+        // gunpowder / redstone / milk are deliberately not modifiers
         return Optional.empty();
     }
 
-    /** forward map: the vanilla item representing each modifier (for the compendium). */
     public static Item itemFor(Modifier modifier) {
         return switch (modifier) {
             case CLOCK -> Items.CLOCK;

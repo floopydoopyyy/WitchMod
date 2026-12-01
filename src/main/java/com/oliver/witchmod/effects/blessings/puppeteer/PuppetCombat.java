@@ -38,24 +38,22 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SnowGolemBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: damage in and out — the puppet's own base damage, what it shrugs off, and its health taking the hits. */
+/**
+ * damage in and out for puppets. the puppet's own base damage, what it shrugs off, its health instead of yours, and who
+ * holds grudges against you
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PuppetCombat {
     private PuppetCombat() {}
 
-    /** ticks of "invulnerability" after the puppet takes a hit, like vanilla's, so rapid sources don't shred it. */
+    /** puppet iframes like vanilla's so rapid sources dont shred it */
     private static final int PUPPET_IFRAMES = 10;
 
     public static final Map<UUID, Long> LAST_PUPPET_HIT = EffectState.sessionConcurrent("puppeteer/puppet_combat/last_puppet_hit");
 
-    /** players mid-detonation — their own blast doesn't hurt them (the creeper is spent instead). */
+    /** mid detonation, their own blast doesnt hurt them */
     public static final Set<UUID> EXPLODING = EffectState.sessionSet("puppeteer/puppet_combat/exploding");
 
-    /**
-     * projectiles landing: on a puppet (a breeze bats them back, a snowball stings a blaze), from a puppet (a piglin's
-     * bolts pass through anyone in gold), and the tagged ones puppets fire, which count even after the puppet's been
-     * stepped out of — a breeze's gale bursts big, a llama's spit only ever counts once, a snow golem's snowballs hurt.
-     */
     @SubscribeEvent
     public static void onProjectileImpact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent event) {
         net.minecraft.world.entity.projectile.Projectile projectile = event.getProjectile();
@@ -89,7 +87,7 @@ public final class PuppetCombat {
         if (projectile instanceof net.minecraft.world.entity.projectile.LlamaSpit && projectile.getOwner() instanceof ServerPlayer
                 && struck != null) {
             if (!projectile.getTags().add(HIT_TAG)) {
-                event.setCanceled(true); // already hit something: one spit, one hit
+                event.setCanceled(true);  // one spit, one hit
                 projectile.discard();
                 return;
             }
@@ -99,7 +97,6 @@ public final class PuppetCombat {
         }
     }
 
-    /** an arrow a puppet fires (a stray's slows, a bogged's poisons, a pillager's bolts hit harder). */
     @SubscribeEvent
     public static void onArrowSpawn(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide() || !(event.getEntity() instanceof net.minecraft.world.entity.projectile.Arrow arrow)
@@ -112,11 +109,7 @@ public final class PuppetCombat {
         }
     }
 
-    /**
-     * runs FIRST: sets a puppet's hits to its own base damage (so your blessings/curses then scale THAT), and
-     * swallows damage the puppet is immune to — your own creeper blast, anything mid-possession, what its mob shrugs
-     * off (PuppetBehaviour.incomingDamage: a chicken's fall, a hidden silverfish...), and fire if its mob is fire-proof.
-     */
+    /** runs first so your blessings then scale the mob's damage, not yours */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onDamageFirst(LivingIncomingDamageEvent event) {
         DamageSource source = event.getSource();
@@ -126,13 +119,13 @@ public final class PuppetCombat {
             if (type != null) {
                 PuppetBehaviour behaviour = type.behaviour();
                 if (!behaviour.dealsMelee(attacker, type)) {
-                    event.setCanceled(true); // no direct melee
+                    event.setCanceled(true);
                     return;
                 }
                 float amount = behaviour.meleeDamage(attacker, type, SWING_STRENGTH.remove(attacker.getUUID()));
                 ItemStack weapon = mobWeapon(attacker, attacker.getData(WitchModAttachments.PUPPET_DATA));
                 if (!weapon.isEmpty() && attacker.level() instanceof ServerLevel weaponLevel) {
-                    // the mob's own weapon's damage enchantments (sharpness, smite...) add on, as they would for it
+                    // the mob's weapon enchantments add on like they would for it
                     amount = net.minecraft.world.item.enchantment.EnchantmentHelper.modifyDamage(weaponLevel, weapon, event.getEntity(), source, amount);
                 }
                 event.setAmount(behaviour.finalMeleeDamage(attacker, type, amount));
@@ -152,14 +145,11 @@ public final class PuppetCombat {
         }
         type.behaviour().incomingDamage(player, type, event);
         if (!event.isCanceled() && source.is(DamageTypeTags.IS_FIRE) && type.entityType().fireImmune()) {
-            event.setCanceled(true); // only the truly fire-proof
+            event.setCanceled(true);  // only the truly fire-proof
         }
     }
 
-    /**
-     * runs LAST: whatever survived every other handler (thick skinned, glass cannon, ... have had their say) hits
-     * the puppet's health instead of yours.
-     */
+    /** runs last, after everything else had its go, then it comes off the puppet's health */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDamageLast(LivingIncomingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -185,14 +175,14 @@ public final class PuppetCombat {
         player.level().playSound(null, player.blockPosition(), hurtOf(type), SoundSource.PLAYERS, 1.0F, 1.0F);
         if (health <= 0.0F) {
             if (behaviour.cheatsDeath(player, type, source)) {
-                return; // not dead — carrying on in another form
+                return;  // not dead, carrying on as something else
             }
             release(player, source, false);
             return;
         }
         player.setData(WitchModAttachments.PUPPET_HEALTH, health);
         behaviour.damaged(player, type, source);
-        // the hit has to LOOK like a hit: the red flinch (on the puppet, for everyone — no player "oof") and knockback.
+        // the hit has to look like a hit, the red flinch on the puppet for everyone and no player oof
         player.serverLevel().getChunkSource().broadcastAndSend(player,
                 new net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket(player));
         if (source.getEntity() instanceof LivingEntity attacker && attacker != player) {
@@ -202,7 +192,6 @@ public final class PuppetCombat {
         }
     }
 
-    /** healing (regeneration, blessings, food...) mends the puppet instead of you. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onHeal(LivingHealEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && possessed(player) != null) {
@@ -211,7 +200,6 @@ public final class PuppetCombat {
         }
     }
 
-    /** a puppet's damage landed: its weapon's after-hit enchantments, then whatever its mob does to what it hits. */
     @SubscribeEvent
     public static void onHit(LivingDamageEvent.Post event) {
         if (!(event.getSource().getEntity() instanceof ServerPlayer attacker)) {
@@ -223,13 +211,12 @@ public final class PuppetCombat {
         }
         if (event.getSource().getDirectEntity() == attacker && event.getEntity() != attacker
                 && !SPECIAL_DAMAGE.contains(attacker.getUUID()) && event.getEntity().level() instanceof ServerLevel hitLevel) {
-            // the mob's own weapon's after-hit enchantments (fire aspect...)
             ItemStack weapon = mobWeapon(attacker, attacker.getData(WitchModAttachments.PUPPET_DATA));
             if (!weapon.isEmpty()) {
                 net.minecraft.world.item.enchantment.EnchantmentHelper.doPostAttackEffectsWithItemSource(hitLevel, event.getEntity(), event.getSource(), weapon);
             }
         }
-        // a shot or a special move gives you away too (a plain melee hit is handled on the swing)
+        // a shot or special move gives you away too
         if ((event.getSource().getDirectEntity() != attacker || SPECIAL_DAMAGE.contains(attacker.getUUID()))
                 && event.getEntity() instanceof Mob victim && victim.isAlive()) {
             revealImposter(attacker, victim);
@@ -237,20 +224,15 @@ public final class PuppetCombat {
         type.behaviour().dealtDamage(attacker, type, event);
     }
 
-    /** a mob that saw through your disguise: who it caught, and until when it remembers. */
     private record Reveal(UUID imposter, long until) {}
 
     private static final Map<UUID, Reveal> REVEALED = EffectState.session("puppeteer/combat/revealed");
 
-    /** a puppet's rally / mark: who it's sent its kin after, and until when. */
     private record Rally(UUID target, long until) {}
 
     private static final Map<UUID, Rally> RALLIES = EffectState.sessionConcurrent("puppeteer/combat/rallies");
 
-    /**
-     * {@code player} has rallied its kin against (or marked) {@code target} for {@code ticks}. while that holds, hitting
-     * one of your own kind never gives you away: the rally comes first (a stray beam into a guardian, your own mark).
-     */
+    /** while it runs, hits on your own kind dont turn the rest */
     public static void rallied(ServerPlayer player, Entity target, int ticks) {
         RALLIES.put(player.getUUID(), new Rally(target.getUUID(), player.level().getGameTime() + Math.max(1, ticks)));
     }
@@ -260,11 +242,7 @@ public final class PuppetCombat {
         return rally != null && rally.until() >= player.level().getGameTime();
     }
 
-    /**
-     * you attacked {@code victim}: every mob of its type nearby has seen you for the imposter you are, and turns on you
-     * (as the victim itself does) — puppets or not, monsters normally leave you alone. not while you've a rally or mark
-     * going: that takes priority, always.
-     */
+    /** attack something and every mob of its type nearby clocks you as an imposter */
     static void revealImposter(ServerPlayer player, Mob victim) {
         double r = Config.PUPPETEER_IMPOSTER_RADIUS.get();
         if (r <= 0.0 || !(victim.level() instanceof ServerLevel level) || rallying(player)) {
@@ -280,10 +258,7 @@ public final class PuppetCombat {
         }
     }
 
-    /**
-     * stepping out: everything that was after YOU (the puppet) goes after the mob you've just left instead — they were
-     * fighting that mob, not you. (the imposter grudges are dropped too.)
-     */
+    /** stepping out: everything after you goes after the mob you just left */
     public static void handOverGrudges(ServerPlayer player, LivingEntity body) {
         if (!(player.level() instanceof ServerLevel level)) {
             return;
@@ -306,16 +281,16 @@ public final class PuppetCombat {
         }
     }
 
-    /** {@code mob} goes for {@code target}: target, a neutral's lasting anger, and a brain mob's memories. */
+    /** target, lasting anger for neutrals, and memories for brain mobs */
     private static void turnOn(Mob mob, LivingEntity player, int ticks) {
-        FORCED_TARGET.add(mob.getUUID()); // lets onTarget through even for an Enemy puppet's victim
+        FORCED_TARGET.add(mob.getUUID());  // lets ontarget through for an enemy puppet's victim
         try {
             if (mob instanceof net.minecraft.world.entity.NeutralMob neutral) {
                 neutral.setPersistentAngerTarget(player.getUUID());
                 neutral.startPersistentAngerTimer();
             }
             mob.setTarget(player);
-            // brain-driven mobs (piglins, hoglins...) fight from their memories, not the target field
+            // brain mobs fight from memories, not the target field
             if (mob.getBrain().checkMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET,
                     net.minecraft.world.entity.ai.memory.MemoryStatus.REGISTERED)) {
                 mob.getBrain().setMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET, player);
@@ -330,18 +305,16 @@ public final class PuppetCombat {
         }
     }
 
-    /** whether {@code mob} has seen through {@code player}'s disguise and still remembers. */
     private static boolean revealed(Entity mob, LivingEntity player) {
         Reveal reveal = REVEALED.get(mob.getUUID());
         return reveal != null && reveal.imposter().equals(player.getUUID()) && reveal.until() >= mob.level().getGameTime();
     }
 
-    /** monsters don't hunt you while you're inside a puppet. */
     @SubscribeEvent
     public static void onTarget(LivingChangeTargetEvent event) {
         LivingEntity target = event.getNewAboutToBeSetTarget();
         PuppetType type = target instanceof ServerPlayer player ? possessed(player) : null;
-        // monsters leave a puppet alone — unless it attacked THEM: anything you hit (in survival) fights back.
+        // monsters leave a puppet alone unless it attacked them
         if (type != null && event.getEntity() instanceof Enemy && Config.PUPPETEER_MONSTERS_IGNORE.get()
                 && event.getEntity().getLastHurtByMob() != target
                 && !FORCED_TARGET.contains(event.getEntity().getUUID())
@@ -349,24 +322,18 @@ public final class PuppetCombat {
                 && !(event.getEntity() instanceof Mob mob && hunts(mob, type))) {
             event.setCanceled(true);
         }
-        // an evoker puppet's vexes only go for whoever their master last hit
+        // an evoker's vexes only go for whoever it last hit
         if (event.getEntity() instanceof Mob vex && target != null && !vexAllowed(vex, target)) {
             event.setCanceled(true);
             return;
         }
-        // and some puppets nothing will pick a fight with right now (an axolotl playing dead)
         if (type != null && type.behaviour().untargetable((ServerPlayer) target, type)) {
             event.setCanceled(true);
         }
     }
 
-    /**
-     * a puppet's melee swing (both sides): its mob may not have one, or not right now (PuppetBehaviour.blocksMelee).
-     * whatever it does hit turns on it — and some puppets land the hit their own way (a ravager's delayed bite).
-     */
     @SubscribeEvent
     public static void onAttack(net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) {
-        // (see revealImposter: a rally running means a hit on your own kind doesn't turn the rest)
         Player player = event.getEntity();
         PuppetType type = PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE));
         if (type == null) {
@@ -381,8 +348,7 @@ public final class PuppetCombat {
         if (!(player instanceof ServerPlayer sp)) {
             return;
         }
-        // anything you attack while possessed turns on YOU and keeps the grudge after you unpossess — you were the
-        // attacker. neutral mobs (iron golems, wolves...) get real persistent anger so it sticks, like being hit for real.
+        // anything you attack keeps the grudge after you step out
         if (event.getTarget() instanceof Mob victim) {
             turnOn(victim, sp, Config.PUPPETEER_IMPOSTER_MEMORY_TICKS.get());
             revealImposter(sp, victim);

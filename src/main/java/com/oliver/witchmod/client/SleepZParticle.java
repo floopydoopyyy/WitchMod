@@ -9,8 +9,7 @@ import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.core.particles.SimpleParticleType;
 
 /**
- * the sleep "Z" — drifts slowly UP off a sleeper's head, swaying side to side, fading in then out. Spawned
- * server-side (so every viewer sees it) via {@code level.sendParticles(WitchModParticles.SLEEP_Z, ...)}.
+ * the sleep z. drifts up off a sleeper's head, sways a bit, fades in and out. spawned server side so everyone sees it
  */
 public class SleepZParticle extends TextureSheetParticle {
     private final double swayPhase;
@@ -19,7 +18,7 @@ public class SleepZParticle extends TextureSheetParticle {
     protected SleepZParticle(ClientLevel level, double x, double y, double z, SpriteSet sprites) {
         super(level, x, y, z, 0.0, 0.0, 0.0);
         this.gravity = 0.0F;
-        this.lifetime = 44 + this.random.nextInt(22);          // ~2.2–3.3s
+        this.lifetime = 44 + this.random.nextInt(22);
         this.quadSize = 0.12F + this.random.nextFloat() * 0.07F;
         this.hasPhysics = false;
         this.swayPhase = this.random.nextDouble() * Math.PI * 2.0;
@@ -28,20 +27,19 @@ public class SleepZParticle extends TextureSheetParticle {
         this.gCol = 1.0F;
         this.bCol = 1.0F;
         this.xd = 0.0;
-        this.yd = 0.027;                                        // gentle rise
+        this.yd = 0.027;
         this.zd = 0.0;
         this.pickSprite(sprites);
     }
 
     @Override
     public void tick() {
-        // update the drift BEFORE the move (super.tick moves by xd/yd/zd), so the sway shows this tick.
+        // update the drift before super.tick moves it, so the sway shows this tick
         double t = this.age * 0.22 + this.swayPhase;
         this.xd = Math.cos(t) * this.swayAmount;
         this.zd = Math.sin(t * 0.7) * this.swayAmount * 0.5;
         this.yd = 0.027;
         super.tick();
-        // fade in over the first sixth, hold, then fade out over the last third.
         float frac = (float) this.age / (float) this.lifetime;
         this.alpha = frac < 0.16F ? frac / 0.16F
                 : (frac > 0.62F ? Math.max(0.0F, 1.0F - (frac - 0.62F) / 0.38F) : 1.0F);
@@ -52,7 +50,6 @@ public class SleepZParticle extends TextureSheetParticle {
         return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
     }
 
-    /** client factory registered against {@code WitchModParticles.SLEEP_Z}. */
     public static class Provider implements ParticleProvider<SimpleParticleType> {
         private final SpriteSet sprites;
 

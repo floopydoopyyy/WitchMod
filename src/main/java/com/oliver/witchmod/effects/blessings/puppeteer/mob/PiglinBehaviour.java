@@ -11,8 +11,6 @@ import org.joml.Vector3f;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.DustParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -52,48 +50,47 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the piglin puppet. */
+/**
+ * the piglin. sword or crossbow, tap to rally, dance after a hoglin kill, barter when handed gold (which locks you in
+ * place, very strategic), spares people in gold, scared of soul fire, tattles on chest openers, zombifies outside the
+ * nether
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PiglinBehaviour implements PuppetBehaviour {
     public static final PiglinBehaviour INSTANCE = new PiglinBehaviour();
 
     private PiglinBehaviour() {}
 
-    // --- piglin -------------------------------------------------------------------------------------
-
-    /** who has hit each piglin puppet — anyone in gold among them has broken the truce, and can be fought. */
+    /** anyone in gold among them broke the truce */
     private static final Map<UUID, Set<UUID>> PROVOKED = EffectState.sessionConcurrent("puppeteer/piglin/provoked");
 
-    /** a barter in progress: who paid (they get the loot). PUPPET_RAGE_END is when it finishes — synced, so it's the lock. */
+    /** rage end doubles as when the barter finishes, synced for the hud */
     private static final Map<UUID, UUID> BARTERS = EffectState.sessionConcurrent("puppeteer/piglin/barters");
 
-    /** what scares each piglin puppet right now (the nearest soul fire / zombified piglin), re-scanned every few ticks. */
+    /** rescanned every few ticks */
     private static final Map<UUID, java.util.Optional<Vec3>> PIGLIN_FEAR = EffectState.sessionConcurrent("puppeteer/piglin/piglin_fear");
 
-    /** a piglin puppet locked in a barter (PUPPET_RAGE_END doubles as its end — synced, so the client holds you still). */
+    /** rage end doubles as its end */
     public static boolean bartering(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PIGLIN
                 && player.getData(WitchModAttachments.PUPPET_RAGE_END) > player.level().getGameTime();
     }
 
-    /** dance left from killing a hoglin, in ticks (PUPPET_DASH_POWER doubles as it). */
+    /** dash power doubles as the dance timer */
     public static int danceLeft(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PIGLIN
                 ? player.getData(WitchModAttachments.PUPPET_DASH_POWER) : 0;
     }
 
-    /** right-click held past a tap, with dance left: dancing. */
     public static boolean dancing(Player player) {
         return danceLeft(player) > 0 && player.getData(WitchModAttachments.PUPPET_FUSE) >= Config.PUPPETEER_PIGLIN_HOLD_TICKS.get();
     }
 
-    /** a piglin that came with a crossbow: left-click shoots it, and it has no melee. */
     public static boolean piglinCrossbow(Player player) {
         return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.PIGLIN
                 && player.getMainHandItem().is(Items.CROSSBOW);
     }
 
-    /** piglin upkeep: zombifying outside the nether, fear, alerts, a barter finishing, and the hold / dance. */
     private static void tickPiglin(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         if (tickZombify(player)) {
@@ -122,12 +119,11 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a piglin or a piglin brute — the ones gold-meddling alerts and a rally speak to. */
     static boolean piglinKind(@Nullable PuppetType type) {
         return type == PuppetType.PIGLIN || type == PuppetType.PIGLIN_BRUTE;
     }
 
-    /** outside the nether the clock runs; when it's up you zombify. true if you just did. */
+    /** true if you just did */
     static boolean tickZombify(ServerPlayer player) {
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         if (Config.PUPPETEER_PIGLIN_ZOMBIFIES.get() && !player.serverLevel().dimensionType().piglinSafe()
@@ -139,18 +135,16 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** the rally cry: nearby piglins and brutes go for whatever you're looking at (the caller sets the cooldown). */
     static void rally(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         player.swing(InteractionHand.MAIN_HAND, true);
         level.playSound(null, player.blockPosition(), SoundEvents.PIGLIN_ANGRY, SoundSource.PLAYERS, 2.5F, 0.8F);
         LivingEntity prey = lookTarget(player, Config.PUPPETEER_ZOMBIE_RALLY_RANGE.get());
         answerCall(level, player, prey, player.position(), net.minecraft.world.entity.monster.piglin.AbstractPiglin.class,
-                EntityType.PIGLIN, false, false); // piglins and brutes; nobody's summoned
+                EntityType.PIGLIN, false, false);  // nobody's summoned
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /** let go of right-click: a tap rallies; a hold that was a dance just stops dancing. */
     private static void piglinRelease(ServerPlayer player, int charge) {
         if (bartering(player) || (charge >= Config.PUPPETEER_PIGLIN_HOLD_TICKS.get() && danceLeft(player) > 0) || !ready(player)) {
             return;
@@ -159,7 +153,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         rally(player);
     }
 
-    /** left-click with a crossbow: a bolt, as the real piglin fires (the crossbow's enchantments, piercing etc., apply). */
     private static void piglinShot(ServerPlayer player) {
         if (!ready2(player) || bartering(player)) {
             return;
@@ -177,7 +170,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         player.swing(InteractionHand.MAIN_HAND, true);
     }
 
-    /** outside the nether the piglin (or brute) shakes and becomes a zombified piglin — and so do you (it keeps its weapon). */
     private static void zombifyPiglin(ServerPlayer player) {
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         tag.putString("id", BuiltInRegistries.ENTITY_TYPE.getKey(EntityType.ZOMBIFIED_PIGLIN).toString());
@@ -195,7 +187,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
                 SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** drop every bit of piglin-only state (on zombifying or leaving). */
     static void clearPiglin(ServerPlayer player) {
         PROVOKED.remove(player.getUUID());
         BARTERS.remove(player.getUUID());
@@ -205,7 +196,7 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_DASH_POWER, 0);
     }
 
-    /** soul fire (vanilla's piglin_repellents) and zombified piglins drive a piglin away, as they scare the real thing. */
+    /** vanilla's piglin_repellents */
     private static void piglinFear(ServerPlayer player) {
         double range = Config.PUPPETEER_PIGLIN_FEAR_RANGE.get();
         if (range <= 0.0) {
@@ -237,14 +228,13 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         });
     }
 
-    /** a piglin won't start a fight with someone in gold — only once they've hit it first. */
+    /** only once they've hit it first */
     private static boolean sparedForGold(ServerPlayer piglin, @Nullable Entity target) {
         return possessed(piglin) == PuppetType.PIGLIN && target instanceof LivingEntity living
                 && net.minecraft.world.entity.monster.piglin.PiglinAi.isWearingGold(living)
                 && !PROVOKED.getOrDefault(piglin.getUUID(), Set.of()).contains(living.getUUID());
     }
 
-    /** someone hands you gold: you're locked in place admiring it, then toss them the loot. */
     private static void startBarter(ServerPlayer piglin, Player giver, ItemStack gold) {
         if (bartering(piglin) || piglin.getData(WitchModAttachments.PUPPET_DATA).getBoolean("IsBaby")) {
             return;
@@ -258,7 +248,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         piglin.displayClientMessage(Component.translatable("witchmod.puppeteer.piglin_bartering").withStyle(ChatFormatting.GOLD), true);
     }
 
-    /** done admiring: vanilla's barter loot, tossed to whoever paid (or just ahead, if they've gone). */
     private static void finishBarter(ServerPlayer piglin, UUID giverId) {
         ServerLevel level = piglin.serverLevel();
         net.minecraft.world.level.storage.loot.LootTable table = level.getServer().reloadableRegistries()
@@ -275,7 +264,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** someone opened a chest or broke gold near a piglin (or brute) puppet: it's told, with a trail to them only it can see. */
     private static void alertPiglins(ServerLevel level, Player offender, BlockPos at) {
         double r = Config.PUPPETEER_PIGLIN_ALERT_RADIUS.get();
         if (r <= 0.0) {
@@ -290,17 +278,16 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** an alert's trail (Puppets.tickAlert): gold dust from you to the meddler, and a marker over their head. */
     static void tickAlert(ServerPlayer player) {
         Puppets.tickAlert(player);
     }
 
-    /** opening a chest / barrel / shulker box near a piglin puppet sets it off (as it angers the real ones). */
+    /** opening a chest near a piglin sets it off, like the real one */
     @SubscribeEvent
     public static void onOpenGuarded(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity().isSpectator()
                 || (event.getEntity().isSecondaryUseActive() && !event.getEntity().getMainHandItem().isEmpty())) {
-            return; // (crouching with something in hand places it rather than opening)
+            return;  // crouching with something in hand places it, not opens
         }
         net.minecraft.world.level.block.Block block = level.getBlockState(event.getPos()).getBlock();
         if (block instanceof net.minecraft.world.level.block.ChestBlock || block instanceof net.minecraft.world.level.block.BarrelBlock
@@ -309,7 +296,7 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** breaking gold (vanilla's guarded_by_piglins blocks) near a piglin puppet sets it off. */
+    /** vanilla's guarded_by_piglins blocks */
     @SubscribeEvent
     public static void onBreakGuarded(BlockEvent.BreakEvent event) {
         if (event.getLevel() instanceof ServerLevel level && event.getState().is(net.minecraft.tags.BlockTags.GUARDED_BY_PIGLINS)) {
@@ -317,7 +304,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a piglin puppet that's hit remembers who did it (gold or not, they're fair game now); a barter is cut short. */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPiglinHurt(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer piglin) || possessed(piglin) != PuppetType.PIGLIN) {
@@ -327,7 +313,7 @@ public final class PiglinBehaviour implements PuppetBehaviour {
             PROVOKED.computeIfAbsent(piglin.getUUID(), k -> ConcurrentHashMap.newKeySet()).add(attacker.getUUID());
         }
         if (BARTERS.remove(piglin.getUUID()) != null) {
-            piglin.setData(WitchModAttachments.PUPPET_RAGE_END, 0L); // startled out of it — and the gold's gone
+            piglin.setData(WitchModAttachments.PUPPET_RAGE_END, 0L);  // startled out of it, and the gold's gone
             piglin.serverLevel().playSound(null, piglin.blockPosition(), SoundEvents.PIGLIN_ANGRY, SoundSource.PLAYERS, 1.0F, 1.0F);
         }
     }
@@ -337,13 +323,11 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         tickPiglin(player);
     }
 
-    /** tap: rally; held (with a hoglin kill to its name): dance. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         piglinRelease(player, charge);
     }
 
-    /** a crossbow piglin's left-click is its crossbow. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (piglinCrossbow(player)) {
@@ -351,19 +335,17 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a barter's a stun: no moves, and no stepping out of it either. */
     @Override
     public boolean stunned(ServerPlayer player, PuppetType type) {
         return bartering(player);
     }
 
-    /** no swinging mid-barter or with a crossbow; and it spares anyone in gold who hasn't hit it first. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return bartering(player) || piglinCrossbow(player) || (player instanceof ServerPlayer pig && sparedForGold(pig, target));
     }
 
-    /** gold for a piglin puppet: it HAS to barter — locked in place admiring it (a strategic stun). */
+    /** it has to barter, locked in place admiring it (a strategic stun) */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (!stack.isPiglinCurrency()) {
@@ -375,7 +357,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** a piglin puppet that kills a hoglin earns a victory dance. */
     @Override
     public void killed(ServerPlayer player, PuppetType type, LivingEntity victim) {
         if (victim instanceof net.minecraft.world.entity.monster.hoglin.Hoglin) {
@@ -385,7 +366,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** carries on zombifying where the mob left off. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         Possession.HOGLIN_TIME.put(player.getUUID(), data.getInt("TimeInOverworld"));
@@ -396,7 +376,6 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         clearPiglin(player);
     }
 
-    /** a piglin's bolts pass straight through anyone in gold who hasn't hit it first. */
     @Override
     public void ownProjectileHit(ServerPlayer player, PuppetType type, Projectile projectile, @Nullable Entity struck,
             ProjectileImpactEvent event) {
@@ -405,13 +384,11 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a crossbow piglin's left-click is its crossbow. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;
     }
 
-    /** bartering: just the admiring; else the rally, the dance (once a hoglin's down), and a crossbow on left-click. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         if (bartering(player)) {
@@ -420,7 +397,7 @@ public final class PiglinBehaviour implements PuppetBehaviour {
         } else {
             out.add(tap(Key.USE), "witchmod.puppeteer.action.piglin_rally", PuppetControls.ready(player));
             int dance = danceLeft(player);
-            if (dance > 0) { // earned by killing a hoglin
+            if (dance > 0) {
                 out.add(List.of(hold(Key.USE)), Component.translatable("witchmod.puppeteer.action.piglin_dance", (dance + 19) / 20), 0L);
             }
         }

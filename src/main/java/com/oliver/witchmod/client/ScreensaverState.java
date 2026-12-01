@@ -12,31 +12,13 @@ import net.minecraft.util.RandomSource;
 import com.oliver.witchmod.Config;
 
 /**
- * the screensaver curse's window choreography: every so often the game drops out
- * of fullscreen, <b>slowly</b> shrinks to a window, bounces around the monitor DVD-logo style for a while,
- * then grows back and returns to fullscreen.
- *
- * <p><b>It is episodic, not constant.</b> Roughly {@code DUTY_PERCENT} of the time is spent bouncing and the
- * rest is left completely alone — the idle gap is DERIVED from the duty cycle and the rolled episode length
- * ({@code gap = episode × (100 - duty) / duty}), so retuning episode length keeps the same overall rhythm
- * without also having to retune the gap. A permanently bouncing window stops being funny within a minute and
- * makes the game genuinely unplayable.
- *
- * <p><b>Everything here is deliberately slow and large.</b> The transitions are eased over several seconds
- * and the shrunk window stays over half the monitor. A small window snapping about at speed is a
- * motion-sickness generator rather than a joke, and you still have to be able to play through it.
- *
- * <p>The player's original state — fullscreen or not, and their windowed size and position — is captured
- * when an episode starts and restored when it ends, so the curse never permanently changes their setup.
- * if the monitor can't be queried, every stage no-ops (per spec).
+ * screensaver curse. every so often the game drops out of fullscreen, slowly shrinks, bounces round the monitor like a
+ * dvd logo, then grows back. episodic, not constant, otherwise nobody would keep playing
  */
 public final class ScreensaverState {
     private enum Phase { IDLE, SHRINKING, BOUNCING, GROWING }
 
-    /**
-     * resizes are only pushed every other tick. Each one makes Minecraft rebuild its framebuffer, so doing it
-     * 20x a second for four seconds stutters; at 10/s the easing still reads as smooth.
-     */
+    /** resizes only every other tick, each one rebuilds the framebuffer */
     private static final int RESIZE_EVERY = 2;
 
     private static Phase phase = Phase.IDLE;
@@ -45,14 +27,12 @@ public final class ScreensaverState {
     private static int idleTicks;
     private static int idleTarget = -1;
 
-    // what to put back when the episode ends.
     private static boolean wasFullscreen;
     private static int originX;
     private static int originY;
     private static int originW;
     private static int originH;
 
-    // where this episode shrinks to.
     private static int targetX;
     private static int targetY;
     private static int targetW;
@@ -63,18 +43,16 @@ public final class ScreensaverState {
 
     private ScreensaverState() {}
 
-    /** called every client tick while the curse is active. */
     public static void tick(Minecraft minecraft, RandomSource random) {
         Window window = minecraft.getWindow();
         GLFWVidMode mode = GLFW.glfwGetVideoMode(GLFW.glfwGetPrimaryMonitor());
         if (mode == null) {
-            return; // window manipulation unavailable — no-op per spec
+            return;  // cant manipulate the window here, no-op
         }
 
-        // if the player forces fullscreen mid-bounce, boot straight back out so the effect can keep up (the
-        // bounce needs a floating window). Only during the windowed phases — GROWING restores fullscreen itself.
+        // forcing fullscreen mid-bounce just boots you back out
         if ((phase == Phase.SHRINKING || phase == Phase.BOUNCING) && window.isFullscreen()) {
-            minecraft.options.fullscreen().set(false); // vanilla's option callback does the toggle
+            minecraft.options.fullscreen().set(false);  // vanilla's option callback does the toggle
         }
 
         switch (phase) {
@@ -85,7 +63,6 @@ public final class ScreensaverState {
         }
     }
 
-    /** called when the curse ends — puts the window back however it was found. */
     public static void reset(Minecraft minecraft) {
         if (phase != Phase.IDLE) {
             restoreOriginal(minecraft);
@@ -106,15 +83,13 @@ public final class ScreensaverState {
         idleTicks = 0;
         idleTarget = -1;
 
-        // capture what to restore later, BEFORE anything is changed.
         long handle = window.getWindow();
         wasFullscreen = window.isFullscreen();
         if (GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE) {
-            GLFW.glfwRestoreWindow(handle); // a maximized window can be neither moved nor resized
+            GLFW.glfwRestoreWindow(handle);  // a maximised window cant be moved or resized
         }
         if (wasFullscreen) {
-            // setting the OPTION runs vanilla's own change callback, which does the toggle for us. Calling
-            // toggleFullScreen() as well double-toggles straight back — a real bug this project already hit.
+            // set the option, vanilla's callback toggles it for us
             minecraft.options.fullscreen().set(false);
         }
 
@@ -132,7 +107,7 @@ public final class ScreensaverState {
         double scale = Config.SCREENSAVER_WINDOW_SCALE_PERCENT.get() / 100.0;
         targetW = (int) (mode.width() * scale);
         targetH = (int) (mode.height() * scale);
-        targetX = (mode.width() - targetW) / 2;      // shrink toward the middle, so it doesn't lurch sideways
+        targetX = (mode.width() - targetW) / 2;       // shrink toward the middle so it doesnt lurch
         targetY = (mode.height() - targetH) / 2;
 
         bounceVx = random.nextBoolean() ? 1.0 : -1.0;
@@ -143,12 +118,11 @@ public final class ScreensaverState {
         phaseDuration = Config.SCREENSAVER_TRANSITION_TICKS.get();
     }
 
-    /** eases the window between its original geometry and the shrunk one, in either direction. */
     private static void tickTransition(Window window, GLFWVidMode mode, boolean shrinking) {
         phaseTicks++;
         float raw = Mth.clamp(phaseTicks / (float) phaseDuration, 0.0F, 1.0F);
         float t = shrinking ? raw : 1.0F - raw;
-        float eased = t * t * (3.0F - 2.0F * t);     // smoothstep: slow at both ends
+        float eased = t * t * (3.0F - 2.0F * t);
 
         if (phaseTicks % RESIZE_EVERY == 0 || raw >= 1.0F) {
             applyGeometry(window, mode,
@@ -196,7 +170,7 @@ public final class ScreensaverState {
         GLFW.glfwSetWindowPos(handle, newX, newY);
 
         if (++phaseTicks >= phaseDuration) {
-            // grow back from wherever it drifted to, not from where it started shrinking.
+            // grow back from wherever it drifted to
             targetX = newX;
             targetY = newY;
             targetW = ww[0];
@@ -245,15 +219,12 @@ public final class ScreensaverState {
         return min + (int) (Math.random() * (max - min + 1));
     }
 
-    /**
-     * the gap is derived from the duty cycle rather than configured separately, so the ratio of bouncing to
-     * peace holds no matter how the episode length is retuned.
-     */
+    /** the gap comes from the duty cycle so the ratio stays right */
     private static void scheduleNextEpisode(RandomSource random) {
         int episode = rollEpisodeLength();
         int duty = Config.SCREENSAVER_DUTY_PERCENT.get();
         int gap = (int) (episode * (100.0 - duty) / duty);
-        // A little jitter either way so episodes don't arrive on a countable metronome.
+        // jitter so episodes dont arrive on a metronome
         idleTarget = Math.max(20, (int) (gap * (0.75 + random.nextDouble() * 0.5)));
     }
 }

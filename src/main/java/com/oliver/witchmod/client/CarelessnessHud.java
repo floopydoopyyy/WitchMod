@@ -14,11 +14,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * carelessness (client half): while the curse is active, the vanilla health layer is cancelled and every
- * heart is drawn IDENTICAL and black — so you can't read your health at all. The real value is untouched;
- * you're just blind to it. Off the synced {@link WitchModAttachments#CARELESSNESS_ACTIVE} flag.
- */
+/** carelessness, client half. swaps the health bar for black hearts so you cant tell how you're doing */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class CarelessnessHud {
     private static final ResourceLocation CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container");
@@ -36,14 +32,14 @@ public final class CarelessnessHud {
         if (player == null || player.getData(WitchModAttachments.CARELESSNESS_ACTIVE) < 0) {
             return;
         }
-        // match vanilla's own survival-HUD gate (no hearts in creative/spectator).
+        // match vanilla's survival hud gate
         if (mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
             return;
         }
-        event.setCanceled(true); // take over the health bar
+        event.setCanceled(true);
 
         GuiGraphics g = event.getGuiGraphics();
-        int hearts = Math.min(100, Mth.ceil(player.getMaxHealth() / 2.0F)); // cap absurd max-health rows
+        int hearts = Math.min(100, Mth.ceil(player.getMaxHealth() / 2.0F));  // cap absurd max health
         int left = g.guiWidth() / 2 - 91;
         int top = g.guiHeight() - 39;
         for (int i = 0; i < hearts; i++) {
@@ -51,7 +47,7 @@ public final class CarelessnessHud {
             int y = top - (i / 10) * 10;
             g.blitSprite(CONTAINER, x, y, 9, 9);
             g.setColor(0F, 0F, 0F, 1F);
-            g.blitSprite(FULL, x, y, 9, 9); // the red heart, tinted pure black
+            g.blitSprite(FULL, x, y, 9, 9);
             g.setColor(1F, 1F, 1F, 1F);
         }
     }

@@ -5,7 +5,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import net.minecraft.world.entity.animal.Sheep;
 
-/** puppeteer: drives the client-side sheep puppet's grazing animation (it's never ticked, so we count it down). */
+/** puppeteer: the sheep puppet's grazing animation, counted down by hand */
 @Mixin(Sheep.class)
 public interface SheepAccessor {
     @Accessor("eatAnimationTick")

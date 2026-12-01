@@ -9,9 +9,8 @@ import net.minecraft.world.phys.Vec3;
 import com.oliver.witchmod.Config;
 
 /**
- * broken bonds' "i'm done with you" ai — when a mob's hate meter maxes it untames and storms a good distance
- * from where it snapped. time-limited and flees a remembered point (not a live player, since it's now
- * ownerless); goes dormant when the timer runs out.
+ * broken bonds' "i'm done with you" ai. the pet untames and storms off from where it snapped, on a timer. flees a
+ * remembered spot not a player since it's ownerless now
  */
 public final class BrokenBondsFleeGoal extends Goal {
     private static final int REPATH_INTERVAL = 10;

@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import com.oliver.witchmod.effects.blessings.puppeteer.PuppetSteps;
 
-/** puppeteer / disguise: a puppet's footsteps are its mob's, and a disguised player kicks up no sprinting dust. */
+/** puppeteer / disguise: puppet footsteps are the mob's, and disguised players kick up no sprint dust */
 @Mixin(Entity.class)
 public abstract class EntityStepMixin {
     @Inject(method = "walkingStepSound", at = @At("HEAD"), cancellable = true)

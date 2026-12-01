@@ -1,6 +1,5 @@
 package com.oliver.witchmod.effects.blessings;
 
-import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import net.minecraft.core.BlockPos;
@@ -17,10 +16,8 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * blessing of Spelunking (TORCH): a miner's sixth sense. Every {@code spelunkingIntervalTicks} it scans the
- * blocks around you and, for YOUR EYES ONLY, marks every ore with a floating coloured mote that shows through
- * stone (colour-coded by ore) — so you can beeline for the good stuff. Reuses Sonar's per-player particle
- * trick (a {@link ClientboundLevelParticlesPacket} sent only down the caster's connection).
+ * a miner's sixth sense. every so often it scans around you and marks every ore with a glowing mote that shows through
+ * stone, colour coded, your eyes only
  */
 public final class BlessingSpelunking extends Effect {
     public BlessingSpelunking() {
@@ -43,12 +40,6 @@ public final class BlessingSpelunking extends Effect {
         }
     }
 
-    /**
-     * scan a box of the given radius around the player and paint each ore with a colour-coded, see-through mote
-     * sent ONLY to that player. Shared so the Sonar blessing can reveal ores in its big radius too.
-     *
-     * @return true if any ore was marked.
-     */
     public static boolean markOresAround(ServerPlayer target, int radius, int count) {
         ServerLevel level = target.serverLevel();
         BlockPos centre = target.blockPosition();
@@ -61,16 +52,13 @@ public final class BlessingSpelunking extends Effect {
             }
             DustParticleOptions dust = oreColour(state);
             double cx = p.getX() + 0.5, cy = p.getY() + 0.5, cz = p.getZ() + 0.5;
-            // A dense, bright cluster ON the ore...
             target.connection.send(new ClientboundLevelParticlesPacket(dust, true,
                     cx, cy, cz, 0.32F, 0.32F, 0.32F, 0.0F, 8 + count));
-            //...plus a short rising WISP above it, so it stands out as a clear beacon through the stone.
             for (int h = 0; h < 3; h++) {
                 target.connection.send(new ClientboundLevelParticlesPacket(dust, true,
                         cx, cy + 0.6 + h * 0.5, cz, 0.05F, 0.05F, 0.05F, 0.0F, 1));
             }
-            // GLOW + END_ROD render FULL-BRIGHT (unaffected by block light), so the ore stays obvious in a
-            // pitch-black cave where the tinted dust would otherwise be too dark to see.
+            // glow and end rod render full bright so they show in a pitch black cave
             target.connection.send(new ClientboundLevelParticlesPacket(net.minecraft.core.particles.ParticleTypes.GLOW,
                     true, cx, cy, cz, 0.25F, 0.25F, 0.25F, 0.0F, 3));
             target.connection.send(new ClientboundLevelParticlesPacket(net.minecraft.core.particles.ParticleTypes.END_ROD,
@@ -80,37 +68,36 @@ public final class BlessingSpelunking extends Effect {
         return any;
     }
 
-    /** colour-code the mote by the ore so you can tell diamonds from coal at a glance. */
     private static DustParticleOptions oreColour(BlockState state) {
         String id = state.getBlockHolder().unwrapKey().map(k -> k.location().getPath()).orElse("");
         if (id.contains("diamond")) {
-            return dust(0.35F, 0.95F, 0.95F); // cyan
+            return dust(0.35F, 0.95F, 0.95F);
         }
         if (id.contains("emerald")) {
-            return dust(0.25F, 0.95F, 0.4F);  // green
+            return dust(0.25F, 0.95F, 0.4F);
         }
         if (id.contains("gold")) {
-            return dust(1.0F, 0.85F, 0.2F);   // gold
+            return dust(1.0F, 0.85F, 0.2F);
         }
         if (id.contains("redstone")) {
-            return dust(1.0F, 0.2F, 0.2F);    // red
+            return dust(1.0F, 0.2F, 0.2F);
         }
         if (id.contains("lapis")) {
-            return dust(0.25F, 0.4F, 1.0F);   // blue
+            return dust(0.25F, 0.4F, 1.0F);
         }
         if (id.contains("copper")) {
-            return dust(0.95F, 0.5F, 0.25F);  // orange
+            return dust(0.95F, 0.5F, 0.25F);
         }
         if (id.contains("iron")) {
-            return dust(0.9F, 0.8F, 0.7F);    // tan
+            return dust(0.9F, 0.8F, 0.7F);
         }
         if (id.contains("coal")) {
-            return dust(0.4F, 0.4F, 0.4F);    // grey
+            return dust(0.4F, 0.4F, 0.4F);
         }
-        return dust(0.85F, 0.75F, 0.5F);      // amber default (quartz/other)
+        return dust(0.85F, 0.75F, 0.5F);
     }
 
     private static DustParticleOptions dust(float r, float g, float b) {
-        return new DustParticleOptions(new Vector3f(r, g, b), 1.7F); // bigger motes = far easier to spot
+        return new DustParticleOptions(new Vector3f(r, g, b), 1.7F);
     }
 }

@@ -15,10 +15,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * echo shard modifier — delays a cast's onset by a few minutes via a simple server-time queue. target/caster
- * are resolved by uuid at fire time, so it survives them moving and just lapses if the target logged out.
- */
+/** echo shard's delayed onset, a simple server time queue */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class DelayedCasts {
     private DelayedCasts() {}
@@ -51,7 +48,7 @@ public final class DelayedCasts {
             it.remove();
             ServerPlayer target = server.getPlayerList().getPlayer(p.target());
             if (target == null) {
-                continue; // target logged off — the delayed cast simply lapses
+                continue;  // target logged off, it just lapses
             }
             ServerPlayer caster = p.caster() == null ? null : server.getPlayerList().getPlayer(p.caster());
             EffectManager.holderOf(p.effectId()).ifPresent(holder ->

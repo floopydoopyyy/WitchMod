@@ -19,7 +19,10 @@ import com.oliver.witchmod.synergy.Synergies;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Possession.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetCombat.*;
 
-/** puppeteer: the creeper puppet. */
+/**
+ * the creeper. hold right click to fuse, let go to wind back down, full and it goes off. charged if lightning hits it.
+ * you're spent afterwards, obviously
+ */
 public final class CreeperBehaviour implements PuppetBehaviour {
     public static final CreeperBehaviour INSTANCE = new CreeperBehaviour();
 
@@ -27,7 +30,6 @@ public final class CreeperBehaviour implements PuppetBehaviour {
 
     public static final ResourceLocation FUSE_SLOW_ID = EffectUtil.modifierId("puppeteer_fuse_slow");
 
-    /** the creeper goes off like a real one (radius from its own data, doubled when charged) and is spent. */
     public static void detonate(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
@@ -53,7 +55,6 @@ public final class CreeperBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the fuse winds up while right-click is held and back down when let go; full, it goes off. */
     private static void tickFuse(ServerPlayer player) {
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         boolean held = Holds.HELD.contains(player.getUUID());
@@ -76,7 +77,6 @@ public final class CreeperBehaviour implements PuppetBehaviour {
 
     @Override
     public void struckByLightning(ServerPlayer player, PuppetType type) {
-        // a possessed creeper struck by lightning becomes charged, just like a real one
         net.minecraft.nbt.CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         tag.putBoolean("powered", true);
         player.setData(WitchModAttachments.PUPPET_DATA, tag);
@@ -84,7 +84,7 @@ public final class CreeperBehaviour implements PuppetBehaviour {
 
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
-        // never called: letting go of a creeper's fuse just lets it wind back down (see Holds.setHeld)
+        // never called, letting go of the fuse just winds it back down
     }
 
     @Override

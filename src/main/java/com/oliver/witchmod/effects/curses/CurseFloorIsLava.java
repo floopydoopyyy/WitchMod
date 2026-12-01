@@ -20,36 +20,18 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * the ground remembers being lava, and it only notices you when you stop. Stand
- * still past the grace period and you start burning — and it gets worse the longer you stand there.
- *
- * <p><b>The grace period and the ramp are doing opposite jobs, and both are necessary.</b> The grace period
- * is what makes the curse survivable to play around: you can still craft, read a sign or dig through a chest.
- * The ramp is what stops it being a flat tax you simply eat — the longer you ignore it the sharper it bites,
- * so it eventually forces you to move rather than merely costing you health. The cap on the ramp then stops
- * an AFK player being executed outright, which would be a disconnect rather than a joke.
- *
- * <p>Damage uses vanilla's own {@code HOT_FLOOR} source — the magma-block one, which is exactly what the
- * sacrificial item is. Fire resistance therefore protects, which is deliberate counterplay rather than an
- * oversight.
- *
- * <p>Movement is measured as real displacement, so turning on the spot doesn't save you. It is deliberately
- * NOT paused while a GUI is open: cowering in your inventory is the exact behaviour the curse exists to
- * punish, and the grace period is already the allowance for legitimate crafting.
+ * the ground remembers being lava and only notices you when you stop. stand still past a grace period and you burn,
+ * worse the longer you stay. the grace makes it fair, the ramp makes standing still a bad idea
  */
 public final class CurseFloorIsLava extends Effect {
-    /** victim -> where they were when they last counted as having moved. */
     private static final Map<UUID, Vec3> ANCHOR = EffectState.session("floor_is_lava/anchor");
-    /** victim -> ticks spent stationary since that anchor. */
     private static final Map<UUID, Integer> STILL_TICKS = EffectState.session("floor_is_lava/still_ticks");
-    /** victim -> how many consecutive burns they've taken, which drives the ramp. */
     private static final Map<UUID, Integer> BURNS = EffectState.session("floor_is_lava/burns");
 
     public CurseFloorIsLava() {
         super(EffectCategory.CURSE, EffectCostTier.MAJOR, 55, () -> Items.MAGMA_BLOCK);
     }
 
-    /** you find out the first time the floor bites (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -72,7 +54,7 @@ public final class CurseFloorIsLava extends Effect {
         UUID id = target.getUUID();
         Vec3 anchor = ANCHOR.get(id);
         if (anchor == null) {
-            reset(target); // self-heal after a relog
+            reset(target);  // self heal after relog
             return;
         }
 
@@ -87,7 +69,7 @@ public final class CurseFloorIsLava extends Effect {
         if (still <= grace) {
             return;
         }
-        // warn a moment before the first burn, so it reads as the floor heating up rather than random damage.
+        // warn just before the first burn so it reads as the floor heating up
         if (still % 5 == 0) {
             smoulder(target, still - grace);
         }
@@ -115,7 +97,6 @@ public final class CurseFloorIsLava extends Effect {
         markDiscoveredByVictim(target);
     }
 
-    /** flames licking up around the feet, thickening as the ramp climbs — the tell that it's getting worse. */
     private static void smoulder(ServerPlayer target, int ticksBurning) {
         int count = 2 + Math.min(10, ticksBurning / 20);
         target.serverLevel().sendParticles(ParticleTypes.FLAME,

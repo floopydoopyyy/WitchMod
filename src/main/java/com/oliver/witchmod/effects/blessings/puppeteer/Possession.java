@@ -48,7 +48,10 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.WitchBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: climbing in and stepping out — the binding animation, the saved mob, the stashed inventory, health scaling. */
+/**
+ * climbing in and stepping out. the binding animation, the saved mob, the stashed inventory and handing it all back. a
+ * lot can go wrong here (crashes, relogs, portals) so most of it is about never losing anything
+ */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class Possession {
     private Possession() {}
@@ -63,29 +66,27 @@ public final class Possession {
 
     private static final ResourceLocation BABY_SPEED_ID = EffectUtil.modifierId("puppeteer_baby_speed");
 
-    /** a possession in progress: the frozen mob, where the player started, and the mob's own flags to restore. */
+    /** a possession in progress: the frozen mob, where you started, its own flags to give back */
     public record Binding(UUID mobId, Vec3 from, long start, long end, boolean mobNoAi, boolean mobInvulnerable) {}
 
     public static final Map<UUID, Binding> BINDINGS = EffectState.sessionConcurrent("puppeteer/possession/bindings");
 
-    /** the mob's own max health, before your blessings/curses scale it. */
+    /** the mob's own max health before your blessings scale it */
     public static final Map<UUID, Float> BASE_MAX = EffectState.sessionConcurrent("puppeteer/possession/base_max");
 
-    /** mobs just stepped out of → the game time they wake up (see {@link #daze}). */
     private static final Map<UUID, Long> DAZED = EffectState.sessionConcurrent("puppeteer/possession/dazed");
 
-    /** a hoglin puppet's ticks outside the nether (written back to the mob as TimeInOverworld on release). */
+    /** a hoglin puppet's time outside the nether, written back on release */
     public static final Map<UUID, Integer> HOGLIN_TIME = EffectState.sessionConcurrent("puppeteer/possession/hoglin_time");
 
-    // --- the mob's own weapon ------------------------------------------------------------------------
+    // the mob's own weapon
 
-    /** the weapon the possessed mob was holding (its main hand, from the puppet data) — empty if none. */
     public static ItemStack mobWeapon(ServerPlayer player, CompoundTag tag) {
         ListTag hands = tag.getList("HandItems", Tag.TAG_COMPOUND);
         return hands.isEmpty() ? ItemStack.EMPTY : ItemStack.parseOptional(player.registryAccess(), hands.getCompound(0));
     }
 
-    /** the mob's weapon enchantments carry onto your puppet bow / crossbow (a Power bow stays a Power bow). */
+    /** a power bow stays a power bow */
     private static void copyEnchantments(ItemStack from, ItemStack onto) {
         net.minecraft.world.item.enchantment.ItemEnchantments enchantments = from.get(net.minecraft.core.component.DataComponents.ENCHANTMENTS);
         if (enchantments == null) {
@@ -98,16 +99,15 @@ public final class Possession {
         }
     }
 
-    // --- effects gained as a puppet -----------------------------------------------------------------
+    // effects gained as a puppet
 
     private static final String PRIOR_EFFECTS_KEY = "witchmod_prior_effects";
 
-    /** remember which effects you had going in (saved in the puppet data, so it survives a crash too). */
-    // --- hunger is set aside while possessing --------------------------------------------------------
+    /** what you had going in, saved in the puppet data so a crash keeps it */
+    // hunger is set aside while possessing
 
     private static final String PRIOR_FOOD_KEY = "witchmod_prior_food";
 
-    /** remember your hunger going in (in the puppet data, so a crash or relog keeps it). */
     private static void notePriorFood(ServerPlayer player, CompoundTag tag) {
         net.minecraft.world.food.FoodData food = player.getFoodData();
         CompoundTag saved = new CompoundTag();
@@ -117,10 +117,7 @@ public final class Possession {
         tag.put(PRIOR_FOOD_KEY, saved);
     }
 
-    /**
-     * as a puppet you count as fed: sprinting allowed, no starving. held at 17 with nothing in reserve, so it never
-     * feeds natural regen either (that would heal the puppet, which a real mob wouldn't). the bar's hidden anyway.
-     */
+    /** puppets count as fed, held at 17 with nothing in reserve so you can sprint but never regen off it */
     public static void holdHunger(ServerPlayer player) {
         net.minecraft.world.food.FoodData food = player.getFoodData();
         if (food.getFoodLevel() != 17) {
@@ -130,7 +127,6 @@ public final class Possession {
         food.setExhaustion(0.0F);
     }
 
-    /** step out: your hunger is exactly as you left it. */
     private static void restorePriorFood(ServerPlayer player, CompoundTag tag) {
         if (!tag.contains(PRIOR_FOOD_KEY)) {
             return;
@@ -151,10 +147,7 @@ public final class Possession {
         tag.put(PRIOR_EFFECTS_KEY, ids);
     }
 
-    /**
-     * effects you picked up as the puppet (drinking a potion as a witch, a splash, a beacon...) belong to the mob: they
-     * come off you when you step out, and go with it. @return them, to hand to the restored mob (empty if unknown).
-     */
+    /** effects you picked up as the puppet belong to the mob */
     private static List<MobEffectInstance> takePuppetEffects(ServerPlayer player, CompoundTag tag) {
         List<MobEffectInstance> taken = new ArrayList<>();
         if (!tag.contains(PRIOR_EFFECTS_KEY)) {
@@ -176,29 +169,27 @@ public final class Possession {
         return taken;
     }
 
-    // --- possessing ----------------------------------------------------------------------------------
+    // possessing
 
-    /** begin the possession animation: the mob freezes and the player is drawn in over puppeteerPossessTicks. */
     public static boolean startPossession(ServerPlayer player, Mob mob) {
         PuppetType kind = PuppetType.of(mob);
         if (kind == null || isBusy(player) || !mob.isAlive() || mob.isRemoved()) {
             return false;
         }
-        // one possessor at a time: someone else is already drawing into it
+        // one possessor at a time
         if (BINDINGS.values().stream().anyMatch(other -> other.mobId().equals(mob.getUUID()))) {
             return false;
         }
-        // still dazed from someone stepping out of it: give it back its own flags first, so they're what's remembered
-        // (recording the daze's no-ai as its own would leave it frozen for good once you step out)
+        // still dazed from someone leaving it, give it its own flags back first
         if (mob.hasData(WitchModAttachments.PUPPET_FROZEN)) {
             DAZED.remove(mob.getUUID());
             thaw(mob);
         }
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
-        long end = now + Math.max(1, kind.behaviour().bindingTicks(kind)); // (a warden fights it, and takes longer)
+        long end = now + Math.max(1, kind.behaviour().bindingTicks(kind));  // a warden fights it, takes longer
         BINDINGS.put(player.getUUID(), new Binding(mob.getUUID(), player.position(), now, end, mob.isNoAi(), mob.isInvulnerable()));
-        // remember its own flags ON the mob (saved with it), so a crash mid-possession can't leave it frozen forever.
+        // its flags saved on the mob so a crash mid-possession cant leave it frozen forever
         mob.setData(WitchModAttachments.PUPPET_FROZEN, (mob.isNoAi() ? 1 : 0) | (mob.isInvulnerable() ? 2 : 0));
         mob.setNoAi(true);
         mob.setInvulnerable(true);
@@ -209,7 +200,6 @@ public final class Possession {
         return true;
     }
 
-    /** a thin stream of souls pours into the mob, blessed sparks gather on it, and your body is pulled in. */
     public static void tickBinding(ServerPlayer player, Binding b) {
         ServerLevel level = player.serverLevel();
         Entity e = level.getEntity(b.mobId());
@@ -225,7 +215,7 @@ public final class Possession {
         player.setDeltaMovement(Vec3.ZERO);
         PuppetType kind = PuppetType.of(mob);
         if (kind != null) {
-            kind.behaviour().bindingTick(player, mob, t, now - b.start()); // the mob's own reaction (a warden's struggle)
+            kind.behaviour().bindingTick(player, mob, t, now - b.start());
         }
         Vec3 soul = player.getEyePosition().lerp(mob.getEyePosition(), level.random.nextFloat());
         level.sendParticles(ParticleTypes.SOUL, soul.x, soul.y, soul.z, 1, 0.03, 0.03, 0.03, 0.0);
@@ -244,7 +234,7 @@ public final class Possession {
         player.setData(WitchModAttachments.PUPPET_BINDING_END, 0L);
         Mob target = mob;
         if (target == null) {
-            // search every dimension — you may have been pulled through a portal mid-possession.
+            // every dimension, you might've gone through a portal mid-possession
             for (ServerLevel level : player.server.getAllLevels()) {
                 if (level.getEntity(b.mobId()) instanceof Mob m) {
                     target = m;
@@ -258,15 +248,12 @@ public final class Possession {
             target.removeData(WitchModAttachments.PUPPET_FROZEN);
             PuppetType kind = PuppetType.of(target);
             if (kind != null) {
-                kind.behaviour().bindingEnded(target); // whatever its reaction left on it (a warden's roar pose)
+                kind.behaviour().bindingEnded(target);
             }
         }
     }
 
-    /**
-     * a mob that was frozen mid-possession and then saved (crash, unload, the possessor vanishing) thaws the next time
-     * it loads, unless someone really is still mid-possession with it.
-     */
+    /** a mob saved while frozen mid-possession (crash, unload) gets thawed on load */
     @SubscribeEvent
     public static void onEntityJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)
@@ -281,11 +268,10 @@ public final class Possession {
         thaw(mob);
     }
 
-    /** the possession takes: save + remove the mob, stash the inventory, and become it. */
     private static void completePossession(ServerPlayer player, Mob mob, Binding b) {
-        cancelBinding(player, b, mob); // restores the mob's own ai/invulnerability flags before it's saved
+        cancelBinding(player, b, mob);  // restores its ai/invuln before it's saved
         PuppetType type = PuppetType.of(mob);
-        // just the mob: riders / mounts stay behind (otherwise leaving would duplicate them).
+        // just the mob, riders stay behind or leaving would duplicate them
         mob.ejectPassengers();
         mob.stopRiding();
         CompoundTag tag = new CompoundTag();
@@ -302,10 +288,9 @@ public final class Possession {
         mob.discard();
 
         stashInventory(player);
-        behaviour.giveKit(player, type); // a skeleton's bows, a pillager's crossbows
+        behaviour.giveKit(player, type);
         ItemStack mobWeapon = mobWeapon(player, tag);
         if (!mobWeapon.isEmpty()) {
-            // a skeleton's Power bow, a pillager's Piercing crossbow: the kit gets the mob's own enchantments
             for (int i = 0; i < 9; i++) {
                 ItemStack kit = player.getInventory().getItem(i);
                 if (isPuppetTool(kit) && (kit.is(Items.BOW) || kit.is(Items.CROSSBOW)) && kit.getItem() == mobWeapon.getItem()) {
@@ -313,20 +298,16 @@ public final class Possession {
                 }
             }
         }
-        // melee-weapon mobs show their weapon in FIRST person: a visual puppet-tool copy in the main hand, which
-        // vanilla swings on each attack (the bow/crossbow kits already fill the hand; this covers axes/swords/tridents).
-        // (the drowned is excluded — a real held trident makes vanilla play the throw-charge USE animation; its
-        // trident is rendered by hand in first person instead, raised in the spear pose while winding up.)
+        // melee mobs show their weapon in first person, a visual copy in the hand
         if (type.move() != PuppetMove.BOW && type.move() != PuppetMove.CROSSBOW && type != PuppetType.DROWNED) {
             ItemStack display = mobWeapon.copy();
             if (!display.isEmpty()) {
                 display.setCount(1);
                 markPuppetTool(display);
-                // just for show: the item's own attack speed would stack on the puppet's (an axe's -3 drove it to 0,
-                // so every swing was "uncharged" and spamming cost nothing). the puppet's stats are its own.
+                // just for show, the item's own attack speed would stack on the puppet's
                 display.set(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS,
                         net.minecraft.world.item.component.ItemAttributeModifiers.EMPTY);
-                // fill the WHOLE hotbar (like the bow/crossbow kits) so it shows whatever slot the client has selected.
+                // fill the whole hotbar so it shows whatever slot is selected
                 for (int i = 0; i < 9; i++) {
                     player.getInventory().setItem(i, display.copy());
                 }
@@ -358,15 +339,15 @@ public final class Possession {
             EffectUtil.addModifier(player, NeoForgeMod.SWIM_SPEED, SWIM_ID, bonus, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
         }
         if (mob.isBaby()) {
-            // a baby puppet is baby-sized (hitbox and eye height), and baby zombies get their real speed boost.
+            // baby puppets are baby sized, and baby zombies get their real speed
             EffectUtil.addModifier(player, Attributes.SCALE, BABY_SCALE_ID, -0.5, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
             if (type.group() == PuppetGroup.ZOMBIE) {
                 EffectUtil.addModifier(player, Attributes.MOVEMENT_SPEED, BABY_SPEED_ID, Config.PUPPETEER_BABY_ZOMBIE_SPEED.get(),
                         AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
             }
         }
-        behaviour.possess(player, type, mob, tag); // the mob's own stats, flight, starting state
-        player.refreshDimensions(); // eye height follows the mob (see onSize)
+        behaviour.possess(player, type, mob, tag);
+        player.refreshDimensions();  // eye height follows the mob
         double y = player.getY() + 1.0;
         level.sendParticles(ParticleTypes.SOUL, player.getX(), y, player.getZ(), 6, 0.3, 0.5, 0.3, 0.03);
         level.sendParticles(ParticleTypes.END_ROD, player.getX(), y, player.getZ(), 8, 0.35, 0.5, 0.35, 0.04);
@@ -376,11 +357,7 @@ public final class Possession {
         Blessings.PUPPETEER.get().markDiscoveredByVictim(player);
     }
 
-    /**
-     * step out (or be thrown out). the mob is put back where you stand with its remaining health (back on its own
-     * scale); with {@code killedBy} it comes back only to die of that damage (normal drops), and a {@code consumed}
-     * puppet (a detonated creeper) isn't restored at all. @return true if anything was possessed or binding.
-     */
+    /** step out (or get thrown out). the mob's put back where you stand with what health it had left */
     public static boolean release(ServerPlayer player, @Nullable DamageSource killedBy, boolean consumed) {
         Binding binding = BINDINGS.get(player.getUUID());
         if (binding != null) {
@@ -389,7 +366,7 @@ public final class Possession {
         String typeId = player.getData(WitchModAttachments.PUPPET_TYPE);
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         if (killedBy == null && PuppetType.byId(typeId) == PuppetType.VEX && Config.PUPPETEER_VEX_DIES_ON_RELEASE.get()) {
-            // a vex is summoned and short-lived: it doesn't fly off when you leave it — it dies, as its life running out does
+            // a vex is summoned and short lived, leaving it kills it
             killedBy = player.damageSources().starve();
         }
         boolean hadStash = !player.getData(WitchModAttachments.PUPPET_INVENTORY).isEmpty();
@@ -401,10 +378,10 @@ public final class Possession {
         Float baseMax = BASE_MAX.remove(player.getUUID());
         Integer overworldTime = HOGLIN_TIME.remove(player.getUUID());
         if (overworldTime != null && !tag.isEmpty()) {
-            tag.putInt("TimeInOverworld", overworldTime); // the restored hoglin / piglin carries on zombifying where you left off
+            tag.putInt("TimeInOverworld", overworldTime);  // a restored hoglin keeps zombifying where it left off
         }
         endLunge(player);
-        // every behaviour drops its own state — you may have changed type while worn (zombified, infected)
+        // every behaviour drops its state, you might've changed type while worn
         for (PuppetBehaviour behaviour : PuppetBehaviours.all()) {
             behaviour.clear(player, tag);
         }
@@ -429,28 +406,27 @@ public final class Possession {
         LAST_POS.remove(player.getUUID());
         STILL.remove(player.getUUID());
         revokeBatFlight(player);
-        List<MobEffectInstance> carried = takePuppetEffects(player, tag); // effects gained as the puppet go with the mob
+        List<MobEffectInstance> carried = takePuppetEffects(player, tag);
         restorePriorFood(player, tag);
         player.setSilent(false);
         restoreInventory(player);
         for (PuppetBehaviour behaviour : PuppetBehaviours.all()) {
-            behaviour.released(player); // (a villager's takings, paid out now your inventory's back)
+            behaviour.released(player);
         }
-        // back to your own size wherever the puppet left you — burrowed, phased, sunk in, logged out mid-move, crashed:
-        // never left stuck in the rock
+        // back to your own size wherever the puppet left you
         unstick(player);
         ServerLevel level = player.serverLevel();
         player.setData(WitchModAttachments.PUPPET_COOLDOWN_END,
                 level.getGameTime() + cooldownSeconds(baseMax != null ? baseMax : scaledMax) * 20L);
         if (!tag.isEmpty() && !consumed) {
             if (health > 0.0F) {
-                // hand back the same FRACTION of health, on the mob's own (unblessed) scale.
+                // same fraction of health, on the mob's own scale
                 float fraction = scaledMax > 0.0F ? health / scaledMax : 1.0F;
                 tag.putFloat("Health", Math.max(0.5F, fraction * (baseMax != null ? baseMax : scaledMax)));
             }
             Entity restored = EntityType.loadEntityRecursive(tag, level, e -> {
                 e.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0.0F);
-                Vec3 room = freeSpot(level, e, e.position()); // a bigger mob than you (a warden) gets room to stand
+                Vec3 room = freeSpot(level, e, e.position());  // a big mob (a warden) gets room to stand
                 e.moveTo(room.x, room.y, room.z, player.getYRot(), 0.0F);
                 return e;
             });
@@ -458,15 +434,15 @@ public final class Possession {
                 if (killedBy != null && restored instanceof LivingEntity living) {
                     living.hurt(killedBy, Float.MAX_VALUE);
                 } else if (restored instanceof Mob mob) {
-                    carried.forEach(mob::addEffect); // what you picked up as it, it keeps
+                    carried.forEach(mob::addEffect);
                     daze(mob);
-                    PuppetCombat.handOverGrudges(player, mob); // whatever was after you is after it
+                    PuppetCombat.handOverGrudges(player, mob);
                 }
             }
         }
         int unseen = Config.PUPPETEER_RELEASE_INVISIBILITY_TICKS.get();
         if (unseen > 0) {
-            // a moment unseen as you step out of it
+            // a moment unseen as you step out
             player.addEffect(new MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, unseen, 0, false, false, true));
         }
         double y = player.getY() + 1.0;
@@ -476,12 +452,7 @@ public final class Possession {
         return true;
     }
 
-    /**
-     * a mob you've just stepped out of stands dazed (no AI) for puppeteerReleaseGraceTicks, so it doesn't turn on you
-     * the instant you're out. its own flags go on the mob as PUPPET_FROZEN (saved with it), so whatever happens — the
-     * timer, a chunk unload, a crash, a restart — it thaws: by {@link #thawDazed} on time, or by {@link #onEntityJoin}
-     * the next time it loads.
-     */
+    /** dazed (no ai) for a bit so it doesnt instantly turn on you */
     private static void daze(Mob mob) {
         int ticks = Config.PUPPETEER_RELEASE_GRACE_TICKS.get();
         if (ticks <= 0 || mob.hasData(WitchModAttachments.PUPPET_FROZEN)) {
@@ -493,10 +464,7 @@ public final class Possession {
         DAZED.put(mob.getUUID(), mob.level().getGameTime() + ticks);
     }
 
-    /**
-     * the backstop: once a second, any mob still carrying the frozen flag with no one possessing it and no daze running
-     * thaws — whatever left it that way (a crash, a lost timer, an unload at the wrong moment).
-     */
+    /** backstop: frozen mobs with nobody possessing them get thawed */
     @SubscribeEvent
     public static void onMobTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide() || mob.tickCount % 20 != 0
@@ -518,7 +486,7 @@ public final class Possession {
         thaw(mob);
     }
 
-    /** the server's going down: everything frozen mid-possession or dazed is given its own flags back before it's saved. */
+    /** server going down, give everything frozen or dazed its flags back first */
     @SubscribeEvent
     public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
         for (ServerLevel level : event.getServer().getAllLevels()) {
@@ -538,7 +506,6 @@ public final class Possession {
         DAZED.clear();
     }
 
-    /** gives a frozen / dazed mob back its own ai and invulnerability flags. */
     private static void thaw(Mob mob) {
         if (!mob.hasData(WitchModAttachments.PUPPET_FROZEN)) {
             return;
@@ -549,7 +516,7 @@ public final class Possession {
         mob.removeData(WitchModAttachments.PUPPET_FROZEN);
     }
 
-    /** wakes dazed mobs whose time is up. one that's not loaded right now is simply forgotten — it thaws on load. */
+    /** one that's not loaded is forgotten, it thaws via the saved flag on load */
     public static void thawDazed(net.minecraft.server.MinecraftServer server) {
         if (DAZED.isEmpty()) {
             return;
@@ -569,10 +536,7 @@ public final class Possession {
         });
     }
 
-    /**
-     * your own max health scales the puppet's: a tank-blessed player makes a proportionally tankier puppet, an
-     * allergic one a frailer puppet. keeps the current health's fraction when the max moves.
-     */
+    /** your max health scales the puppet's, a tank player makes a tankier puppet */
     public static void scaleHealth(ServerPlayer player) {
         Float base = BASE_MAX.get(player.getUUID());
         AttributeInstance maxAttr = player.getAttribute(Attributes.MAX_HEALTH);
@@ -589,7 +553,7 @@ public final class Possession {
         player.setData(WitchModAttachments.PUPPET_HEALTH, oldMax > 0.0F ? Math.min(max, health * max / oldMax) : max);
     }
 
-    /** the cooldown after leaving a puppet: the base for weak mobs, rising with the mob's own max health to the strong one. */
+    /** base cooldown for weak mobs, rising with max health */
     static long cooldownSeconds(float maxHealth) {
         double weak = Config.PUPPETEER_COOLDOWN_WEAK_HEALTH.get();
         double strong = Math.max(weak + 1.0, Config.PUPPETEER_COOLDOWN_STRONG_HEALTH.get());
@@ -597,10 +561,10 @@ public final class Possession {
         return Math.round(Mth.lerp(share, Config.PUPPETEER_COOLDOWN_SECONDS.get(), Config.PUPPETEER_STRONG_COOLDOWN_SECONDS.get()));
     }
 
-    /** the whole inventory (armour and offhand too) is put away so nothing can be used while possessed. */
+    /** everything's put away so nothing can be used while possessed */
     private static void stashInventory(ServerPlayer player) {
         if (!player.getData(WitchModAttachments.PUPPET_INVENTORY).isEmpty()) {
-            restoreInventory(player); // an old stash never gets written over: it's handed back first
+            restoreInventory(player);  // an old stash never gets overwritten, it's handed back first
         }
         CompoundTag stash = new CompoundTag();
         stash.put("Items", player.getInventory().save(new ListTag()));
@@ -628,7 +592,7 @@ public final class Possession {
         if (stash.isEmpty()) {
             return;
         }
-        // anything that somehow got in meanwhile is handed back on top, never lost.
+        // anything that got in meanwhile is handed back on top, never lost
         List<ItemStack> strays = new ArrayList<>();
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             ItemStack s = player.getInventory().getItem(i);
@@ -639,9 +603,9 @@ public final class Possession {
         try {
             player.getInventory().load(stash.getList("Items", Tag.TAG_COMPOUND));
         } catch (RuntimeException e) {
-            // never drop the stash on a bad load: it stays saved on you and is tried again next login
+            // never drop the stash on a bad load, it stays saved and gets tried next login
             com.oliver.witchmod.WitchMod.LOGGER.error("puppeteer: couldn't restore {}'s inventory, keeping it stashed", player.getName().getString(), e);
-            player.getInventory().clearContent(); // back to just the strays: nothing half-loaded to double up next time
+            player.getInventory().clearContent();  // back to just the strays so nothing doubles up
             for (ItemStack s : strays) {
                 if (!player.getInventory().add(s)) {
                     player.drop(s, false);
@@ -649,7 +613,7 @@ public final class Possession {
             }
             return;
         }
-        player.setData(WitchModAttachments.PUPPET_INVENTORY, new CompoundTag()); // (only once it's safely back)
+        player.setData(WitchModAttachments.PUPPET_INVENTORY, new CompoundTag());  // only once it's safely back
         player.getInventory().selected = Mth.clamp(stash.getInt("Selected"), 0, 8);
         for (ItemStack s : strays) {
             if (!player.getInventory().add(s)) {

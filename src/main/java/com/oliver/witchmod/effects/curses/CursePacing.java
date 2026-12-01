@@ -20,13 +20,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * every big moment gets a One Piece-style dramatic beat. The trigger
- * chance RAMPS the longer it's gone without a moment — high right when the curse lands, resetting each time
- * one fires, and firing on a non-combat tick if it maxes out. The moment is a time-stop (everyone involved
- * frozen + briefly invulnerable) with the victim's camera hijacked for cinematic cuts. All the logic lives
- * in {@link PacingManager} (server) + {@code client/ClientCurseHandler} (the camera), coordinated through
- * {@link WitchModAttachments#PACING_END_TICK} (client window) and {@code PACING_CHARGE_START} (the ramp).
- * This class just declares cost/item and wires the ramp init / teardown.
+ * every big moment gets a one piece style dramatic beat. the chance ramps the longer it's been, and a hit rolls it.
+ * pacingmanager does the actual time stop
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CursePacing extends Effect {
@@ -42,10 +37,9 @@ public final class CursePacing extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        PacingManager.onApply(target); // pre-charge the ramp so the chance starts high
+        PacingManager.onApply(target);  // pre-charge so the chance starts high
     }
 
-    /** you find out the first time a dramatic moment seizes your screen (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -53,7 +47,7 @@ public final class CursePacing extends Effect {
 
     @Override
     public void onRemove(ServerPlayer target) {
-        PacingManager.onRemove(target); // dismiss any dramatic moment in progress + clear the camera focus
+        PacingManager.onRemove(target);  // dismiss any moment in progress
     }
 
     @Override
@@ -63,13 +57,12 @@ public final class CursePacing extends Effect {
                 midMoment ? "witchmod.scry.pacing.now" : "witchmod.scry.pacing.cooldown"));
     }
 
-    /** landing a hit rolls the ramped chance (see PacingManager). */
     @Override
     public void onHurtOther(ServerPlayer self, LivingEntity victim, LivingIncomingDamageEvent event) {
         PacingManager.onHit(self);
     }
 
-    /** restore entities whose time-stop expired, and let a maxed-out charge auto-fire without a hit. */
+    /** restore expired time stops, and let a maxed charge fire without a hit */
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         PacingManager.tickFreeze(event.getServer());

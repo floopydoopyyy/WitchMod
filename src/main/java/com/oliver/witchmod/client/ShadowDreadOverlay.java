@@ -11,14 +11,10 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.ClientConfig;
 import com.oliver.witchmod.WitchMod;
 
-/**
- * the shadow's dread: a purple vignette that closes in as your own shadow nears, throbbing with each heartbeat.
- * strength comes from {@link ShadowClient#dread()}; scaled by the screenShaderIntensity client setting.
- */
+/** the shadow's dread vignette, closes in as it nears and throbs on each heartbeat */
 public final class ShadowDreadOverlay implements LayeredDraw.Layer {
     private static final ResourceLocation VIGNETTE =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/misc/shadow_vignette.png");
-    /** a heartbeat kicks the vignette up by this much, decaying back over a few ticks. */
     private static final float PULSE = 0.35F;
     private static long pulseAt;
 

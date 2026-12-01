@@ -28,20 +28,15 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * reality gets loose: every so often you're swapped in place with a sort-of-nearby player — not right next to
- * you, but within {@code bodySwapRadius} and at least {@code bodySwapMinDistance} away, so it's a genuine
- * "wait, where am I?" relocation. Both parties teleport, with an enderman-style pop at each end. at a lower
- * chance it swaps with a nearby confusion clone instead (fun with the "chaos" jar — swap with your own decoys).
- *
- * <p>Schedule lives in a transient map, re-seeded on tick. Debug: {@code /bewitch debug force
- * witchmod:body_swapping @s} swaps you with the nearest VILLAGER instead (for solo testing).
+ * every so often you swap places with a sort-of nearby player. not right next to you, far enough to be a proper "wait
+ * where am i". sometimes it gets weird: fake-outs, flickers, long distance, or everyone nearby gets shuffled
  */
 public final class CurseBodySwapping extends Effect {
     private static final Map<UUID, Long> NEXT = EffectState.saved("body_swapping/next", Codec.LONG);
-    /** an in-progress FLICKER window: keep swapping with ONE fixed target on a per-second roll. */
+    /** a flicker: keep swapping with one fixed target on a per second roll */
     private record Flicker(UUID targetId, long endTick, long nextRollTick) {}
     private static final Map<UUID, Flicker> FLICKER = EffectState.session("body_swapping/flicker");
-    /** a scheduled FAKE-OUT follow-up swap (the second swap a short beat after the first). */
+    /** the second swap of a fake-out */
     private static final Map<UUID, Long> FAKEOUT_AT = EffectState.saved("body_swapping/fakeout_at", Codec.LONG);
 
     public CurseBodySwapping() {
@@ -61,11 +56,10 @@ public final class CurseBodySwapping extends Effect {
         }
         long now = level.getGameTime();
 
-        // an active flicker window owns the player until it ends — keep the normal schedule paused meanwhile.
+        // a flicker owns the player till it ends
         if (tickFlicker(level, target, now)) {
             return;
         }
-        // a pending fake-out follow-up swap.
         Long fake = FAKEOUT_AT.get(target.getUUID());
         if (fake != null && now >= fake) {
             FAKEOUT_AT.remove(target.getUUID());
@@ -81,7 +75,6 @@ public final class CurseBodySwapping extends Effect {
         }
         NEXT.put(target.getUUID(), now + nextGap(target.getRandom()));
 
-        // a small chance a swap turns into one of the four SPECIAL swaps.
         if (target.getRandom().nextInt(100) < Config.BODYSWAP_SPECIAL_CHANCE_PERCENT.get()) {
             doSpecialSwap(level, target, now);
             return;
@@ -92,13 +85,12 @@ public final class CurseBodySwapping extends Effect {
         }
     }
 
-    /** picks and runs one of the four special swaps. */
     private static void doSpecialSwap(ServerLevel level, ServerPlayer target, long now) {
         switch (target.getRandom().nextInt(4)) {
-            case 0 -> fakeOut(level, target, now);      // swap, then swap again 1.5s later
-            case 1 -> startFlicker(level, target, now); // repeated swaps with one fixed target over 10s
-            case 2 -> longDistance(level, target);      // a partner from well outside the normal range
-            default -> frenzy(level, target);           // shuffle everyone nearby between each other's spots
+            case 0 -> fakeOut(level, target, now);       // swap, then swap again 1.5s later
+            case 1 -> startFlicker(level, target, now);  // repeated swaps with one target over 10s
+            case 2 -> longDistance(level, target);       // a partner from way outside the normal range
+            default -> frenzy(level, target);            // shuffle everyone nearby between each other's spots
         }
     }
 
@@ -121,7 +113,6 @@ public final class CurseBodySwapping extends Effect {
                 now + Config.BODYSWAP_FLICKER_INTERVAL_TICKS.get()));
     }
 
-    /** advances a flicker window; @return true while one is active (so onTick pauses the normal schedule). */
     private static boolean tickFlicker(ServerLevel level, ServerPlayer target, long now) {
         Flicker f = FLICKER.get(target.getUUID());
         if (f == null) {
@@ -129,7 +120,7 @@ public final class CurseBodySwapping extends Effect {
         }
         ServerPlayer partner = level.getServer().getPlayerList().getPlayer(f.targetId());
         if (now >= f.endTick() || partner == null || !partner.isAlive() || partner.level() != level) {
-            FLICKER.remove(target.getUUID()); // window over, or the fixed target left
+            FLICKER.remove(target.getUUID());
             return false;
         }
         if (now >= f.nextRollTick()) {
@@ -142,7 +133,6 @@ public final class CurseBodySwapping extends Effect {
         return true;
     }
 
-    /** long-distance: a partner from BEYOND the normal radius, out to bodySwapLongDistanceMax. */
     private static void longDistance(ServerLevel level, ServerPlayer target) {
         double min = Config.BODYSWAP_RADIUS.get();
         double max = Config.BODYSWAP_LONG_DISTANCE_MAX.get();
@@ -157,7 +147,7 @@ public final class CurseBodySwapping extends Effect {
             }
         }
         if (far.isEmpty()) {
-            Entity fallback = choosePartner(level, target); // nobody far — a normal swap instead
+            Entity fallback = choosePartner(level, target);  // nobody far, a normal swap instead
             if (fallback != null) {
                 swap(target, fallback);
             }
@@ -166,7 +156,6 @@ public final class CurseBodySwapping extends Effect {
         swap(target, far.get(target.getRandom().nextInt(far.size())));
     }
 
-    /** frenzy: everyone within the radius (incl. the victim) is rotated one spot along, so they all shuffle. */
     private static void frenzy(ServerLevel level, ServerPlayer target) {
         double radius = Config.BODYSWAP_RADIUS.get();
         List<ServerPlayer> group = new ArrayList<>();
@@ -187,7 +176,7 @@ public final class CurseBodySwapping extends Effect {
         for (ServerPlayer p : group) {
             positions.add(p.position());
         }
-        // rotate by one — a derangement, so nobody ends up where they started.
+        // rotate by one so nobody ends up where they started
         for (int i = 0; i < group.size(); i++) {
             ServerPlayer p = group.get(i);
             Vec3 to = positions.get((i + 1) % positions.size());
@@ -198,10 +187,7 @@ public final class CurseBodySwapping extends Effect {
         }
     }
 
-    /**
-     * a player partner most of the time; but while confusion is ALSO active (synergy), a nearby clone at the
-     * lower {@code bodySwapCloneChancePercent} — so you can swap with your own decoys.
-     */
+    /** with confusion active too (synergy), a nearby clone sometimes */
     @Nullable
     private static Entity choosePartner(ServerLevel level, ServerPlayer self) {
         if (com.oliver.witchmod.synergy.Synergies.SWAP_DECOYS.activeFor(self)
@@ -214,7 +200,6 @@ public final class CurseBodySwapping extends Effect {
         return findPartner(level, self);
     }
 
-    /** the nearest confusion clone within the swap band, or null. */
     @Nullable
     private static CloneEntity findClone(ServerLevel level, ServerPlayer self) {
         double radius = Config.BODYSWAP_RADIUS.get();
@@ -232,7 +217,6 @@ public final class CurseBodySwapping extends Effect {
         return nearest;
     }
 
-    /** A random online player in the same level within the swap band [minDistance, radius]. */
     @Nullable
     private static ServerPlayer findPartner(ServerLevel level, ServerPlayer self) {
         double radius = Config.BODYSWAP_RADIUS.get();
@@ -253,12 +237,10 @@ public final class CurseBodySwapping extends Effect {
         return candidates.get(self.getRandom().nextInt(candidates.size()));
     }
 
-    /** swap the positions of {@code a} (always a player) and {@code b} (a player or, for debug, any entity). */
     private static void swap(ServerPlayer a, Entity b) {
         ServerLevel level = a.serverLevel();
         Vec3 pa = a.position();
         Vec3 pb = b.position();
-        // departure puffs at the old spots.
         puff(level, pa);
         puff(level, pb);
         a.teleportTo(pb.x, pb.y, pb.z);
@@ -267,8 +249,7 @@ public final class CurseBodySwapping extends Effect {
         } else {
             b.teleportTo(pa.x, pa.y, pa.z);
         }
-        // play the pop AFTER the teleport, at each participant's NEW position — so both recipients actually
-        // hear it arrive on them (playing at the old spots meant a recipient teleported away from their sound).
+        // the pop plays after the teleport at the new spots so both people actually hear it
         pop(level, a.position());
         pop(level, b.position());
         puff(level, a.position());

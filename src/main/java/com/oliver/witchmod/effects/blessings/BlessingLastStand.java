@@ -35,14 +35,11 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * A comeback tool (Last Stand, TOTEM OF UNDYING). A fatal blow leaves you standing with a brief window of total
- * invulnerability + an outward knockback burst to make space. It doesn't heal you back up — it just buys you the
- * moment. Not consumed per use: instead an escalating cooldown (doubling each revive) up to {@code
- * lastStandMaxUses} revives, then the blessing breaks.
+ * a comeback tool. a fatal blow leaves you standing with a short invuln window, a speed boost and a shove. escalating
+ * cooldown, then it breaks
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingLastStand extends Effect {
-    /** short-lived invuln window end tick, per player (2s comeback window). */
     private static final Map<UUID, Long> INVULN_END = EffectState.session("last_stand/invuln_end");
     private static final DustParticleOptions GOLD = new DustParticleOptions(new Vector3f(1.0F, 0.78F, 0.20F), 1.6F);
     private static final DustParticleOptions WHITE = new DustParticleOptions(new Vector3f(1.0F, 1.0F, 0.95F), 1.3F);
@@ -78,15 +75,12 @@ public final class BlessingLastStand extends Effect {
         return Optional.of(net.minecraft.network.chat.Component.translatable("witchmod.scry.last_stand.ready", left));
     }
 
-    /** true while the post-revive invulnerability window is open (checked independently of the blessing being active). */
+    /** checked separately from the blessing so it still holds after the last revive removes it */
     public static boolean isInvulnerable(ServerPlayer player) {
         return player.serverLevel().getGameTime() < INVULN_END.getOrDefault(player.getUUID(), 0L);
     }
 
-    /**
-     * A fatal blow: revive if off cooldown, otherwise let death proceed. @return true if the blow was saved.
-     * Escalating cooldown (doubles per use); the blessing is consumed after the last allowed revive.
-     */
+    /** true = the blow was cheated */
     public static boolean tryTrigger(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         if (now < player.getData(WitchModAttachments.LAST_STAND_COOLDOWN_END)) {
@@ -100,7 +94,7 @@ public final class BlessingLastStand extends Effect {
         player.fallDistance = 0.0F;
         int invuln = Config.LASTSTAND_INVULN_TICKS.get();
         INVULN_END.put(player.getUUID(), now + invuln);
-        EffectUtil.addTimedEffect(player, MobEffects.MOVEMENT_SPEED, invuln + 60, 1);  // Speed II to reposition
+        EffectUtil.addTimedEffect(player, MobEffects.MOVEMENT_SPEED, invuln + 60, 1);
         EffectUtil.addTimedEffect(player, MobEffects.FIRE_RESISTANCE, invuln + 60, 0);
         knockbackNearby(player);
 
@@ -108,12 +102,12 @@ public final class BlessingLastStand extends Effect {
         player.setData(WitchModAttachments.LAST_STAND_COOLDOWN_END, now + cd);
         player.setData(WitchModAttachments.REVIVE_FLASH_END, now + Config.REVIVE_FLASH_TICKS);
         burst(player);
-        // life synergy: a revive readies twist of fate's dodge again (last stand shares the rebirth pairing).
+        // life synergy, same as immortality
         if (EffectManager.isActive(player, Blessings.TWIST_OF_FATE)) {
             BlessingTwistOfFate.refreshOnRevive(player);
         }
         if (uses >= Config.LASTSTAND_MAX_USES.get()) {
-            EffectManager.remove(player, Blessings.LAST_STAND); // spent
+            EffectManager.remove(player, Blessings.LAST_STAND);
         }
         return true;
     }
@@ -130,7 +124,6 @@ public final class BlessingLastStand extends Effect {
         level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.8F, 1.2F);
     }
 
-    /** shove every nearby living entity (not the player) away hard, with no damage. */
     private static void knockbackNearby(ServerPlayer player) {
         double radius = Config.LASTSTAND_RADIUS.get();
         double force = Config.LASTSTAND_KNOCKBACK.get();
@@ -150,7 +143,6 @@ public final class BlessingLastStand extends Effect {
         }
     }
 
-    /** revive with a brief invulnerable comeback window, off cooldown; on cooldown you die normally. */
     @Override
     public boolean cheatsDeath(ServerPlayer self, LivingDeathEvent event) {
         if (!tryTrigger(self)) {
@@ -160,7 +152,7 @@ public final class BlessingLastStand extends Effect {
         return true;
     }
 
-    /** the post-revive invulnerable window. not a hook: it must still hold after the final revive used it up. */
+    /** not a hook, it has to outlive the blessing on its final revive */
     @SubscribeEvent(priority = EventPriority.HIGH)
     static void onIncomingDamage(LivingIncomingDamageEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && isInvulnerable(player)) {

@@ -13,8 +13,8 @@ import net.minecraft.world.phys.Vec3;
 import com.oliver.witchmod.effects.blessings.puppeteer.mob.EndermiteBehaviour;
 
 /**
- * puppeteer: a burrowing endermite puppet moves straight through blocks — except ones too hard to burrow through
- * (EndermiteBehaviour.burrowDelta). runs on both sides, so the server's replay of the move matches the client's.
+ * puppeteer: a burrowing endermite moves straight through blocks (except the too hard ones). both sides so the server's
+ * replay matches the client
  */
 @Mixin(Entity.class)
 public abstract class EntityBurrowMixin {

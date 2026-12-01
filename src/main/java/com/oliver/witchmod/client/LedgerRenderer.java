@@ -19,10 +19,7 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.blocks.LedgerBlock;
 import com.oliver.witchmod.blocks.LedgerBlockEntity;
 
-/**
- * renders a 3D purple book resting on the Ledger — exactly the pose the vanilla {@code LecternRenderer} uses
- * for a book placed on a lectern (same {@link BookModel}, same transform), with a purple-recoloured texture.
- */
+/** the purple book on the ledger, same pose as vanilla's lectern book */
 public final class LedgerRenderer implements BlockEntityRenderer<LedgerBlockEntity> {
     private static final ResourceLocation BOOK_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/entity/ledger_book.png");

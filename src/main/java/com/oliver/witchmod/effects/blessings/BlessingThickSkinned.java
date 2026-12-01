@@ -21,29 +21,21 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import com.oliver.witchmod.synergy.Synergies;
 
 /**
- * A hide like an armadillo's: any single hit at
- * or below {@code thickSkinnedDamageFloor} (2.0 = one heart) just bounces off — the damage has to EXCEED the
- * floor to land at all. When a hit is shrugged off you get a little feedback: a burst of scute-coloured
- * "deflection" particles and a subtle screenshake.
- *
- * <p>The floor check lives in the hooks below on the incoming-damage
- * event, which calls {@link #neutralise} for the feedback.
+ * a hide like an armadillo's. any single hit at or under about a heart just bounces off, with a little feedback so you
+ * know
  */
 public final class BlessingThickSkinned extends Effect {
-    /** scute tan, for the "tough hide" particle burst. */
     private static final DustParticleOptions SCUTE = new DustParticleOptions(new Vector3f(0.72F, 0.53F, 0.32F), 1.1F);
 
     public BlessingThickSkinned() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 24, () -> Items.ARMADILLO_SCUTE);
     }
 
-    /** you find out the first time a hit bounces off (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** feedback when a hit is shrugged off: deflection particles, a tiny screenshake, and a dull thud. */
     public static void neutralise(ServerPlayer player) {
         player.setData(WitchModAttachments.THICK_SKINNED_SHAKE_END,
                 player.serverLevel().getGameTime() + Config.THICKSKIN_SHAKE_TICKS.get());
@@ -57,10 +49,10 @@ public final class BlessingThickSkinned extends Effect {
                 SoundSource.PLAYERS, 0.5F, 1.2F);
     }
 
-    /** small hits at or below the floor are negated outright, with feedback. drowning deliberately isn't. */
+    /** drowning deliberately isn't blocked, you'd never die */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
-        // layered_hide synergy (with tank): the floor is raised by a point
+        // layered hide synergy with tank, floor goes up a point
         double floor = Config.THICKSKIN_DAMAGE_FLOOR.get()
                 + (Synergies.LAYERED_HIDE.activeFor(self) ? Config.LAYERED_HIDE_FLOOR_BONUS.get() : 0.0);
         if (event.getAmount() <= floor && !event.getSource().is(DamageTypes.DROWN)) {

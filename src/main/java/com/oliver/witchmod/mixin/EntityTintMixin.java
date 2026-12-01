@@ -12,8 +12,8 @@ import net.minecraft.world.entity.LivingEntity;
 import com.oliver.witchmod.client.EntityTints;
 
 /**
- * recolours an entity's base body model (see {@link EntityTints}): the allergic green skin, the shadow's purple.
- * only the base model's colour changes, so armour, held items and capes (their own layers) keep their colours.
+ * recolours an entity's base body model, the allergic green and the shadow's purple. only the base model, so armour and
+ * capes keep their colours
  */
 @Mixin(LivingEntityRenderer.class)
 public class EntityTintMixin {

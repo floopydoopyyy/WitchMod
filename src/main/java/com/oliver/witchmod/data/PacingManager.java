@@ -22,37 +22,33 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * pacing — a one piece-style "dramatic moment" time-stop. trigger chance ramps the longer it's gone; the
- * moment freezes + pins everything in the radius (re-swept so newcomers freeze too) and hijacks every caught
- * player's camera into the cinematic (cuts run client-side). capped for server safety.
+ * pacing: a one piece style dramatic time stop. the chance ramps the longer it's been, then everything nearby freezes
+ * and every caught player's camera gets hijacked for the cinematic. capped so the server survives
  */
 public final class PacingManager {
     private static final ResourceLocation PACING_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "pacing");
-    private static final int RAMP_TICKS = 2400;             // 0→full charge over ~2 min
-    private static final double INITIAL_CHARGE = 0.85;      // "chance starts high" on curse apply
-    private static final float MAX_HIT_CHANCE = 0.6F;       // per-hit chance at full charge
+    private static final int RAMP_TICKS = 2400;
+    private static final double INITIAL_CHARGE = 0.85;       // starts high when the curse lands
+    private static final float MAX_HIT_CHANCE = 0.6F;
 
-    /** {@code anchor} is where the entity stood when it froze — it is pinned back there every tick. */
+    /** anchor = where it froze, it gets pinned back there every tick */
     private record Frozen(Entity entity, boolean wasInvulnerable, boolean wasNoAi, Vec3 anchor, long restoreTick) {}
 
-    /** an in-progress moment, kept so newcomers wandering into the radius get frozen too. */
+    /** kept so things wandering in get frozen too */
     private record Moment(ServerPlayer victim, long end) {}
 
     private static final List<Frozen> FROZEN = new ArrayList<>();
     private static final List<Moment> MOMENTS = new ArrayList<>();
     private static final Set<Integer> FROZEN_IDS = new HashSet<>();
-    /** how often the radius is re-swept for entities that have wandered in mid-moment. */
     private static final int RESWEEP_INTERVAL = 5;
 
     private PacingManager() {}
 
-    /** called from the curse's onApply — pre-charges the ramp so the first moment comes quickly. */
     public static void onApply(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         player.setData(WitchModAttachments.PACING_CHARGE_START, now - (long) (RAMP_TICKS * INITIAL_CHARGE));
     }
 
-    /** clears any lingering camera-focus flag when the curse ends. */
     public static void onRemove(ServerPlayer player) {
         player.setData(WitchModAttachments.PACING_FOCUS_ID, -1);
         player.setData(WitchModAttachments.PACING_END_TICK, 0L);
@@ -67,7 +63,6 @@ public final class PacingManager {
         return now < player.getData(WitchModAttachments.PACING_END_TICK);
     }
 
-    /** a combat hit by the cursed player: rolls the ramped per-hit chance. */
     public static void onHit(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         if (inMoment(player, now)) {
@@ -78,7 +73,6 @@ public final class PacingManager {
         }
     }
 
-    /** per-tick check for the cursed player: if the ramp has maxed out without a combat trigger, fire anyway. */
     public static void tickCharge(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         if (!inMoment(player, now) && charge(player, now) >= 1.0F) {
@@ -86,16 +80,14 @@ public final class PacingManager {
         }
     }
 
-    /** rolls the dramatic-moment length: min..max seconds, biased toward the short end. */
     private static int rollDurationTicks(ServerPlayer victim) {
         int min = Config.PACING_MIN_SECONDS.get() * 20;
         int max = Math.max(min, Config.PACING_MAX_SECONDS.get() * 20);
         double r = victim.getRandom().nextDouble();
-        double biased = Math.pow(r, Config.PACING_LOW_BIAS_EXPONENT.get()); // r^exp skews toward 0
+        double biased = Math.pow(r, Config.PACING_LOW_BIAS_EXPONENT.get());  // skews toward short
         return min + (int) Math.round((max - min) * biased);
     }
 
-    /** debug: force a dramatic time-stop moment now (used by {@code /bewitch debug force witchmod:pacing}). */
     public static void debugTrigger(ServerPlayer victim) {
         trigger(victim);
     }
@@ -107,26 +99,15 @@ public final class PacingManager {
         long end = now + duration;
 
         victim.setData(WitchModAttachments.PACING_END_TICK, end);
-        victim.setData(WitchModAttachments.PACING_CHARGE_START, now); // reset ramp
-        victim.setData(WitchModAttachments.PACING_FOCUS_ID, victim.getId()); // victim orbits itself
-        DiscoveryManager.markEffectDiscovered(victim, PACING_ID); // discovered on the first moment (Rule 2)
+        victim.setData(WitchModAttachments.PACING_CHARGE_START, now);
+        victim.setData(WitchModAttachments.PACING_FOCUS_ID, victim.getId());
+        DiscoveryManager.markEffectDiscovered(victim, PACING_ID);  // discovered on the first moment
 
         MOMENTS.add(new Moment(victim, end));
         sweep(victim, end);
     }
 
-    /**
-     * Freezes the victim and everything currently in the radius. Re-run periodically for the whole moment,
-     * because a one-shot sweep silently misses anything that wanders in afterwards — over a moment lasting
-     * up to 30 seconds that is most of what you end up looking at, and it read in play as "the AI pause is
-     * unreliable and often just does not pause involved AI".
-     *
-     * <p><b>Capped at {@code PACING_MAX_INVOLVED}</b> (Oliver's call). The cap is a SAFETY limit rather than a
-     * presentation one: everything frozen is also made invulnerable and pinned every tick, so an uncapped
-     * sweep set off inside a mob farm could hurt a server badly. The count is of everything currently held,
-     * so the re-sweep tops the set up as earlier members die or the moment moves on, rather than being able
-     * to exceed it.
-     */
+    /** re-run through the moment for newcomers */
     private static void sweep(ServerPlayer victim, long end) {
         ServerLevel level = victim.serverLevel();
         freeze(victim, end);
@@ -137,7 +118,7 @@ public final class PacingManager {
                 break;
             }
             boolean fresh = freeze(nearby, end);
-            // any OTHER player caught in it experiences the cinematic too, focused on the victim.
+            // other players caught in it get the cinematic too
             if (fresh && nearby instanceof ServerPlayer other) {
                 other.setData(WitchModAttachments.PACING_END_TICK, end);
                 other.setData(WitchModAttachments.PACING_FOCUS_ID, victim.getId());
@@ -145,7 +126,6 @@ public final class PacingManager {
         }
     }
 
-    /** @return true if this entity wasn't already frozen (so callers don't re-run one-time side effects) */
     private static boolean freeze(LivingEntity entity, long end) {
         if (!FROZEN_IDS.add(entity.getId())) {
             return false;
@@ -154,31 +134,22 @@ public final class PacingManager {
         FROZEN.add(new Frozen(entity, entity.isInvulnerable(), wasNoAi, entity.position(), end));
         entity.setInvulnerable(true);
         entity.setDeltaMovement(Vec3.ZERO);
-        entity.hurtMarked = true; // push the zeroed velocity to the client so it visibly stops dead
+        entity.hurtMarked = true;  // push the zero velocity so it visibly stops dead
         if (entity instanceof Mob mob) {
             mob.setNoAi(true);
         }
-        // a player moves client-side, so the server can't truly pin them; heavy slowness plus the
-        // client-side input lock (ClientCurseHandler) is what actually holds them still.
-        //
-        // ⚠ NO Jump Boost here. It used to apply amplifier 128 with a comment claiming "level 129 = no jump",
-        // but getJumpBoostPower() is 0.1 * (amplifier + 1) — so that was +12.9 jump power, i.e. a launch pad,
-        // not a jump blocker. It fired whenever the freeze caught someone mid-jump. The client input lock
-        // already stops jumping properly, so the effect was both redundant and the cause of the bug.
+        // players move client side so the server cant pin them, heavy slowness plus the client lock does it
         if (entity instanceof ServerPlayer player) {
             int ticks = (int) Math.max(1, end - player.serverLevel().getGameTime());
-            // amplifier 10 already clamps movement speed to zero, and stays well clear of the byte
-            // boundaries that make extreme amplifiers behave unpredictably.
+            // amp 10 already zeroes speed and stays clear of the byte limits
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 10, false, false));
         }
         return true;
     }
 
-    /** called every server tick: keeps the freeze current, holds everything still, and restores on expiry. */
     public static void tickFreeze(MinecraftServer server) {
         long now = server.overworld().getGameTime();
 
-        // pick up anything that has wandered into an in-progress moment.
         Iterator<Moment> moments = MOMENTS.iterator();
         while (moments.hasNext()) {
             Moment moment = moments.next();
@@ -200,10 +171,7 @@ public final class PacingManager {
                 it.remove();
                 continue;
             }
-            // hold it. Re-asserting every tick is what makes the pause actually reliable — noAi stops the
-            // aI but a single zeroing at the start doesn't survive knockback, gravity or anything else that
-            // nudges the entity over a 30-second stop. Players are left alone: their movement is
-            // client-authoritative, so pinning them server-side would only fight the client and rubber-band.
+            // re-assert every tick, noai alone lets physics drift them
             if (!(f.entity() instanceof ServerPlayer)) {
                 f.entity().setDeltaMovement(Vec3.ZERO);
                 f.entity().setPos(f.anchor().x, f.anchor().y, f.anchor().z);
@@ -222,8 +190,7 @@ public final class PacingManager {
         }
         if (f.entity() instanceof ServerPlayer player) {
             player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-            // clear the old Jump Boost too, so anyone still carrying one from a previous build isn't left
-            // with a launch pad attached to them.
+            // clear old jump boost from a previous build too
             player.removeEffect(MobEffects.JUMP);
             player.setData(WitchModAttachments.PACING_FOCUS_ID, -1);
         }

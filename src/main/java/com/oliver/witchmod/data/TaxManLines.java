@@ -18,7 +18,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** tax man patter ({@code data/witchmod/text/taxman.json}, /reload-able), keyed by his current state so lines react to what he's doing. */
+/** tax man patter from taxman.json, keyed by what he's doing */
 public final class TaxManLines extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "taxman");
@@ -42,7 +42,7 @@ public final class TaxManLines extends SimpleJsonResourceReloadListener {
         for (String key : root.keySet()) {
             JsonElement value = root.get(key);
             if (!value.isJsonArray()) {
-                continue; // malformed entries are skipped, not fatal
+                continue;
             }
             List<String> bucket = new java.util.ArrayList<>();
             value.getAsJsonArray().forEach(line -> {

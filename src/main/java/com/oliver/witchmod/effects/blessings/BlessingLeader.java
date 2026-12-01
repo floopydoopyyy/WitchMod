@@ -15,11 +15,7 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * OTHER players within {@code leaderRadius} (never you) are kept topped up with
- * regen and resis, with fx
- * drawn client-side off the synced {@code LEADER_ACTIVE} flag.
- */
+/** other players near you (never you, sorry) get regen and resistance. fx are client side off the synced flag */
 public final class BlessingLeader extends Effect {
     public BlessingLeader() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 24, () -> Items.GOLDEN_HELMET);
@@ -41,7 +37,7 @@ public final class BlessingLeader extends Effect {
             return;
         }
         if (target.getData(WitchModAttachments.LEADER_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.LEADER_ACTIVE, 1); // self-heal (relog)
+            target.setData(WitchModAttachments.LEADER_ACTIVE, 1);  // self heal on relog
         }
         double radius = Config.LEADER_RADIUS.get();
         double r2 = radius * radius;

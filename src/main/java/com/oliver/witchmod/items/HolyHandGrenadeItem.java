@@ -23,7 +23,7 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModSounds;
 import com.oliver.witchmod.entities.HolyHandGrenadeEntity;
 
-/** right-click hurls the grenade; also dispensable. the entity does the timeline + blast. */
+/** right click to throw the grenade, dispensers work too. the entity does the rest */
 public final class HolyHandGrenadeItem extends Item implements ProjectileItem {
     public HolyHandGrenadeItem(Properties properties) {
         super(properties);
@@ -59,7 +59,7 @@ public final class HolyHandGrenadeItem extends Item implements ProjectileItem {
         return new HolyHandGrenadeEntity(level, pos.x(), pos.y(), pos.z());
     }
 
-    /** dispensers throw it in their facing direction — the easter-egg "target someone" trick. */
+    /** dispensers throw it the way they face, the "target someone" trick */
     public static void registerDispenserBehavior() {
         DispenserBlock.registerBehavior(WitchModItems.HOLY_HAND_GRENADE.get(),
                 new ProjectileDispenseBehavior(WitchModItems.HOLY_HAND_GRENADE.get()));

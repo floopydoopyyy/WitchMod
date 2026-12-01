@@ -17,9 +17,8 @@ import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
 /**
- * player essence — a bottled trace of a player, used to target the table's rituals. bound to a uuid, which
- * also picks a fixed essence "colour" via the item model. tooltip names the target (offline-aware) and shows
- * online state; a bound essence carries a glint.
+ * player essence, a bottled trace of someone used to target rituals. bound to a uuid which also picks its colour. bound
+ * ones shimmer
  */
 public final class PlayerEssenceItem extends BoundPlayerItem {
     public PlayerEssenceItem(Properties properties) {
@@ -30,7 +29,6 @@ public final class PlayerEssenceItem extends BoundPlayerItem {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         PlayerEssenceData bound = stack.get(WitchModDataComponents.BOUND_PLAYER);
         if (bound == null) {
-            // the fallback, editable in lang (item.witchmod.player_essence.no_target).
             tooltip.add(Component.translatable("item.witchmod.player_essence.no_target")
                     .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             return;
@@ -38,7 +36,7 @@ public final class PlayerEssenceItem extends BoundPlayerItem {
         tooltip.add(Component.translatable("item.witchmod.player_essence.target",
                 Component.literal(bound.playerName()).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.GRAY));
 
-        // online status is a client-only lookup (tooltips render on the client); skip it server-side.
+        // online status is a client only lookup, skip it server side
         if (FMLEnvironment.dist == Dist.CLIENT) {
             Boolean online = EssenceTooltipClient.isOnline(bound.playerId());
             if (online != null) {
@@ -49,8 +47,7 @@ public final class PlayerEssenceItem extends BoundPlayerItem {
         }
     }
 
-    /** an UNBOUND essence (only ever pulled from the creative menu) binds itself to a random online player —
-     *  the pool includes the holder, defaulting to them when they're alone. */
+    /** an unbound one (creative menu only) binds itself to a random online player */
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
         if (level.isClientSide() || stack.has(WitchModDataComponents.BOUND_PLAYER) || !(entity instanceof ServerPlayer holder)) {
@@ -63,6 +60,6 @@ public final class PlayerEssenceItem extends BoundPlayerItem {
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        return stack.has(WitchModDataComponents.BOUND_PLAYER); // a bound essence shimmers; an empty one doesn't
+        return stack.has(WitchModDataComponents.BOUND_PLAYER);
     }
 }

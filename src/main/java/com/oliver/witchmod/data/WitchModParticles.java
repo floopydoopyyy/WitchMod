@@ -10,12 +10,11 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import com.oliver.witchmod.WitchMod;
 
-/** the mod's custom particle types. */
+/** our particle types */
 public final class WitchModParticles {
     public static final DeferredRegister<ParticleType<?>> PARTICLE_TYPES =
             DeferredRegister.create(Registries.PARTICLE_TYPE, WitchMod.MODID);
 
-    /** sleep "z" drifting off a narcoleptic's head while asleep. */
     public static final Supplier<SimpleParticleType> SLEEP_Z =
             PARTICLE_TYPES.register("sleep_z", () -> new SimpleParticleType(false));
 

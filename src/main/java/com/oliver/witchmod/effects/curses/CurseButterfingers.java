@@ -22,23 +22,14 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
- * whatever's in your hands has a habit of just... slipping. Three ways to lose
- * your grip, all sharing ONE internal cooldown so a bad moment can't strip you bare:
- * <ul>
- *   <li><b>Passive</b> — rare, out of nowhere, for no reason at all.</li>
- *   <li><b>On taking damage</b> — much likelier; getting hit knocks it straight out of your hands.</li>
- *   <li><b>On swinging a tool</b> — the classic "threw my pickaxe into the lava" moment.</li>
- * </ul>
- *
- * <p>The shared cooldown is the whole balance of it: the passive roll is deliberately rare, so in practice
- * the curse gets you mid-fight or mid-swing — exactly when losing your gear hurts most.
+ * whatever's in your hands has a habit of slipping. randomly, when you get hit, or when you swing a tool. all share one
+ * cooldown so a bad moment cant strip you bare
  */
 public final class CurseButterfingers extends Effect {
     public CurseButterfingers() {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 30, () -> Items.MILK_BUCKET);
     }
 
-    /** you find out the first time something leaps out of your hands (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -56,17 +47,15 @@ public final class CurseButterfingers extends Effect {
         }
     }
 
-    /** hook for taking a hit — see the hooks below. */
     public static void onDamaged(ServerPlayer player) {
         tryFumble(player, Config.BUTTERFINGERS_ON_DAMAGE_CHANCE_PERCENT.get());
     }
 
-    /** hook for swinging a tool/weapon at a block or an entity — see the hooks below. */
     public static void onToolSwing(ServerPlayer player) {
         tryFumble(player, Config.BUTTERFINGERS_ON_SWING_CHANCE_PERCENT.get());
     }
 
-    /** rolls for a fumble, respecting the one shared cooldown, and resets it only on an actual drop. */
+    /** the cooldown only resets on an actual drop */
     private static void tryFumble(ServerPlayer player, int chancePercent) {
         long now = player.serverLevel().getGameTime();
         if (now < player.getData(WitchModAttachments.BUTTERFINGERS_NEXT_ALLOWED)) {
@@ -75,7 +64,7 @@ public final class CurseButterfingers extends Effect {
         if (player.getRandom().nextInt(100) >= chancePercent) {
             return;
         }
-        // stuck-fingers synergy: Sticky catches the fumble — swing + squelch, nothing leaves your hands.
+        // stuck fingers synergy: sticky catches it, nothing leaves your hands
         if (com.oliver.witchmod.synergy.Synergies.STUCK_FINGERS.activeFor(player)) {
             player.swing(InteractionHand.MAIN_HAND, true);
             CurseSticky.squelch(player);
@@ -85,17 +74,14 @@ public final class CurseButterfingers extends Effect {
             return;
         }
         if (!dropSomething(player)) {
-            return; // nothing to lose — don't burn the cooldown on it
+            return;  // nothing to lose, dont burn the cooldown
         }
         player.setData(WitchModAttachments.BUTTERFINGERS_NEXT_ALLOWED,
                 now + Config.BUTTERFINGERS_COOLDOWN_TICKS.get());
         Curses.BUTTERFINGERS.value().markDiscoveredByVictim(player);
     }
 
-    /**
-     * fumbles whatever is most embarrassing to lose: what you're holding first, then the offhand, then a
-     * random hotbar slot if configured. @return whether anything was actually dropped.
-     */
+    /** the most embarrassing thing first: your main hand, then offhand */
     private static boolean dropSomething(ServerPlayer player) {
         if (dropFromHand(player, InteractionHand.MAIN_HAND) || dropFromHand(player, InteractionHand.OFF_HAND)) {
             return true;
@@ -121,7 +107,7 @@ public final class CurseButterfingers extends Effect {
         return dropStack(player, player.getItemInHand(hand));
     }
 
-    /** splits the configured amount off {@code stack} (mutating the real inventory stack) and throws it. */
+    /** mutates the real stack */
     private static boolean dropStack(ServerPlayer player, ItemStack stack) {
         if (stack.isEmpty()) {
             return false;
@@ -131,13 +117,11 @@ public final class CurseButterfingers extends Effect {
         return true;
     }
 
-    /** a hit is much likelier to knock something out of your hands than idle clumsiness. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         onDamaged(self);
     }
 
-    /** swinging a tool at a block (mining) can send it flying instead. */
     @Override
     public void onLeftClickBlock(ServerPlayer self, PlayerInteractEvent.LeftClickBlock event) {
         if (isToolSwing(self)) {
@@ -145,7 +129,6 @@ public final class CurseButterfingers extends Effect {
         }
     }
 
-    /** same again for swinging at an entity. */
     @Override
     public void onAttack(ServerPlayer self, Entity target, AttackEntityEvent event) {
         if (isToolSwing(self)) {
@@ -153,7 +136,7 @@ public final class CurseButterfingers extends Effect {
         }
     }
 
-    /** "swinging a tool" = holding something with durability: tools and weapons, mods included. */
+    /** anything with durability, mod stuff included */
     private static boolean isToolSwing(ServerPlayer player) {
         return player.getMainHandItem().isDamageableItem();
     }

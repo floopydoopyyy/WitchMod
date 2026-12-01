@@ -29,19 +29,15 @@ import com.oliver.witchmod.data.WitchModSounds;
 import com.oliver.witchmod.entities.ShadowEntity;
 
 /**
- * client side of the shadow. for everyone: a purple dust trail and a string of fading afterimages (positions
- * recorded here, drawn by {@link ShadowRenderer}). for the hunted player only: the snail's music when it's
- * close, a heartbeat that quickens as it closes in, and a dread value the purple vignette
- * ({@link ShadowDreadOverlay}) pulses with.
+ * client side of the shadow. a purple trail and afterimages for everyone, and for its victim a dread vignette and
+ * heartbeat that builds as it gets close
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class ShadowClient {
     private static final DustParticleOptions TRAIL = new DustParticleOptions(new Vector3f(0.55F, 0.2F, 0.85F), 1.4F);
     private static final double VIEW = 48.0;
-    /** afterimages: one recorded every ECHO_EVERY ticks, ECHO_COUNT kept. */
     private static final int ECHO_EVERY = 2;
     private static final int ECHO_COUNT = 5;
-    /** within this many blocks of its victim the dread (heartbeat + vignette) builds. */
     private static final double DREAD_RANGE = 10.0;
 
     private static final Map<Integer, ShadowMusic> MUSIC = new HashMap<>();
@@ -51,12 +47,10 @@ public final class ShadowClient {
 
     private ShadowClient() {}
 
-    /** 0..1 — how close the local player's own shadow is. */
     public static float dread() {
         return dread;
     }
 
-    /** the shadow's recent positions, oldest first. */
     public static List<Vec3> echoes(ShadowEntity shadow) {
         ArrayDeque<Vec3> q = ECHOES.get(shadow.getId());
         return q == null ? List.of() : List.copyOf(q);
@@ -107,17 +101,16 @@ public final class ShadowClient {
         }
         ECHOES.keySet().retainAll(seen.keySet());
 
-        // dread eases toward the target so the vignette swells and fades smoothly.
         float target = nearest < DREAD_RANGE ? (float) (1.0 - nearest / DREAD_RANGE) : 0.0F;
         dread += (target - dread) * 0.15F;
         if (dread > 0.05F && --heartbeatIn <= 0) {
-            heartbeatIn = Math.round(Mth.lerp(dread, 22.0F, 7.0F)); // quickens as it closes in
+            heartbeatIn = Math.round(Mth.lerp(dread, 22.0F, 7.0F));  // quickens as it closes in
             mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.WARDEN_HEARTBEAT, 1.0F, 0.4F + dread * 0.8F));
             ShadowDreadOverlay.pulse();
         }
     }
 
-    /** the snail's loop, following the shadow; quiet at the edge of the range, full volume when it's on you. */
+    /** the snail's loop following the shadow, louder as it gets close */
     private static final class ShadowMusic extends AbstractTickableSoundInstance {
         private final ShadowEntity shadow;
 

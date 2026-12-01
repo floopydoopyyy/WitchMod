@@ -24,30 +24,22 @@ import com.oliver.witchmod.effects.Blessings;
 import net.neoforged.neoforge.event.level.BlockEvent;
 
 /**
- * vein Miner (sacrificial item IRON ORE). Break an ORE or a LOG and the whole connected vein / tree comes
- * down at once (combines vein-mining AND timber). Each extra block costs HALF the durability a manual break
- * would, so a big haul still wears the tool, just gently.
- *
- * <p><b>Fortune works both ways.</b> Each felled block drops via {@code Block.dropResources(..., tool)}, which
- * (a) runs the block's loot table with your TOOL, so the Fortune/Silk Touch ENCHANTMENT applies, and (b) fires
- * NeoForge's {@code BlockDropsEvent} with the breaker set to you, so the Fortune BLESSING's extra-drop hook
- * boosts them too — exactly like a manual break.
+ * break an ore or log and the whole vein or tree comes down. each extra block costs half the durability of breaking it
+ * normally. fortune works too
  */
 public final class BlessingVeinMiner extends Effect {
-    /** guards against the flood-fill re-triggering the break event on the blocks it removes. */
+    /** stops the flood fill retriggering the break event on its own blocks */
     private static final ThreadLocal<Boolean> BUSY = ThreadLocal.withInitial(() -> false);
 
     public BlessingVeinMiner() {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 42, () -> Items.IRON_ORE);
     }
 
-    /** not instantly noticeable — you discover it the first time a vein/tree comes down in one break. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** called from the block-break event: if the broken block is an ore/log, fell the whole connected mass. */
     public static void onBreak(ServerPlayer player, ServerLevel level, BlockPos origin, BlockState state) {
         if (BUSY.get()) {
             return;
@@ -76,7 +68,7 @@ public final class BlessingVeinMiner extends Effect {
                             continue;
                         }
                         BlockState ns = level.getBlockState(np);
-                        // trees connect through ANY log; a vein connects through the SAME ore block.
+                        // trees connect through any log, veins through the same ore
                         boolean match = log ? ns.is(BlockTags.LOGS) : ns.is(state.getBlock());
                         if (match) {
                             found.add(np);
@@ -86,7 +78,7 @@ public final class BlessingVeinMiner extends Effect {
                 }
             }
         }
-        found.remove(origin); // vanilla already breaks the one you actually hit
+        found.remove(origin);  // vanilla already breaks the one you hit
         if (found.isEmpty()) {
             return;
         }
@@ -95,7 +87,8 @@ public final class BlessingVeinMiner extends Effect {
             int extra = 0;
             for (BlockPos p : found) {
                 BlockState bs = level.getBlockState(p);
-                Block.dropResources(bs, level, p, level.getBlockEntity(p), player, tool); // respects Fortune/Silk + fires BlockDropsEvent
+                // respects fortune/silk and fires blockdropsevent
+                Block.dropResources(bs, level, p, level.getBlockEntity(p), player, tool);
                 blockFx(level, bs, p);
                 level.removeBlock(p, false);
                 extra++;
@@ -106,7 +99,6 @@ public final class BlessingVeinMiner extends Effect {
         } finally {
             BUSY.set(false);
         }
-        // A flourish at the origin so the whole vein/tree coming down reads as one satisfying event.
         level.sendParticles(net.minecraft.core.particles.ParticleTypes.ENCHANT,
                 origin.getX() + 0.5, origin.getY() + 0.5, origin.getZ() + 0.5, 30, 0.6, 0.6, 0.6, 0.6);
         level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLASH,
@@ -114,7 +106,6 @@ public final class BlessingVeinMiner extends Effect {
         Blessings.VEIN_MINER.get().markDiscoveredByVictim(player);
     }
 
-    /** cool per-block break FX: the block's own crack dust plus a sparkle of enchant/crit. */
     private static void blockFx(ServerLevel level, BlockState state, BlockPos p) {
         double x = p.getX() + 0.5, y = p.getY() + 0.5, z = p.getZ() + 0.5;
         level.sendParticles(new net.minecraft.core.particles.BlockParticleOption(
@@ -123,7 +114,6 @@ public final class BlessingVeinMiner extends Effect {
         level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, x, y, z, 2, 0.3, 0.3, 0.3, 0.0);
     }
 
-    /** breaking an ore or log fells the whole connected vein or tree. */
     @Override
     public void onBlockBreak(ServerPlayer self, BlockEvent.BreakEvent event) {
         if (event.getLevel() instanceof ServerLevel level) {

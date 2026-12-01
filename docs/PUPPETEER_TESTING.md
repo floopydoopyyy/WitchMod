@@ -237,3 +237,46 @@ possesses the nearest possessable mob.
 - [ ] **Vindicator / piglin brute**: longer charge, much slower while charging and just after; the brute's lunge is slower
       but longer
 - [ ] **Elder guardian**: possessing one: it thrashes in place (no spinning off its axis); you don't get the curse face
+
+## 9. Warden sight & hearing overhaul (2026-11-25)
+- [ ] **The shader loads at all**: possess a warden — if the world just goes dark-blue fog with the old flat look, the
+      new shader failed to compile: check the log for `warden_sight` and tell me the error
+- [ ] **The world**: near black; up close only a dim outline of the shapes (edges of blocks, things standing out), enough
+      to roam; much less visible than before
+- [ ] **Your heartbeat**: a faint wave of light over the ground round you on every beat (stronger, redder when angry)
+- [ ] **Steps**: prints that breathe and fade, a ripple as each lands, and a small wave of light over the nearby ground;
+      sprints whiter and brighter with sparks
+- [ ] **Sounds**: quiet ones a ring; loud ones (eating, doors, breaking) a white flare, two rings and a starburst, and a
+      wider wave over the ground; sounds with no one behind them a faint broken ring
+- [ ] **Marking**: takes about twice as long; walking adds slowly, sprinting / eating / doors add fast; the segmented ring
+      under someone fills, blue to amber
+- [ ] **Far marks**: someone marked far away loses it much faster than someone close
+- [ ] **Roar**: slowed hard while winding up, waves draw in to you and your sight opens a little; then a wall of light
+      rolls out ~40 blocks over everything, a shockwave ring across the ground, anything living it passes shows pale blue
+      for a moment, and you can see much further for ~6s
+- [ ] **Sniff**: slowed hard while charging; a sheet of light sweeps back and forth in the cone; let go and it sweeps out
+      lighting the world in the cone, sight opening a little
+- [ ] **Dust**: faint motes hanging about you, flaring as a wave passes through them
+- [ ] **Everything glows** (bloom) — no flicker, nothing drawn in the wrong place when you turn or bob; check with Fabulous
+      graphics too; and with post shaders off in the client config (fog only, effects still drawn)
+- [ ] **(round 2) No floods, no dashes**: wave fronts are smooth unbroken ribbons; nothing ever fills the screen (a bead
+      reaching you, a sniff starting, a roar over a field of grass); the roar's ground ring is round, not polygonal
+- [ ] **(round 2) Roar**: the air ripples as its front passes and your view jolts (respects camera shake setting)
+- [ ] **(round 2) Lock-on**: when someone becomes marked, red rings close in on them with a flash and a red wave
+- [ ] **(round 2) Trails**: a faint line joins each walker's footprints
+- [ ] **(round 2) Frame rate**: compare a warden's frame rate with a normal mob's
+- [ ] **Debug**: `/bewitch debug puppeteer cooldowns` readies everything (possess again, moves); `/bewitch debug
+      puppeteer nocooldowns true` keeps them ready, `false` turns it off
+- [ ] **(round 3) Blocky sonar**: waves light whole block faces and their outlines (like the selection box), stepping out
+      a block at a time; check it lines up with the blocks as you walk, turn and look up/down (if the outlines swim or
+      sit half a block off, tell me)
+- [ ] **(round 3) Less clutter**: specks, pads, square ripples, pips over heads; nothing long or stringy across the view
+- [ ] **(round 3) Ambient**: a deep muffled hum while a warden (fades in and out; `wardenAmbienceVolume` 0 turns it off);
+      teal specks rising off the ground about you on each heartbeat; slow-falling square dust
+- [ ] **(round 4) Who you see**: someone quiet walking near a sound you heard stays unseen unless within ~3.5 blocks;
+      at 3+ points they show (faint blue outline, pips over them) wherever they are; within 2 blocks of you they're marked
+- [ ] **(round 4) Heartbeat**: calm with nothing about, its wave small; the more points round you, the faster it beats,
+      the wider each wave (up to ~10 blocks, warming to violet) and the further you see creatures
+- [ ] **(round 4) Grid**: the block outlines now stay locked to the real blocks as you turn (they turned with the camera
+      before)
+

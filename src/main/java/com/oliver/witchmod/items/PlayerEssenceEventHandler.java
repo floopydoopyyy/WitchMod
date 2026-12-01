@@ -28,17 +28,17 @@ import com.oliver.witchmod.data.PlayerEssenceData;
 import com.oliver.witchmod.data.WitchModDataComponents;
 
 /**
- * bottles player essence with an empty jar, three ways: crouch+look-down = yourself, right-click a player =
- * theirs, right-click a bed = its spawn-owner (offline-aware via {@link BedSpawnRegistry}).
+ * bottles player essence with an empty jar. crouch + look down for yours, right click a player for theirs, or right
+ * click a bed to get whoever spawns there (works for offline people too)
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PlayerEssenceEventHandler {
-    /** how steeply down you must be looking (pitch degrees) to bottle your OWN essence. */
+    /** pitch needed for your own essence */
     private static final float LOOK_DOWN_PITCH = 45.0F;
 
     private PlayerEssenceEventHandler() {}
 
-    /** keep the offline-aware bed→spawn map current whenever a player sets/clears their spawn. */
+    /** keep the bed -> spawn map current */
     @SubscribeEvent
     static void onSetSpawn(PlayerSetSpawnEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
@@ -53,7 +53,6 @@ public final class PlayerEssenceEventHandler {
         }
     }
 
-    /** right-click another player with an empty jar → a trace of their essence, bound to them. */
     @SubscribeEvent
     static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         if (!event.getItemStack().is(WitchModItems.JAR.get()) || event.getLevel().isClientSide()) {
@@ -71,7 +70,6 @@ public final class PlayerEssenceEventHandler {
         event.setCancellationResult(InteractionResult.SUCCESS);
     }
 
-    /** right-click a bed → a spawn-owner's essence; or crouch+look-down on any block → your own. */
     @SubscribeEvent
     static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!event.getItemStack().is(WitchModItems.JAR.get()) || !(event.getEntity() instanceof ServerPlayer user)) {
@@ -86,7 +84,7 @@ public final class PlayerEssenceEventHandler {
             event.setCancellationResult(InteractionResult.SUCCESS);
             return;
         }
-        // not a bed — the crouch + look-down gesture bottles your OWN essence off whatever's underfoot.
+        // not a bed, the crouch + look down gesture
         if (user.isCrouching() && user.getXRot() >= LOOK_DOWN_PITCH) {
             bottleOwn(user, level);
             event.setCanceled(true);
@@ -94,7 +92,7 @@ public final class PlayerEssenceEventHandler {
         }
     }
 
-    /** the same own-essence gesture, for when you're looking down at open air rather than a block. */
+    /** same gesture at open air */
     @SubscribeEvent
     static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         if (!event.getItemStack().is(WitchModItems.JAR.get()) || !(event.getEntity() instanceof ServerPlayer user)
@@ -116,8 +114,7 @@ public final class PlayerEssenceEventHandler {
 
     private static void bottleFromBed(ServerPlayer user, ServerLevel level, BlockPos bedPos) {
         List<PlayerEssenceData> owners = BedSpawnRegistry.get(level.getServer()).at(level.dimension(), bedPos);
-        // belt-and-suspenders: also fold in any ONLINE player whose current respawn sits on this bed (covers
-        // spawns set before this feature existed), without duplicating anyone already in the registry.
+        // belt and braces, also count online players whose spawn's on this bed
         for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
             if (p.getRespawnDimension() == level.dimension() && p.getRespawnPosition() != null
                     && p.getRespawnPosition().closerThan(bedPos, 2.0)
@@ -129,7 +126,7 @@ public final class PlayerEssenceEventHandler {
             user.displayClientMessage(Component.translatable("witchmod.player_essence.no_spawn").withStyle(ChatFormatting.GRAY), true);
             return;
         }
-        PlayerEssenceData chosen = owners.get(user.getRandom().nextInt(owners.size())); // random if several share it
+        PlayerEssenceData chosen = owners.get(user.getRandom().nextInt(owners.size()));  // random if several share it
         Vec3 source = Vec3.atCenterOf(bedPos).add(0, 0.4, 0);
         essenceFx(level, source, user, SoundEvents.SOUL_ESCAPE.value(), 0.8F);
         bindAndGive(user, chosen.playerId(), chosen.playerName(), "A trace of " + chosen.playerName() + " lingered in the bed.");
@@ -145,14 +142,12 @@ public final class PlayerEssenceEventHandler {
         user.displayClientMessage(Component.literal(message).withStyle(ChatFormatting.LIGHT_PURPLE), true);
     }
 
-    /** A burst at {@code source}, a matching sound, and a stream of particles flowing toward {@code user}. */
     private static void essenceFx(ServerLevel level, Vec3 source, ServerPlayer user, SoundEvent sound, float pitch) {
         level.playSound(null, source.x, source.y, source.z, sound, SoundSource.PLAYERS, 1.0F, pitch);
         level.playSound(null, source.x, source.y, source.z, SoundEvents.BOTTLE_FILL_DRAGONBREATH, SoundSource.PLAYERS, 0.8F, 1.0F);
         level.sendParticles(ParticleTypes.WITCH, source.x, source.y, source.z, 24, 0.3, 0.4, 0.3, 0.06);
         level.sendParticles(ParticleTypes.ENCHANT, source.x, source.y, source.z, 30, 0.3, 0.4, 0.3, 0.7);
 
-        // the essence FLOWS toward the person bottling it — a directed stream of soul particles from source to you.
         Vec3 to = user.position().add(0, user.getBbHeight() * 0.6, 0);
         Vec3 dir = to.subtract(source);
         double dist = dir.length();
@@ -163,7 +158,7 @@ public final class PlayerEssenceEventHandler {
         int steps = (int) Math.max(5, Math.min(28, dist * 3));
         for (int i = 0; i <= steps; i++) {
             Vec3 p = source.lerp(to, i / (double) steps);
-            level.sendParticles(ParticleTypes.SOUL, p.x, p.y, p.z, 0, vel.x, vel.y, vel.z, 1.0); // count 0 = a moving particle
+            level.sendParticles(ParticleTypes.SOUL, p.x, p.y, p.z, 0, vel.x, vel.y, vel.z, 1.0);  // count 0 = a moving particle
             if (i % 2 == 0) {
                 level.sendParticles(ParticleTypes.ENCHANT, p.x, p.y, p.z, 1, 0.05, 0.05, 0.05, 0.0);
             }

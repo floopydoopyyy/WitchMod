@@ -20,10 +20,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * the ward's block visual: a coloured lash streaks in from the caster's direction, then flares and is blocked
- * at the victim with a shield clang (purple curse / gold blessing).
- */
+/** the ward's block visual, a coloured lash streaking in from the caster then a flare */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class WardEffects {
     private static final DustParticleOptions CURSE_DUST = new DustParticleOptions(new Vector3f(0.62F, 0.12F, 0.82F), 1.3F);
@@ -50,7 +47,6 @@ public final class WardEffects {
 
     private WardEffects() {}
 
-    /** fire a lash coming from the caster toward the victim, which ends in a block flare. */
     public static void startLash(ServerPlayer victim, ServerPlayer caster, boolean curse) {
         ServerLevel level = victim.serverLevel();
         Vec3 to = victim.position().add(0, 1.0, 0);
@@ -58,10 +54,10 @@ public final class WardEffects {
         Vec3 dir = from.subtract(to);
         double dist = dir.length();
         if (dist < 0.6) {
-            blockFlare(level, to, curse); // caster right on top of you — just the block flare
+            blockFlare(level, to, curse);  // caster right on top of you, just the flare
             return;
         }
-        // start a few blocks out toward the caster (capped, so a distant cast still resolves quickly).
+        // a few blocks out toward the caster, capped so distant casts resolve fast
         Vec3 start = to.add(dir.scale(Math.min(dist, 8.0) / dist));
         LASHES.add(new Lash(level, victim.getUUID(), start, curse, 60));
     }
@@ -97,7 +93,6 @@ public final class WardEffects {
         level.sendParticles(curse ? ParticleTypes.WITCH : ParticleTypes.END_ROD, pos.x, pos.y, pos.z, 1, 0.02, 0.02, 0.02, 0.0);
     }
 
-    /** the block itself: a bright ring flare + a subtle shield clang. */
     private static void blockFlare(ServerLevel level, Vec3 at, boolean curse) {
         DustParticleOptions dust = curse ? CURSE_DUST : BLESS_DUST;
         for (int i = 0; i < 16; i++) {

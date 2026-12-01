@@ -19,14 +19,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * which players have their spawn set at which bed — persisted server-wide so it works for offline players
- * too. updated from PlayerSetSpawnEvent; read when bottling a bed's essence. multiple players can share a bed.
+ * who has their spawn at which bed, saved server wide so it works for offline players. used when bottling a bed's
+ * essence
  */
 public final class BedSpawnRegistry extends SavedData {
     private static final String NAME = "witchmod_bed_spawns";
     private static final String KEY_LIST = "Spawns";
 
-    /** player uuid -> where their spawn is set. */
     private final Map<UUID, Spawn> spawns = new HashMap<>();
 
     private record Spawn(String dim, long pos, String name) {}
@@ -40,20 +39,18 @@ public final class BedSpawnRegistry extends SavedData {
                 NAME);
     }
 
-    /** record (or move) a player's spawn to {@code pos} in {@code dim}. */
     public void record(ResourceKey<Level> dim, BlockPos pos, UUID id, String name) {
         spawns.put(id, new Spawn(dim.location().toString(), pos.asLong(), name));
         setDirty();
     }
 
-    /** forget a player's spawn (cleared or destroyed). */
     public void clear(UUID id) {
         if (spawns.remove(id) != null) {
             setDirty();
         }
     }
 
-    /** every player whose spawn is set on the bed at (dim, pos) — within a block or two (a bed is 2 wide). */
+    /** within a block or two, beds are 2 wide */
     public List<PlayerEssenceData> at(ResourceKey<Level> dim, BlockPos pos) {
         String d = dim.location().toString();
         List<PlayerEssenceData> out = new ArrayList<>();
@@ -75,7 +72,7 @@ public final class BedSpawnRegistry extends SavedData {
                 reg.spawns.put(UUID.fromString(e.getString("id")),
                         new Spawn(e.getString("dim"), e.getLong("pos"), e.getString("name")));
             } catch (IllegalArgumentException ignored) {
-                // skip a malformed entry rather than failing the whole load
+                // skip a broken entry rather than failing the whole load
             }
         }
         return reg;

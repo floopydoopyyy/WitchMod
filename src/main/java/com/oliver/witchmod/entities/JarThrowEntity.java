@@ -12,8 +12,8 @@ import com.oliver.witchmod.items.JarEffects;
 import com.oliver.witchmod.items.WitchModItems;
 
 /**
- * a thrown jar — flies like a splash potion; on impact {@link JarEffects#splash} scatters its stored effects
- * over an over-sized area, and if it caught nobody a homing lash surges out.
+ * a thrown jar. flies like a splash potion, scatters its effects over a big area on impact, and if it caught nobody a
+ * homing lash goes looking
  */
 public final class JarThrowEntity extends ThrowableItemProjectile {
     public JarThrowEntity(EntityType<? extends JarThrowEntity> type, Level level) {
@@ -31,7 +31,7 @@ public final class JarThrowEntity extends ThrowableItemProjectile {
 
     @Override
     protected double getDefaultGravity() {
-        return 0.05; // a touch floatier than a potion, so the arc reads as a lobbed jar
+        return 0.05;  // a touch floatier than a potion so it reads as a lobbed jar
     }
 
     @Override

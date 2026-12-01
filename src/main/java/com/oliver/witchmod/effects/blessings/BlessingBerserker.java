@@ -25,15 +25,8 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * bloodlust: landing hit after hit without whiffing
- * winds your attack cooldown up faster and faster — each consecutive hit shaves another chunk off it, up to a
- * hard cap. The instant you MISS (swing at air) or go a few seconds without connecting, the whole thing
- * resets and you have to build it again.
- *
- * <p>The speed-up is a growing {@code ATTACK_SPEED} modifier (same route Main Character uses). Stacks are held
- * per-player server-side; the attack hook below feeds a hit on {@code AttackEntityEvent}, the client
- * reports a miss (an air-swing) via a tiny C2S packet, and {@link #onTick} resets on the no-hit timeout and
- * self-heals the modifier after a reload.
+ * bloodlust: keep landing hits without whiffing and your attack cooldown gets shorter and shorter, up to a cap. miss
+ * once or stop hitting for a bit and it's all gone
  */
 public final class BlessingBerserker extends Effect {
     public static final ResourceLocation ATTACK_SPEED_ID = EffectUtil.modifierId("blessing_berserker");
@@ -45,7 +38,6 @@ public final class BlessingBerserker extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 35, () -> Items.IRON_AXE);
     }
 
-    /** discovered the first time a landed hit builds the frenzy. */
     @Override
     public java.util.Optional<net.minecraft.network.chat.Component> scryingDetail(ServerPlayer target) {
         int stacks = STACKS.getOrDefault(target.getUUID(), 0);
@@ -69,21 +61,19 @@ public final class BlessingBerserker extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.BERSERKER_ACTIVE) != 1) {
-            target.setData(WitchModAttachments.BERSERKER_ACTIVE, 1); // self-heal after respawn/relog
+            target.setData(WitchModAttachments.BERSERKER_ACTIVE, 1);  // self heal after respawn/relog
         }
         UUID id = target.getUUID();
         int stacks = STACKS.getOrDefault(id, 0);
         if (stacks <= 0) {
             return;
         }
-        // reset after going too long without a hit.
         long resetTicks = Math.round(Config.BERSERKER_RESET_SECONDS.get() * 20.0);
         if (target.serverLevel().getGameTime() - LAST_HIT.getOrDefault(id, 0L) > resetTicks) {
             reset(target);
             return;
         }
-        applyModifier(target, stacks); // self-heal the transient modifier if a reload dropped it
-        // subtle rolling feedback: a few embers per second, scaling with the stack count.
+        applyModifier(target, stacks);  // self heal if a reload dropped the modifier
         if (target.serverLevel().getGameTime() % 4 == 0) {
             target.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,
                     target.getX(), target.getY() + 1.0, target.getZ(),
@@ -100,13 +90,11 @@ public final class BlessingBerserker extends Effect {
         target.setData(WitchModAttachments.BERSERKER_ACTIVE, -1);
     }
 
-    /** A landed hit: build a stack (or a couple with the Violence synergy) and refresh the no-hit timer. */
     public static void onHit(ServerPlayer player) {
-        // frenzy synergy (with Violence): its stolen swings never miss, so each landed hit banks extra stacks.
+        // frenzy synergy with violence: its stolen swings never miss so they bank extra
         addStacks(player, com.oliver.witchmod.synergy.Synergies.FRENZY.activeFor(player) ? 2 : 1);
     }
 
-    /** grant {@code amount} stacks (capped), refresh the timer, and pop a little gain-burst. Shared by the synergies. */
     public static void addStacks(ServerPlayer player, int amount) {
         UUID id = player.getUUID();
         int before = STACKS.getOrDefault(id, 0);
@@ -121,7 +109,7 @@ public final class BlessingBerserker extends Effect {
         Blessings.BERSERKER.get().markDiscoveredByVictim(player);
     }
 
-    /** A miss (air-swing, reported by the client): the frenzy collapses. */
+    /** a miss (air swing, the client tells us) */
     public static void onMiss(ServerPlayer player) {
         if (STACKS.getOrDefault(player.getUUID(), 0) > 0) {
             reset(player);
@@ -131,7 +119,6 @@ public final class BlessingBerserker extends Effect {
     private static void reset(ServerPlayer player) {
         STACKS.put(player.getUUID(), 0);
         EffectUtil.removeModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID);
-        // the frenzy fizzling out.
         player.serverLevel().playSound(null, player.blockPosition(),
                 net.minecraft.sounds.SoundEvents.FIRE_EXTINGUISH, net.minecraft.sounds.SoundSource.PLAYERS, 0.5F, 0.8F);
         player.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE,
@@ -140,7 +127,7 @@ public final class BlessingBerserker extends Effect {
 
     private static void applyModifier(ServerPlayer player, int stacks) {
         double reduction = Math.min(Config.BERSERKER_MAX_REDUCTION.get(), Config.BERSERKER_REDUCTION_PER_HIT.get() * stacks);
-        // shorter cooldown -> higher attack speed. 70% shorter => 1/0.30 - 1 = +233% attack speed.
+        // shorter cooldown = more attack speed. 70% shorter is 1/0.3 - 1 = +233%
         double speedMult = 1.0 / (1.0 - reduction) - 1.0;
         EffectUtil.removeModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID);
         EffectUtil.addModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID, speedMult,

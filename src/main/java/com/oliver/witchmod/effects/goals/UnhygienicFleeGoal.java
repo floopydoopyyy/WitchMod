@@ -12,13 +12,11 @@ import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.effects.Curses;
 
 /**
- * unhygienic's "get away from that smell" ai — a non-undead mob inside the stink radius paths away, re-picking
- * its route as the victim follows. bound to a specific player and checked with {@link #isTargeting} (the
- * ServerPlayer is replaced on respawn/relog and a stale reference would leave the mob unbothered).
+ * unhygienic's "get away from that smell" ai. non-undead mobs in the stink radius path away, repicking as the victim
+ * follows
  */
 public final class UnhygienicFleeGoal extends Goal {
     private static final int REPATH_INTERVAL = 10;
-    /** how far ahead to aim the escape route. */
     private static final double FLEE_DISTANCE = 10.0;
 
     private final PathfinderMob mob;
@@ -31,7 +29,6 @@ public final class UnhygienicFleeGoal extends Goal {
         setFlags(EnumSet.of(Flag.MOVE));
     }
 
-    /** @see com.oliver.witchmod.effects.goals.FarmhandBlockGoal#isTargeting */
     public boolean isTargeting(ServerPlayer player) {
         return this.target == player;
     }
@@ -42,7 +39,7 @@ public final class UnhygienicFleeGoal extends Goal {
             return false;
         }
         if (!EffectManager.isActive(target, Curses.UNHYGIENIC)) {
-            return false; // curse ended — the air clears
+            return false;  // curse ended, the air clears
         }
         double radius = Config.UNHYGIENIC_MOB_FLEE_RADIUS.get();
         return mob.distanceToSqr(target) <= radius * radius;
@@ -73,12 +70,12 @@ public final class UnhygienicFleeGoal extends Goal {
         Vec3 away = mob.position().subtract(target.position());
         Vec3 flat = new Vec3(away.x, 0.0, away.z);
         if (flat.lengthSqr() < 1.0E-4) {
-            // standing right on top of them — bolt in any direction.
+            // right on top of them, bolt anywhere
             double angle = mob.getRandom().nextDouble() * Math.PI * 2.0;
             flat = new Vec3(Math.cos(angle), 0.0, Math.sin(angle));
         }
         Vec3 escape = mob.position().add(flat.normalize().scale(FLEE_DISTANCE));
-        // close enough to really smell it? Break into a run rather than an unhurried walk away.
+        // close enough to really smell it, run don't walk
         double panic = Config.UNHYGIENIC_PANIC_RADIUS.get();
         double speed = mob.distanceToSqr(target) <= panic * panic
                 ? Config.UNHYGIENIC_PANIC_SPEED.get()

@@ -30,21 +30,17 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SlimeBehaviour.*;
 
-/** puppeteer: the allay puppet. */
+/** the allay. flies, cant hit, carries stuff, nicks from containers, splits near music */
 public final class AllayBehaviour implements PuppetBehaviour {
     public static final AllayBehaviour INSTANCE = new AllayBehaviour();
 
     private AllayBehaviour() {}
 
-    // --- allay --------------------------------------------------------------------------------------
-
-    /** allay upkeep: keep its free flight granted (no sprint-fly, enforced client-side), and build the mitosis charge. */
     private static void tickAllay(ServerPlayer player) {
         if (!player.getAbilities().mayfly && !player.isCreative() && !player.isSpectator()) {
             grantBatFlight(player);
         }
-        // the mitosis charge builds ONLY while you hold right-click within earshot of a playing jukebox (and off cooldown);
-        // let go (or move out of earshot) at a full charge to split. a short hold instead does the tap action (fireHeld).
+        // mitosis only charges while you hold right click near a playing jukebox
         boolean holding = HELD.contains(player.getUUID());
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (holding && ready2(player) && nearMusic(player)) {
@@ -57,7 +53,6 @@ public final class AllayBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** whether a playing jukebox is within earshot (the allay needs music to split). */
     public static boolean nearMusic(Player player) {
         int r = (int) Math.ceil(Config.PUPPETEER_ALLAY_MUSIC_RADIUS.get());
         BlockPos at = player.blockPosition();
@@ -72,12 +67,11 @@ public final class AllayBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** a quick right-click: take one random item from a public container you're eyeing, else pick up / drop ground items. */
     private static void allayTap(ServerPlayer player) {
         net.minecraft.world.phys.HitResult hit = player.pick(5.0, 1.0F, false);
         if (hit instanceof net.minecraft.world.phys.BlockHitResult block) {
             net.minecraft.world.level.block.entity.BlockEntity be = player.level().getBlockEntity(block.getBlockPos());
-            // a public container (chests, barrels, hoppers, furnaces...) — ender chests aren't Containers, so they're out
+            // ender chests arent containers, so they're safe from the thief
             if (be instanceof net.minecraft.world.Container container && !container.isEmpty()) {
                 takeRandomItem(player, container);
                 return;
@@ -86,7 +80,6 @@ public final class AllayBehaviour implements PuppetBehaviour {
         allayPickupOrDrop(player);
     }
 
-    /** pull one item out of a random non-empty slot and hand it to the allay (held), or drop it if the allay's hands are full. */
     private static void takeRandomItem(ServerPlayer player, net.minecraft.world.Container container) {
         List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < container.getContainerSize(); i++) {
@@ -111,7 +104,6 @@ public final class AllayBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.ALLAY_ITEM_TAKEN, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** right-click with nothing to take: drop what the allay holds, or pick up the nearest ground item (up to a stack). */
     private static void allayPickupOrDrop(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         ItemStack held = allayHeld(player);
@@ -151,7 +143,7 @@ public final class AllayBehaviour implements PuppetBehaviour {
         level.playSound(null, player.blockPosition(), SoundEvents.ALLAY_ITEM_TAKEN, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** near music, a full hold splits off a real allay copy (carrying a copy of what you hold), on a long cooldown. */
+    /** near music, a full hold splits off a real allay copy */
     private static void allayMitosis(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         player.setData(WitchModAttachments.PUPPET_ACTION2_READY,
@@ -198,13 +190,12 @@ public final class AllayBehaviour implements PuppetBehaviour {
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge >= Config.PUPPETEER_ALLAY_MITOSIS_CHARGE_TICKS.get() && Puppets.ready2(player) && nearMusic(player)) {
-            allayMitosis(player); // a full hold within earshot of music: split off a copy
+            allayMitosis(player);
         } else {
-            allayTap(player); // a tap: take from a container you're eyeing, else pick up / drop ground items
+            allayTap(player);
         }
     }
 
-    /** the allay never hits. */
     @Override
     public boolean dealsMelee(ServerPlayer player, PuppetType type) {
         return false;
@@ -215,7 +206,7 @@ public final class AllayBehaviour implements PuppetBehaviour {
         Puppets.grantBatFlight(player);
     }
 
-    /** an allay leaves holding something: drop it so it isn't lost. */
+    /** leaving while holding something, drop it so it's not lost */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         ItemStack carried = allayHeld(player);
@@ -229,7 +220,6 @@ public final class AllayBehaviour implements PuppetBehaviour {
         return Puppets.hearsMusic(player, Config.PUPPETEER_ALLAY_MUSIC_RADIUS.get());
     }
 
-    /** a tap picks up / drops (or takes from a container); mitosis only shows while music's playing nearby. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.add(tap(Key.USE), allayHeld(player).isEmpty() ? "witchmod.puppeteer.action.allay_pickup"

@@ -8,7 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.HolyHandGrenadeEntity;
 
-/** the grenade is invisible — a renderer is still required for a tracked entity, so this one draws nothing. */
+/** the grenade's invisible, but tracked entities need a renderer, so here's one that does nothing */
 public final class HolyGrenadeRenderer extends EntityRenderer<HolyHandGrenadeEntity> {
     private static final ResourceLocation NONE = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/entity/none.png");
 

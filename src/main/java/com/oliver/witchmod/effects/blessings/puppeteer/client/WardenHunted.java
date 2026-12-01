@@ -17,9 +17,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * puppeteer, client: being hunted by a warden puppet. noticed, you see pips filling at the top of your screen (how
- * close it is to marking you). marked: a sting, a red flash, your own heart racing, the edges of your view bleeding red,
- * and the countdown — every sound you make tops it back up.
+ * being hunted by a warden puppet. noticed = pips filling at the top of your screen, marked = a red countdown, red
+ * edges and your heart going. good luck
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class WardenHunted {
@@ -28,7 +27,7 @@ public final class WardenHunted {
     private static int points;
     private static int markTicks;
     private static int markMax = 1;
-    /** when we were last told (the countdown runs on between), and when the countdown last grew (it shakes). */
+    /** when we were last told, and when the countdown last grew */
     private static long told;
     private static long grew = Long.MIN_VALUE / 2;
     private static long flashUntil;
@@ -58,7 +57,6 @@ public final class WardenHunted {
         return (int) Math.max(0L, markTicks - (now - told));
     }
 
-    /** your heart, racing while you're marked (faster as the mark grows). */
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -93,19 +91,16 @@ public final class WardenHunted {
         int h = g.guiHeight();
         float intensity = (float) ClientConfig.screenShaderIntensity();
         if (left > 0) {
-            // the edges bleed red, pulsing with the heartbeat
             float pulse = 0.5F + 0.5F * Mth.sin((mc.player.tickCount + pt) * 0.45F);
             int edge = (int) ((40 + 60 * pulse) * intensity);
             int band = h / 4;
             int red = 0x00B00010;
             g.fillGradient(0, 0, w, band, (edge << 24) | red, red);
             g.fillGradient(0, h - band, w, h, red, (edge << 24) | red);
-            // the flash of being marked
             if (flashUntil > now) {
                 float a = (flashUntil - now - pt) / 10.0F * (ClientConfig.reduceFlashing() ? 0.2F : 0.55F) * intensity;
                 g.fill(0, 0, w, h, ((int) (Mth.clamp(a, 0.0F, 1.0F) * 255) << 24) | 0x00FF1A10);
             }
-            // the countdown: a red bar that drains, and shakes when it's topped up
             float shake = now - grew < 8 ? (8 - (now - grew)) / 8.0F : 0.0F;
             int dx = (int) (Mth.sin((mc.player.tickCount + pt) * 3.1F) * 3.0F * shake);
             int barW = 120;
@@ -120,7 +115,6 @@ public final class WardenHunted {
             g.drawCenteredString(mc.font, secs, w / 2 + dx, y + 7, 0xFFB0A0);
             return;
         }
-        // noticed: pips filling towards a mark
         int need;
         try {
             need = com.oliver.witchmod.Config.PUPPETEER_WARDEN_MARK_POINTS.get();

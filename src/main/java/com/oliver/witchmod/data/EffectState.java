@@ -41,20 +41,15 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * the per-player state effects keep between ticks (cooldowns, meters, trackers). keyed by uuid rather than by
- * the player entity, so it survives death, leaving and rejoining; scoped to the running world, so nothing leaks
- * between singleplayer saves.
- *
- * <p>{@link #saved} state is also written into the world and survives a server restart. {@link #session} state
- * lasts until the server stops — for entity references and in-flight moments that mean nothing after a restart.
- * each call returns a live {@code Map<UUID, T>} (or {@code Set<UUID>}) that's used exactly like a plain map.
+ * per-player state effects keep between ticks (cooldowns, meters, whatever). keyed by uuid so it survives respawns.
+ * session stuff dies with the server, saved stuff goes with the world
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class EffectState {
     private static final String DATA_NAME = WitchMod.MODID + "_effect_state";
     private static final List<Slot> SLOTS = new ArrayList<>();
     private static final Map<String, Slot> BY_NAME = new HashMap<>();
-    /** used while no server is running, so a stray call never throws. */
+    /** used while no server's running so stray calls dont throw */
     private static final Store DETACHED = new Store();
 
     @Nullable
@@ -64,27 +59,23 @@ public final class EffectState {
 
     private EffectState() {}
 
-    /** state that lasts until the server stops. */
     public static <T> Map<UUID, T> session(String name) {
         return new StateMap<>(slot(name, null, false, false));
     }
 
-    /** {@link #session} state backed by a concurrent map, for state touched off the server thread. */
+    /** concurrent, for anything touched off the server thread */
     public static <T> Map<UUID, T> sessionConcurrent(String name) {
         return new StateMap<>(slot(name, null, false, true));
     }
 
-    /** state saved with the world, so it also survives a restart. */
     public static <T> Map<UUID, T> saved(String name, Codec<T> codec) {
         return new StateMap<>(slot(name, codec, false, false));
     }
 
-    /** a set of players that lasts until the server stops. */
     public static Set<UUID> sessionSet(String name) {
         return new StateSet(slot(name, null, true, false));
     }
 
-    /** a set of players saved with the world. */
     public static Set<UUID> savedSet(String name) {
         return new StateSet(slot(name, Codec.STRING, true, false));
     }
@@ -99,7 +90,6 @@ public final class EffectState {
         return slot;
     }
 
-    /** the running world's store (loaded on first use). */
     private static Store store() {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) {
@@ -115,7 +105,7 @@ public final class EffectState {
         }
         ServerLevel overworld = server.overworld();
         if (overworld == null) {
-            return DETACHED; // mid-startup: nothing to load into yet
+            return DETACHED;  // mid startup, nothing to load into yet
         }
         Store store = overworld.getDataStorage().computeIfAbsent(Store.FACTORY, DATA_NAME);
         bound = store;
@@ -132,7 +122,7 @@ public final class EffectState {
 
     private record Slot(int index, String name, @Nullable Codec<?> codec, boolean set, boolean concurrent) {}
 
-    /** one world's state: a table per slot, plus saved tables whose owning class hasn't loaded yet. */
+    /** one world's state, plus saved tables whose class hasnt loaded yet */
     private static final class Store extends SavedData {
         static final SavedData.Factory<Store> FACTORY =
                 new SavedData.Factory<>((Supplier<Store>) Store::new, Store::load, null);
@@ -231,7 +221,7 @@ public final class EffectState {
             return tag;
         }
 
-        /** values change in place all the time, so always write on save (it's small). */
+        /** values change in place constantly so always save, it's small */
         @Override
         public boolean isDirty() {
             return true;
@@ -255,7 +245,6 @@ public final class EffectState {
         }
     }
 
-    /** a live map view onto one slot of the running world's store. */
     private static final class StateMap<T> implements Map<UUID, T> {
         private final Slot slot;
 
@@ -296,7 +285,6 @@ public final class EffectState {
         @Override public String toString() { return slot.name() + map(); }
     }
 
-    /** a live set view onto one slot of the running world's store. */
     private static final class StateSet implements Set<UUID> {
         private final Slot slot;
 

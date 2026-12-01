@@ -9,7 +9,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import com.oliver.witchmod.WitchMod;
 
-/** registers the named-jar loot modifier serializer; the per-chest bindings live in the loot_modifiers jsons. */
+/** registers the named jar loot modifier, chest bindings live in the loot_modifiers jsons */
 public final class WitchModLootModifiers {
     public static final DeferredRegister<MapCodec<? extends IGlobalLootModifier>> SERIALIZERS =
             DeferredRegister.create(NeoForgeRegistries.Keys.GLOBAL_LOOT_MODIFIER_SERIALIZERS, WitchMod.MODID);

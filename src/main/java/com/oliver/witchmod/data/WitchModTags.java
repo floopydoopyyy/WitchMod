@@ -7,9 +7,9 @@ import net.minecraft.world.item.Item;
 
 import com.oliver.witchmod.WitchMod;
 
-/** the mod's own tags. definitions are datapack json under {@code data/witchmod/tags/}. */
+/** our tags, json under data/witchmod/tags */
 public final class WitchModTags {
-    /** what the tax man takes — ore lines + their ingots/gems/blocks, minus redstone and coal. a tag so modded ores can be added without code. */
+    /** what the tax man takes. ores and their ingots/gems/blocks minus redstone and coal */
     public static final TagKey<Item> VALUABLES = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "valuables"));
 

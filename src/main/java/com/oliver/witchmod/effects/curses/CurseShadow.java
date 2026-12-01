@@ -31,18 +31,12 @@ import com.oliver.witchmod.entities.WitchModEntities;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * secret curse: your shadow. like mario's shadow levels — a copy of you retraces your exact path a few seconds
- * behind (shadowDelayTicks), so stopping is deadly: stand still that long and it walks into you, and its touch
- * kills. it can't touch anyone else, and it can't enter water: if the path leads into water (or you change
- * dimension, or it catches you) it vanishes, then re-forms behind you after shadowRespawnTicks.
+ * secret curse: your shadow. like mario's shadow levels, a copy of you retraces your exact path a few seconds behind.
+ * it catches you, it hurts. it forms out of the ground, chases for a bout, then gives up and comes back later
  */
 @net.neoforged.fml.common.EventBusSubscriber(modid = com.oliver.witchmod.WitchMod.MODID)
 public final class CurseShadow extends Effect {
-    /**
-     * logging out (or the server stopping) drops the chase cleanly: the shadow poofs and its recorded path is
-     * forgotten, so you come back to a fresh shadow rather than one replaying a stale path. the entity itself is
-     * never saved, and an orphan removes itself, so a hard crash can't leave one behind either.
-     */
+    /** logging out drops the chase cleanly */
     @net.neoforged.bus.api.SubscribeEvent
     static void onLogout(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -69,13 +63,12 @@ public final class CurseShadow extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MAJOR, 90, () -> Items.DRAGON_HEAD);
     }
 
-    /** too drastic to land on a 90-second pandora's box timer. */
+    /** too drastic for a 90 second pandora timer */
     @Override
     public boolean inRotations() {
         return false;
     }
 
-    /** discovered the first time it appears behind you. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -100,7 +93,7 @@ public final class CurseShadow extends Effect {
         ServerLevel level = target.serverLevel();
         long now = level.getGameTime();
         if (s.dimension != null && s.dimension != level.dimension()) {
-            vanish(level, s, now); // the old shadow is stranded in the other dimension
+            vanish(level, s, now);  // stranded in the other dimension
         }
         s.dimension = level.dimension();
         if (target.isSpectator() || !target.isAlive()) {
@@ -115,13 +108,13 @@ public final class CurseShadow extends Effect {
                 target.getPose() == Pose.CROUCHING || target.getPose() == Pose.SWIMMING ? target.getPose() : Pose.STANDING));
         int delay = Config.SHADOW_DELAY_TICKS.get();
         if (s.history.size() <= delay) {
-            return; // still forming
+            return;  // still forming
         }
 
         ShadowEntity shadow = find(level, s);
         if (shadow == null) {
             Snap at = s.history.pollFirst();
-            // idle protection: never form on (or right next to) a player who's been standing still, or in water.
+            // never forms on someone standing still, or in water
             double min = Config.SHADOW_SPAWN_MIN_DISTANCE.get();
             if (inWater(level, at) || horizontalDistSq(target, at) < min * min) {
                 return;
@@ -130,19 +123,19 @@ public final class CurseShadow extends Effect {
             return;
         }
         if (now < s.summonUntil) {
-            // rising out of the ground in place; the path keeps recording, so it lunges to catch up afterwards.
+            // rising in place, the path keeps recording so it lunges to catch up after
             shadow.markDriven();
             level.sendParticles(ParticleTypes.SCULK_SOUL, shadow.getX(), shadow.getY() + 0.2, shadow.getZ(), 2, 0.3, 0.1, 0.3, 0.02);
             level.sendParticles(ParticleTypes.LARGE_SMOKE, shadow.getX(), shadow.getY() + 0.1, shadow.getZ(), 2, 0.35, 0.05, 0.35, 0.0);
             return;
         }
         if (now - s.summonUntil > Config.SHADOW_MAX_CHASE_TICKS.get()) {
-            vanish(level, s, now); // a bout lasts so long, then it gives up and comes back later
+            vanish(level, s, now);  // a bout lasts so long, then it comes back later
             return;
         }
         Snap at = s.history.pollFirst();
         if (s.history.size() > delay) {
-            at = s.history.pollFirst(); // behind after the summon: double-step until it's back on your heels
+            at = s.history.pollFirst();  // behind after the summon, double steps till it's on your heels
         }
         if (inWater(level, at)) {
             vanish(level, s, now);
@@ -174,7 +167,7 @@ public final class CurseShadow extends Effect {
             vanish(level, s, level.getGameTime());
             return "shadow vanished — it re-forms behind you after the respawn delay";
         }
-        // skip the wait: fill the history with where you stand now, so it appears on you... almost.
+        // skip the wait, fill the history with where you're stood
         despawn(level, s);
         s.history.clear();
         s.respawnAt = 0;
@@ -190,7 +183,6 @@ public final class CurseShadow extends Effect {
         return List.of("vanish");
     }
 
-    /** the shadow claws up out of the ground at {@code at}: it rises for shadowSummonTicks before it can move or catch. */
     private static void summon(ServerLevel level, State s, ServerPlayer target, Snap at, long now) {
         ShadowEntity shadow = WitchModEntities.SHADOW.get().create(level);
         if (shadow == null) {
@@ -214,7 +206,7 @@ public final class CurseShadow extends Effect {
         return dx * dx + dz * dz;
     }
 
-    /** the path point is water (or a boat / lily pad on water) — somewhere it can't go. */
+    /** water, boats, lily pads, places it cant go */
     private static boolean inWater(ServerLevel level, Snap at) {
         return level.getFluidState(BlockPos.containing(at.x(), at.y(), at.z())).is(FluidTags.WATER)
                 || level.getFluidState(BlockPos.containing(at.x(), at.y() - 0.5, at.z())).is(FluidTags.WATER);
@@ -229,7 +221,6 @@ public final class CurseShadow extends Effect {
         return e instanceof ShadowEntity shadow && shadow.isAlive() ? shadow : null;
     }
 
-    /** poof, forget the path, and wait out the respawn delay before following again. */
     private static void vanish(ServerLevel level, State s, long now) {
         boolean had = despawn(level, s);
         s.history.clear();
@@ -249,7 +240,6 @@ public final class CurseShadow extends Effect {
         return true;
     }
 
-    /** the catch: a burst of purple — dust, dragon's breath and reversed portal sparks — with a bang (no block damage). */
     private static void caughtBurst(ServerLevel level, ServerPlayer target) {
         double x = target.getX();
         double y = target.getY() + 1.0;

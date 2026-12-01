@@ -16,12 +16,12 @@ import com.oliver.witchmod.items.ItemVoodooDoll;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * voodoo Doll "shake" (client half): whipping your camera around while holding a bound doll tells the server to
- * slightly disorient the victim. Rate-limited so it's a gentle, occasional nudge, not a spam.
+ * voodoo doll shake, client half. whipping your camera round while holding a bound doll tells the server to rattle the
+ * victim
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class VoodooClient {
-    private static final float FAST_DEGREES = 22.0F; // total yaw+pitch change per tick to count as "shaking"
+    private static final float FAST_DEGREES = 22.0F;
     private static float lastYaw;
     private static float lastPitch;
     private static int cooldown;
@@ -48,7 +48,7 @@ public final class VoodooClient {
         if (delta < FAST_DEGREES || !holdingBoundDoll(player)) {
             return;
         }
-        cooldown = 8; // don't flood — a nudge a few times a second at most
+        cooldown = 8;  // dont flood, a few times a second at most
         PacketDistributor.sendToServer(new WitchModNetwork.VoodooShakePayload());
     }
 

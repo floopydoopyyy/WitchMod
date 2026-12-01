@@ -14,7 +14,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** echoes' fake chat lines ({@code data/witchmod/text/echoes_chat.json}, /reload-able) — shown to the victim in a real online player's mouth. */
+/** echoes' fake chat lines from echoes_chat.json, shown as if a real player said them */
 public final class EchoesChatMessages extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "echoes_chat");
@@ -22,7 +22,7 @@ public final class EchoesChatMessages extends SimpleJsonResourceReloadListener {
     private static List<String> lines = List.of();
 
     public EchoesChatMessages() {
-        super(GSON, "text"); // scans data/<namespace>/text/*.json
+        super(GSON, "text");  // scans data/<namespace>/text/*.json
     }
 
     @Override
@@ -42,7 +42,7 @@ public final class EchoesChatMessages extends SimpleJsonResourceReloadListener {
         lines = List.copyOf(loaded);
     }
 
-    /** a random line, or null if none written (caller falls back to another hallucination). */
+    /** null if none, caller picks a different hallucination */
     public static String pick(RandomSource random) {
         return lines.isEmpty() ? null : lines.get(random.nextInt(lines.size()));
     }

@@ -24,21 +24,10 @@ import com.oliver.witchmod.data.EffectUtil;
 import com.oliver.witchmod.data.OversharerMessages;
 
 /**
- * you just... tell everyone. Every so often the victim blurts a piece of personal
- * information into server chat — as if they'd typed it themselves — wrapped in a goofy line from a writable
- * list rather than stated flatly.
- *
- * <p>Its purpose is to make a distant player <b>trackable</b>: coordinates, Y level, which way they're
- * facing and what dimension they're in are all real intel for someone hunting them, while held item, armour
- * and health say how ready for a fight they are.
- *
- * <p>The lines live in {@code data/witchmod/text/oversharer.json}, keyed by category, each with a
- * {@code {value}} placeholder this fills in. A category is only ever picked if the file actually has lines
- * for it AND a value can be computed, so leaks can be turned off just by emptying their list — and new ones
- * can be added by anyone who wants to write templates for a key this already computes.
+ * you just tell everyone. every so often you blurt personal info into chat as if you typed it (coords, y level, what
+ * you're holding, health), wrapped in a goofy line. makes you trackable, which is the point
  */
 public final class CurseOversharer extends Effect {
-    /** every category this knows how to compute a value for. Templates opt in by category name. */
     private static final String[] KNOWN_CATEGORIES = {
             "coords", "biome", "y", "spawn", "held", "armour",
             "health", "facing", "dimension", "standing", "xp"
@@ -48,7 +37,6 @@ public final class CurseOversharer extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MODERATE, 32, () -> Items.MAP);
     }
 
-    /** you find out the first time you catch yourself broadcasting your own coordinates (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -64,7 +52,7 @@ public final class CurseOversharer extends Effect {
     public void onTick(ServerPlayer target, int ticksRemaining) {
         int min = Config.OVERSHARER_INTERVAL_MIN.get();
         int max = Math.max(min, Config.OVERSHARER_INTERVAL_MAX.get());
-        // A jittered interval rather than a fixed one, seeded off the remaining time so it isn't a metronome.
+        // jittered, not a metronome
         int interval = min + Math.floorMod(ticksRemaining, max - min + 1);
         if (!EffectUtil.every(ticksRemaining, interval)) {
             return;
@@ -73,7 +61,7 @@ public final class CurseOversharer extends Effect {
     }
 
     private void overshare(ServerPlayer target) {
-        // only the categories that have templates loaded — so an empty/edited file can't force a blank line.
+        // only categories with templates, so an empty file cant force a blank line
         List<String> pool = new ArrayList<>();
         List<String> available = OversharerMessages.availableCategories();
         for (String known : KNOWN_CATEGORIES) {
@@ -85,8 +73,7 @@ public final class CurseOversharer extends Effect {
             return;
         }
 
-        // pick a category that actually has a value right now, trying a few before giving up (e.g. "held"
-        // when your hand is empty may still have a value, but this guards anything that can return null).
+        // try a few before giving up
         for (int attempt = 0; attempt < pool.size(); attempt++) {
             String category = pool.get(target.getRandom().nextInt(pool.size()));
             String value = valueFor(target, category);
@@ -105,7 +92,7 @@ public final class CurseOversharer extends Effect {
         }
     }
 
-    /** sent as {@code chat.type.text}, so it appears exactly as if the victim typed it into chat. */
+    /** chat.type.text, so it looks exactly like you typed it */
     private static void broadcastAsChat(ServerPlayer target, String line) {
         MinecraftServer server = target.getServer();
         if (server == null) {
@@ -188,7 +175,6 @@ public final class CurseOversharer extends Effect {
         return friendly(below.getBlock().getName().getString());
     }
 
-    /** turns a registry-ish path (snake_case) into readable words. */
     private static String friendly(String raw) {
         String spaced = raw.replace('_', ' ').trim();
         return spaced.isEmpty() ? raw : capitalise(spaced);

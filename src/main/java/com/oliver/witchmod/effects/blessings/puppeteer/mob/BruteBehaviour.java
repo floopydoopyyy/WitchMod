@@ -36,7 +36,9 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Lunges.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Possession.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the brute puppet. */
+/**
+ * the hoglin and zoglin. lunges, tusk tosses, scared of warped fungus, zombifies outside the nether like the real thing
+ */
 public final class BruteBehaviour implements PuppetBehaviour {
     public static final BruteBehaviour INSTANCE = new BruteBehaviour();
 
@@ -44,7 +46,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
 
     private static final ResourceLocation BRUTE_KB_RESIST_ID = EffectUtil.modifierId("puppeteer_brute_kb_resist");
 
-    /** hoglins: warped fungus drives them off, they zombify outside the nether; both: the lunge's collisions. */
     private static void tickBrute(ServerPlayer player, PuppetType type) {
         if (type == PuppetType.HOGLIN) {
             repelFungus(player);
@@ -59,13 +60,10 @@ public final class BruteBehaviour implements PuppetBehaviour {
         tickLunge(player, type);
     }
 
-    /** each hoglin puppet's nearest repellent, re-scanned every few ticks (like vanilla's NEAREST_REPELLENT sensor). */
+    /** the nearest repellent, rescanned every few ticks like vanilla's sensor */
     private static final Map<UUID, java.util.Optional<BlockPos>> REPELLENT = EffectState.sessionConcurrent("puppeteer/brute/repellent");
 
-    /**
-     * placed warped fungus (vanilla's hoglin_repellents: fungus, nether portals, respawn anchors) drives a hoglin
-     * away, exactly as it scares the real mob off.
-     */
+    /** warped fungus, portals and respawn anchors drive it off */
     private static void repelFungus(ServerPlayer player) {
         int range = (int) Math.round(Config.PUPPETEER_HOGLIN_FUNGUS_RANGE.get());
         if (range <= 0) {
@@ -86,7 +84,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
         });
     }
 
-    /** the real thing: a hoglin outside the nether shakes, then becomes a zoglin — and so do you. */
     public static void zombify(ServerPlayer player) {
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
         tag.putString("id", BuiltInRegistries.ENTITY_TYPE.getKey(EntityType.ZOGLIN).toString());
@@ -106,7 +103,7 @@ public final class BruteBehaviour implements PuppetBehaviour {
         player.refreshDimensions();
     }
 
-    /** the hoglin's tusk throw (vanilla HoglinBase.throwTarget): your swings toss what they hit up and away. */
+    /** vanilla's throwtarget */
     private static void tuskThrow(ServerPlayer player, PuppetType type, LivingEntity target) {
         double kb = (type == PuppetType.ZOGLIN ? Config.PUPPETEER_ZOGLIN_KNOCKBACK.get() : Config.PUPPETEER_HOGLIN_KNOCKBACK.get())
                 - target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
@@ -127,7 +124,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
         tickBrute(player, type);
     }
 
-    /** lunge: a short wind-up, then a charge. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -139,10 +135,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /**
-     * during the charge, whatever you run into takes the lunge's damage and is sent flying the way you're going. a
-     * hoglin's charge stops on its first hit; a zoglin's ploughs on through (each thing only once).
-     */
     @Override
     public void lungeContact(ServerPlayer player, PuppetType type, Lunges.Lunge lunge) {
         ServerLevel level = player.serverLevel();
@@ -168,13 +160,12 @@ public final class BruteBehaviour implements PuppetBehaviour {
             level.playSound(null, e.blockPosition(), zoglin ? SoundEvents.ZOGLIN_ATTACK : SoundEvents.HOGLIN_ATTACK,
                     SoundSource.PLAYERS, 1.0F, 1.0F);
             if (!zoglin) {
-                Lunges.endLunge(player); // a hoglin's charge stops dead on the first thing it hits
+                Lunges.endLunge(player);  // a hoglin's charge stops dead on the first thing it hits
                 return;
             }
         }
     }
 
-    /** hoglins shrug off knockback like the real thing; a hoglin carries on zombifying where the mob left off. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         EffectUtil.addModifier(player, Attributes.KNOCKBACK_RESISTANCE, BRUTE_KB_RESIST_ID, 0.6, AttributeModifier.Operation.ADD_VALUE);
@@ -183,7 +174,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the tusk toss: whatever it hits goes flying up. */
     @Override
     public void dealtDamage(ServerPlayer player, PuppetType type, LivingDamageEvent.Post event) {
         if (event.getSource().getDirectEntity() == player && event.getEntity() != player && event.getNewDamage() > 0.0F
@@ -192,7 +182,6 @@ public final class BruteBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a baby hoglin bolts from whatever hurt it. */
     @Override
     public void hurtBy(ServerPlayer player, PuppetType type, DamageSource source, LivingEntity attacker) {
         int flee = Config.PUPPETEER_HOGLIN_BABY_FLEE_TICKS.get();

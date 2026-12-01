@@ -9,11 +9,7 @@ import net.minecraft.world.entity.LivingEntity;
 import com.oliver.witchmod.Config;
 import com.oliver.witchmod.data.WitchModAttachments;
 
-/**
- * dexterous — shortens the fixed 5-tick shield-raise gate in isBlocking(). that delay is a hardcoded
- * constant, not use-duration driven, so only a constant swap can touch it. gated on the synced dexterous
- * flag; other entities keep vanilla.
- */
+/** dexterous: shortens the hardcoded 5 tick shield raise. it's a constant so only a constant swap can touch it */
 @Mixin(LivingEntity.class)
 public class ShieldRaiseMixin {
     @ModifyConstant(method = "isBlocking", constant = @Constant(intValue = 5))

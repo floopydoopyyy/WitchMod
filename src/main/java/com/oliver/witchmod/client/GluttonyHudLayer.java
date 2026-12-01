@@ -14,22 +14,13 @@ import net.minecraft.world.entity.LivingEntity;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * draws Gluttony's hunger display — <b>both rows</b>, not just the extra one. While the curse is active,
- * vanilla's own food bar is cancelled (see {@code ClientCurseHandler}) and this layer renders the whole
- * 40-point bar from the combined total.
- *
- * <p>That takeover exists for a reason: the real vanilla food value is deliberately held one point short of
- * full so that eating stays possible, so drawing the lower row straight from it made the bar permanently
- * look like its first point was missing. Splitting the combined total ourselves puts the shortfall at the
- * TOP of the bar, where it belongs, and removes the flicker as vanilla dips and is topped back up.
- *
- * <p>Both rows use the real vanilla sprites and mirror {@code Gui#renderFood}: the green {@code *_hunger}
- * set under the Hunger effect, and the jitter when saturation is empty.
+ * gluttony draws both hunger rows itself, vanilla's bar is cancelled while it's on. vanilla caps at 20 so faking a
+ * second row on top of it never lines up
  */
 public final class GluttonyHudLayer implements LayeredDraw.Layer {
-    private static final int ICONS = 10;             // 10 drumsticks per row, 2 hunger points each
-    private static final int ROW_MAX = ICONS * 2;    // 20 points per row
-    private static final int VANILLA_ROW_FROM_BOTTOM = 39; // where vanilla draws the food bar
+    private static final int ICONS = 10;
+    private static final int ROW_MAX = ICONS * 2;
+    private static final int VANILLA_ROW_FROM_BOTTOM = 39;
 
     private static final ResourceLocation FOOD_EMPTY = ResourceLocation.withDefaultNamespace("hud/food_empty");
     private static final ResourceLocation FOOD_HALF = ResourceLocation.withDefaultNamespace("hud/food_half");
@@ -38,11 +29,7 @@ public final class GluttonyHudLayer implements LayeredDraw.Layer {
     private static final ResourceLocation FOOD_HALF_HUNGER = ResourceLocation.withDefaultNamespace("hud/food_half_hunger");
     private static final ResourceLocation FOOD_FULL_HUNGER = ResourceLocation.withDefaultNamespace("hud/food_full_hunger");
 
-    /**
-     * whether we're taking over the hunger display this frame. Mirrors vanilla's own visibility rules so
-     * cancelling its layer never leaves a gap: hidden GUI, creative/spectator, or riding a living mount
-     * (vanilla hides food there to make room for the mount's health).
-     */
+    /** mirrors vanilla's visibility rules */
     public static boolean shouldDrawCombinedBars(Minecraft mc) {
         if (mc.options.hideGui || mc.player == null || mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
             return false;
@@ -63,11 +50,11 @@ public final class GluttonyHudLayer implements LayeredDraw.Layer {
         int extra = Math.max(0, player.getData(WitchModAttachments.GLUTTONY_HUNGER));
         int combined = player.getFoodData().getFoodLevel() + extra;
 
-        // split the true total across the rows: the lower row fills first, the upper row is the overflow.
+        // lower row fills first, the top one's the overflow
         int lower = Math.min(ROW_MAX, combined);
         int upper = Math.max(0, combined - ROW_MAX);
 
-        int right = guiGraphics.guiWidth() / 2 + 91;   // vanilla food-bar right edge
+        int right = guiGraphics.guiWidth() / 2 + 91;
         int lowerTop = guiGraphics.guiHeight() - VANILLA_ROW_FROM_BOTTOM;
         int upperTop = HudBars.topForRow(player, guiGraphics.guiHeight(), HudBars.gluttonyRow(player));
 
@@ -77,7 +64,7 @@ public final class GluttonyHudLayer implements LayeredDraw.Layer {
         RenderSystem.disableBlend();
     }
 
-    /** one 10-drumstick row, matching Gui#renderFood's sprite swap and jitter. */
+    /** matches vanilla's sprite swap and jitter */
     private static void drawRow(GuiGraphics guiGraphics, LocalPlayer player, int right, int top, int value) {
         boolean hungerEffect = player.hasEffect(MobEffects.HUNGER);
         ResourceLocation empty = hungerEffect ? FOOD_EMPTY_HUNGER : FOOD_EMPTY;

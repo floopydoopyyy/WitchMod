@@ -17,8 +17,8 @@ import com.oliver.witchmod.blocks.BewitchingTableRitual;
 import com.oliver.witchmod.blocks.WitchModBlocks;
 
 /**
- * the ritual table's container menu — 4 ritual slots in a triangle plus the player inventory. casting is
- * driven by a c2s payload; clickMenuButton is kept as a vanilla-button fallback (server-side only).
+ * the ritual table's menu, 4 slots in a triangle plus your inventory. casting goes through a c2s payload,
+ * clickmenubutton's just a fallback
  */
 public final class BewitchingTableMenu extends AbstractContainerMenu {
     public static final int BUTTON_CAST = 0;
@@ -30,13 +30,11 @@ public final class BewitchingTableMenu extends AbstractContainerMenu {
     private final ContainerLevelAccess access;
     private final BlockPos pos;
 
-    /** client-side reconstruction from the open packet. */
     public BewitchingTableMenu(int windowId, Inventory playerInventory, BlockPos pos) {
         this(windowId, playerInventory, new SimpleContainer(RITUAL_SLOT_COUNT),
                 ContainerLevelAccess.create(playerInventory.player.level(), pos), pos);
     }
 
-    /** server-side, opened from the block. */
     public BewitchingTableMenu(int windowId, Inventory playerInventory, BewitchingTableBlockEntity table) {
         this(windowId, playerInventory, table, ContainerLevelAccess.create(table.getLevel(), table.getBlockPos()), table.getBlockPos());
     }
@@ -47,14 +45,12 @@ public final class BewitchingTableMenu extends AbstractContainerMenu {
         this.access = access;
         this.pos = pos;
 
-        // slots must be added in container-index order (0..3) so slots.get(SLOT_*) matches the block entity's
-        // index — a mismatched order silently swaps the sacrificial/essence slots
+        // slots added in container index order so slots.get(slot_*) matches the block entity
         addSlot(new RitualSlot(table, BewitchingTableBlockEntity.SLOT_PLAYER_ESSENCE, 43, 48, RitualSlot.Kind.PLAYER_ESSENCE));
         addSlot(new RitualSlot(table, BewitchingTableBlockEntity.SLOT_SACRIFICIAL_ITEM, 79, 35, RitualSlot.Kind.SACRIFICIAL_ITEM));
         addSlot(new RitualSlot(table, BewitchingTableBlockEntity.SLOT_CURSED_ESSENCE, 79, 64, RitualSlot.Kind.CURSED_ESSENCE));
         addSlot(new RitualSlot(table, BewitchingTableBlockEntity.SLOT_MODIFIER, 115, 48, RitualSlot.Kind.MODIFIER));
 
-        // player inventory + hotbar, pushed down to clear the ritual/bar/button area
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(playerInventory, col + row * 9 + 9, 8 + col * 18, 145 + row * 18));
@@ -65,7 +61,6 @@ public final class BewitchingTableMenu extends AbstractContainerMenu {
         }
     }
 
-    /** the table's world position — used client-side for ambient particles. */
     public BlockPos pos() {
         return pos;
     }
@@ -75,7 +70,7 @@ public final class BewitchingTableMenu extends AbstractContainerMenu {
         return stillValid(access, player, WitchModBlocks.BEWITCHING_TABLE.get());
     }
 
-    /** cast button fallback — only runs for a real server player, so the ritual never runs client-side. */
+    /** only for a real server player so the ritual never runs client side */
     @Override
     public boolean clickMenuButton(Player player, int id) {
         if (id != BUTTON_CAST || !(player instanceof ServerPlayer serverPlayer) || !(table instanceof BewitchingTableBlockEntity real)) {
@@ -118,7 +113,7 @@ public final class BewitchingTableMenu extends AbstractContainerMenu {
 
     private int resolveRitualSlot(ItemStack stack) {
         for (int i = 0; i < RITUAL_SLOT_COUNT; i++) {
-            // route a shift-click only to the slot it belongs in (mayPlace accepts anything, so isCorrect routes)
+            // shift click goes to the slot it belongs in, mayplace takes anything so iscorrect routes it
             if (this.slots.get(i) instanceof RitualSlot ritual && ritual.isCorrect(stack)) {
                 return i;
             }

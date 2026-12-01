@@ -20,9 +20,8 @@ import com.oliver.witchmod.data.EffectUtil;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * blessing of Speed (sacrificial item SUGAR): your SPRINT is much faster (~60%) and leaves a cool trailing
- * spark behind you. This is its OWN {@code MOVEMENT_SPEED} modifier applied only while sprinting — NOT the
- * vanilla Speed effect — so it stacks cleanly with Speed potions and other blessings (e.g. Ninja).
+ * your sprint's way faster and leaves sparks. its own speed modifier only while sprinting, not the vanilla effect, so
+ * it stacks with potions and stuff
  */
 public final class BlessingSpeed extends Effect {
     private static final ResourceLocation SPRINT_ID = EffectUtil.modifierId("blessing_speed_sprint");
@@ -31,7 +30,6 @@ public final class BlessingSpeed extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 28, () -> Items.SUGAR);
     }
 
-    /** you find out the first time you tear off sprinting — not the instant it lands (preserve the mystery). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -39,7 +37,7 @@ public final class BlessingSpeed extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        target.setData(WitchModAttachments.SPEED_ACTIVE, 1); // client cancels the sprint-FOV zoom off this
+        target.setData(WitchModAttachments.SPEED_ACTIVE, 1);  // the client cancels the big sprint fov zoom off this
     }
 
     @Override
@@ -62,14 +60,13 @@ public final class BlessingSpeed extends Effect {
                 speed.addOrUpdateTransientModifier(new AttributeModifier(SPRINT_ID,
                         Config.SPEED_SPRINT_BONUS.get(), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             }
-            markDiscoveredByVictim(target); // you notice the moment you first tear off sprinting
+            markDiscoveredByVictim(target);
             trail(target);
         } else if (speed.hasModifier(SPRINT_ID)) {
-            speed.removeModifier(SPRINT_ID); // only faster WHILE sprinting; normal walk is untouched
+            speed.removeModifier(SPRINT_ID);  // only while sprinting, walking's untouched
         }
     }
 
-    /** A cool spark/firework streak trailing off the runner. */
     private static void trail(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         Vec3 back = target.position().add(target.getLookAngle().scale(-0.35));

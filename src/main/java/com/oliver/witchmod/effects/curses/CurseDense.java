@@ -11,15 +11,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 
 /**
- * dense (Iron Block) — the MERGER of the old Heavy and Heavyweight curses (both retired). You're crushingly
- * heavy in every sense: you fall faster and crater the ground on a hard landing (Heavy), AND any floor with
- * air beneath it gives way under your weight when you loiter on it (Heavyweight).
- *
- * <p>Implemented by DELEGATING to the two original curse classes (kept only as behaviour holders, no longer
- * registered) — {@link CurseHeavy} and {@link CurseHeavyweight}. Their client flags/attachments
- * ({@code HEAVY_ACTIVE}, {@code HEAVYWEIGHT_SHAKE_END}) and their config keys ({@code heavy*} /
- * {@code heavyweight*}) are still what drive them, so nothing else moves; their internal discovery calls were
- * pointed at {@code Curses.DENSE} so the merged curse is what gets discovered.
+ * dense, the merger of heavy and heavyweight. you're crushingly heavy in every sense: fall faster and crater on a hard
+ * landing, and floors with air under them give way if you hang about on them
  */
 public final class CurseDense extends Effect {
     private final CurseHeavy heavy = new CurseHeavy();
@@ -31,7 +24,7 @@ public final class CurseDense extends Effect {
 
     @Override
     public boolean discoversOnTrigger() {
-        return true; // both halves discover on their first trigger, via Curses.DENSE
+        return true;  // both halves discover on their first trigger
     }
 
     @Override
@@ -52,10 +45,7 @@ public final class CurseDense extends Effect {
         heavyweight.onRemove(target);
     }
 
-    /**
-     * you come down hard: fall damage is amplified. only the damage — the crater is triggered from the tick,
-     * because this event never fires in creative.
-     */
+    /** just the damage, the crater's fired from the tick */
     @Override
     public void onFall(ServerPlayer self, LivingFallEvent event) {
         event.setDamageMultiplier(event.getDamageMultiplier() * CurseHeavy.fallDamageMultiplier());

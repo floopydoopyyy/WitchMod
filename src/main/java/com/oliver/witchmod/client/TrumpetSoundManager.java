@@ -13,34 +13,20 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * client-side driver for the Trumpet curse's music. Every client tick it looks over the players it can see
- * (the local player and every remote player within tracking range — the ones whose position it actually
- * knows) and, for any that are cursed AND walking AND not crouched, makes sure a {@link TrumpetSoundInstance}
- * is playing at them. The instance stops ITSELF the moment the conditions lapse; this only handles (re)starting
- * one, so a player who stops and moves again gets a clean loop from the top.
- *
- * <p>Because the {@code TRUMPET_ACTIVE} flag is synced to trackers, every nearby client runs this for the same
- * cursed player — which is what makes the trumpet give their position away to everyone in earshot, not just
- * to the victim.
- */
+/** keeps a trumpet loop on each cursed player you can see while they move */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class TrumpetSoundManager {
-    /** cursed player -> the loop currently following them, so we never double up. */
+    /** so we never double up */
     private static final Map<UUID, TrumpetSoundInstance> ACTIVE = new HashMap<>();
 
-    // real-displacement tracker — an EXTRA gate so the loop self-corrects even when walkAnimation.speed() is
-    // wrong (it can get stuck non-zero — pushed, in a current, animation state not decaying — which made the
-    // trumpet loop CONSTANTLY, not just while walking). We measure actual movement per tick and treat a player
-    // as "moving" only if they've genuinely displaced recently.
+    // real movement tracker, walkanimation.speed lies sometimes
     private static final Map<UUID, double[]> LAST_POS = new HashMap<>();
     private static final Map<UUID, Integer> STILL_TICKS = new HashMap<>();
-    private static final double MOVE_EPSILON = 0.02;  // blocks/tick horizontal below which you count as still
-    private static final int STILL_LIMIT = 4;         // ticks of no real movement before the loop is cut
+    private static final double MOVE_EPSILON = 0.02;
+    private static final int STILL_LIMIT = 4;
 
     private TrumpetSoundManager() {}
 
-    /** true only if the player has actually MOVED within the last few ticks (independent of walkAnimation). */
     static boolean isMoving(Player player) {
         return STILL_TICKS.getOrDefault(player.getUUID(), 99) <= STILL_LIMIT;
     }
@@ -55,7 +41,6 @@ public final class TrumpetSoundManager {
             return;
         }
 
-        // update the real-movement tracker for every player we can see this tick.
         java.util.Set<UUID> seen = new java.util.HashSet<>();
         for (Player player : mc.level.players()) {
             UUID id = player.getUUID();
@@ -70,13 +55,13 @@ public final class TrumpetSoundManager {
         LAST_POS.keySet().removeIf(id -> !seen.contains(id));
         STILL_TICKS.keySet().removeIf(id -> !seen.contains(id));
 
-        // drop finished loops (a player stopped, crouched, cured, or went out of range) so they can restart.
+        // drop finished loops so they can restart
         ACTIVE.values().removeIf(TrumpetSoundInstance::isStopped);
 
         for (Player player : mc.level.players()) {
             UUID id = player.getUUID();
             if (ACTIVE.containsKey(id)) {
-                continue; // already sounding — the instance manages its own stop
+                continue;
             }
             if (TrumpetSoundInstance.shouldPlay(player)) {
                 TrumpetSoundInstance instance = new TrumpetSoundInstance(player);

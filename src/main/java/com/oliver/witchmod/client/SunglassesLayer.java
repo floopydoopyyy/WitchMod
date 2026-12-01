@@ -16,11 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.BodyguardEntity;
 
-/**
- * renders the Bodyguard's sunglasses, locked to the head bone so they turn with its head. The little box is
- * baked from {@link BodyguardRenderer#SUNGLASSES_LAYER}; here we just re-apply the parent model's head
- * transform and draw it, textured from {@code textures/entity/bodyguard/sunglasses.png}.
- */
+/** the bodyguard's sunglasses, stuck to the head bone so they turn with it */
 public final class SunglassesLayer<T extends BodyguardEntity, M extends HumanoidModel<T>>
         extends RenderLayer<T, M> {
     private static final ResourceLocation TEXTURE =
@@ -41,7 +37,7 @@ public final class SunglassesLayer<T extends BodyguardEntity, M extends Humanoid
             return;
         }
         pose.pushPose();
-        getParentModel().head.translateAndRotate(pose); // ride the skull
+        getParentModel().head.translateAndRotate(pose);
         VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
         glasses.render(pose, consumer, packedLight, OverlayTexture.NO_OVERLAY);
         pose.popPose();

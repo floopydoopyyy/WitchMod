@@ -16,8 +16,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 
 /**
- * disembodied glowing eyes in the dark (the dweller's "watchers" event) — invisible body, only the emissive
- * eyes render, and only for the victim (render cancelled for everyone else via the synced victim uuid). no ai.
+ * the dweller's watchers, glowing eyes in the dark. invisible body, only the eyes render and only for the victim. no ai
  */
 public final class WatcherEyesEntity extends PathfinderMob {
     private static final EntityDataAccessor<Optional<UUID>> VICTIM =

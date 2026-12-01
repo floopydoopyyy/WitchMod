@@ -24,16 +24,11 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * drive (sacrificial item GOLDEN CARROT): animals around you have NO breeding cooldown — the post-breeding
- * love-lockout is cleared each tick, so a herd can be bred as fast as you can hand out food. On top of that,
- * once you STOP breeding them yourself for a while, nearby same-type pairs start breeding on their own with
- * no food. Adults only: a baby's negative "growing up" age is left alone (that isn't a breeding cooldown).
- *
- * <p>nature synergy (with Farmhand): the idle gate is skipped so the auto-breeding runs constantly, and every
- * baby it produces is conscripted straight into the farmhand nuisance.
+ * animals near you have no breeding cooldown, so you can breed a herd as fast as you hand out food. leave them alone a
+ * while and they start going at it on their own
  */
 public final class BlessingDrive extends Effect {
-    /** player -> last game-tick they bred an animal themselves (detected from a fresh post-breed lockout). */
+    /** last time they bred one themselves (spotted from a fresh lockout) */
     private static final Map<UUID, Long> LAST_MANUAL_BREED = EffectState.saved("drive/last_manual_breed", Codec.LONG);
 
     public BlessingDrive() {
@@ -47,8 +42,7 @@ public final class BlessingDrive extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        // NOT discovered here — Drive isn't instantly noticeable. You find out the first time a nearby animal's
-        // breeding cooldown is quietly wiped (below).
+        // not discovered here, you find out the first time an animal breeds by itself
     }
 
     @Override
@@ -62,13 +56,13 @@ public final class BlessingDrive extends Effect {
         long now = level.getGameTime();
         double r = Config.DRIVE_RADIUS.get();
         for (Animal animal : level.getEntitiesOfClass(Animal.class, target.getBoundingBox().inflate(r),
-                a -> a.isAlive() && a.getAge() > 0)) { // age > 0 = the post-breeding lockout on an ADULT
-            animal.setAge(0);                          // ready to fall in love again immediately
-            LAST_MANUAL_BREED.put(target.getUUID(), now); // a fresh lockout means you just bred one yourself
-            markDiscoveredByVictim(target);            // discover on the first cleared cooldown
+                a -> a.isAlive() && a.getAge() > 0)) {  // age > 0 = post breed lockout on an adult
+            animal.setAge(0);
+            LAST_MANUAL_BREED.put(target.getUUID(), now);  // a fresh lockout means you just bred one
+            markDiscoveredByVictim(target);
             heart(level, animal);
         }
-        // villagers too — clear the post-breeding lockout AND keep them willing, so a village booms.
+        // villagers too, so a village booms
         for (Villager villager : level.getEntitiesOfClass(Villager.class, target.getBoundingBox().inflate(r),
                 v -> v.isAlive() && v.getAge() > 0)) {
             villager.setAge(0);
@@ -76,7 +70,7 @@ public final class BlessingDrive extends Effect {
             heart(level, villager);
         }
 
-        // spontaneous auto-breed: once you've left them alone a while (or always, with the Farmhand synergy).
+        // auto breed once you've left them alone a while (always, with farmhand)
         if (now % Config.DRIVE_AUTO_BREED_INTERVAL_TICKS.get() == 0) {
             boolean nature = Synergies.NATURE.activeFor(target);
             boolean idle = now - LAST_MANUAL_BREED.getOrDefault(target.getUUID(), Long.MIN_VALUE / 2)
@@ -87,7 +81,6 @@ public final class BlessingDrive extends Effect {
         }
     }
 
-    /** find one nearby same-type ready pair and breed them with no food; recruit the baby if the synergy is on. */
     private void autoBreedPair(ServerPlayer target, ServerLevel level, double r, boolean recruitBaby) {
         List<Animal> ready = level.getEntitiesOfClass(Animal.class, target.getBoundingBox().inflate(r),
                 a -> a.isAlive() && !a.isBaby() && a.getAge() == 0 && a.canFallInLove());
@@ -100,7 +93,7 @@ public final class BlessingDrive extends Effect {
                 }
                 AgeableMob baby = a.getBreedOffspring(level, b);
                 if (baby == null) {
-                    continue; // this species doesn't produce young this way (e.g. mules)
+                    continue;  // this species doesnt breed this way (mules)
                 }
                 baby.setBaby(true);
                 baby.moveTo(a.getX(), a.getY(), a.getZ(), 0.0F, 0.0F);
@@ -113,9 +106,9 @@ public final class BlessingDrive extends Effect {
                 heart(level, b);
                 markDiscoveredByVictim(target);
                 if (recruitBaby && baby instanceof Animal babyAnimal) {
-                    CurseFarmhand.recruit(babyAnimal, target); // straight into the nuisance
+                    CurseFarmhand.recruit(babyAnimal, target);
                 }
-                return; // one pair per attempt keeps it a trickle, not a population bomb
+                return;  // one pair per go keeps it a trickle, not a population bomb
             }
         }
     }

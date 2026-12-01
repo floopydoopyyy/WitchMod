@@ -11,10 +11,8 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * your left and right audio are swapped — sounds come from the wrong side, which is quietly maddening in a
- * fight. Done by mirroring the sound listener's orientation (negating its UP vector flips the derived
- * left/right axis) in a small client mixin ({@code mixin/ListenerMixin}), gated on the synced
- * {@link WitchModAttachments#CHANNELS_ACTIVE} flag. Only positional (in-world) sounds swap; UI/music don't.
+ * left and right audio are swapped. quietly maddening in a fight. a small client mixin flips the listener's up vector,
+ * which mirrors left and right
  */
 public final class CurseChannels extends Effect {
     public CurseChannels() {
@@ -34,7 +32,7 @@ public final class CurseChannels extends Effect {
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
         if (target.getData(WitchModAttachments.CHANNELS_ACTIVE) < 0) {
-            target.setData(WitchModAttachments.CHANNELS_ACTIVE, 1); // self-heal after a relog
+            target.setData(WitchModAttachments.CHANNELS_ACTIVE, 1);  // self heal after relog
         }
     }
 }

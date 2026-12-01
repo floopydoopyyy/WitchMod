@@ -8,11 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.SpaghettiManEntity;
 
-/**
- * draws the {@link SpaghettiManEntity} with the code-baked {@link SpaghettiManModel} + glowing
- * {@link SpaghettiManEyesLayer}. Whether it's drawn AT ALL — only ever for its victim — is decided in
- * {@code ClientCurseHandler.onRenderLiving}, which cancels the render for anyone else.
- */
+/** draws the spaghetti man. whether it's drawn at all (victim only) is decided in clientcursehandler */
 public final class SpaghettiManRenderer extends MobRenderer<SpaghettiManEntity, SpaghettiManModel<SpaghettiManEntity>> {
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "spaghetti_man"), "main");

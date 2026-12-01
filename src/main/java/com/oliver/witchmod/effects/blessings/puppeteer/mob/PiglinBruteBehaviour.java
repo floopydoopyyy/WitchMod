@@ -17,15 +17,12 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 
 /**
- * puppeteer: the piglin brute. the vindicator's axe kit (big swings, the committed hold-to-Lunge, the miss recovery,
- * shared lunge settings) with the piglin's side: a tap of right-click rallies piglins and brutes, it's told when
- * someone opens a chest or breaks gold nearby, and it zombifies outside the nether. like the real brute it ignores
- * gold — no bartering, no sparing gold-wearers — and fears nothing.
+ * the piglin brute. the vindicator's axe kit (big swings, the hold-to-lunge) plus the piglin side: tap to rally,
+ * tattles, zombifies outside the nether
  */
 public final class PiglinBruteBehaviour implements PuppetBehaviour {
     public static final PiglinBruteBehaviour INSTANCE = new PiglinBruteBehaviour();
 
-    /** the shared axe kit. */
     private static final VindicatorBehaviour AXE = VindicatorBehaviour.INSTANCE;
 
     private PiglinBruteBehaviour() {}
@@ -33,7 +30,7 @@ public final class PiglinBruteBehaviour implements PuppetBehaviour {
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
         if (PiglinBehaviour.tickZombify(player)) {
-            // a zombified piglin now: drop the axe kit's state and stats
+            // zombified now, drop the axe kit
             Lunges.endLunge(player);
             AXE.clear(player, player.getData(WitchModAttachments.PUPPET_DATA));
             EffectUtil.removeModifier(player, Attributes.ATTACK_SPEED, IronGolemBehaviour.GOLEM_ATTACK_SPEED_ID);
@@ -44,7 +41,6 @@ public final class PiglinBruteBehaviour implements PuppetBehaviour {
         PiglinBehaviour.tickAlert(player);
     }
 
-    /** a tap rallies; a held charge is the lunge. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge >= Holds.MIN_CHARGE) {
@@ -82,14 +78,12 @@ public final class PiglinBruteBehaviour implements PuppetBehaviour {
         return AXE.meleeDamage(player, type, swingStrength);
     }
 
-    /** the axe's swing speed, and the zombifying clock carries on where the mob left off. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         AXE.possess(player, type, mob, data);
         Possession.HOGLIN_TIME.put(player.getUUID(), data.getInt("TimeInOverworld"));
     }
 
-    /** hold: the lunge; tap: the rally. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);

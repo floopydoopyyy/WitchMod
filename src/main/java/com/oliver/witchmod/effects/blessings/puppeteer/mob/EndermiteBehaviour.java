@@ -27,28 +27,27 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
-/** puppeteer: the endermite puppet. */
+/**
+ * the endermite. right click to burrow and move through the ground, right click again to surface. a tiny mole basically
+ */
 public final class EndermiteBehaviour implements PuppetBehaviour {
     public static final EndermiteBehaviour INSTANCE = new EndermiteBehaviour();
 
     private EndermiteBehaviour() {}
 
-    // --- endermite ----------------------------------------------------------------------------------
-
     private static final String BURROWED_KEY = "witchmod_burrowed";
 
-    /** a burrowing endermite puppet — moves through blocks (both sides; see EntityBurrowMixin). */
     public static boolean burrowed(Player player) {
         return player.hasData(WitchModAttachments.PUPPET_BURROWED) && player.getData(WitchModAttachments.PUPPET_BURROWED);
     }
 
-    /** whether a puppet is phasing through blocks right now: a burrowing endermite, or a vex while it flies. */
+    /** a burrowing endermite, or a vex while it phases */
     public static boolean phasing(Player player) {
         return burrowed(player)
                 || (PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.VEX && player.getAbilities().flying);
     }
 
-    /** the hardest block this puppet can pass: a vex gets obsidian (50), an endermite stops at obsidian-hard. */
+    /** a vex gets through obsidian, an endermite stops at it */
     private static double maxHardness(Player player) {
         try {
             return PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.VEX
@@ -58,7 +57,7 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a block a phasing puppet can't pass: unbreakable (bedrock, barriers...) or at least as hard as its cap. */
+    /** unbreakable or at least as hard as the max */
     private static boolean impassable(net.minecraft.world.level.Level level, BlockPos pos, BlockState state, double cap) {
         if (state.isAir()) {
             return false;
@@ -70,7 +69,7 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
     public static boolean passable(Player player, net.minecraft.world.phys.AABB box) {
         net.minecraft.world.level.Level level = player.level();
         if (box.minY < level.getMinBuildHeight()) {
-            return false; // never out through the bottom of the world
+            return false;  // never out the bottom of the world
         }
         double cap = maxHardness(player);
         for (BlockPos pos : BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY), Mth.floor(box.minZ),
@@ -82,7 +81,7 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** how much of {@code delta} a burrowing endermite may move: all of it, or axis by axis up to an impassable block. */
+    /** all of it, or axis by axis till it'd hit something it cant pass */
     public static Vec3 burrowDelta(Player player, Vec3 delta) {
         net.minecraft.world.phys.AABB box = player.getBoundingBox();
         if (passable(player, box.move(delta))) {
@@ -97,16 +96,11 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         return moved;
     }
 
-    /** inside the earth (any solid block in your box) — where a burrowing endermite has full 3d control. */
+    /** inside the earth, where it gets full 3d control */
     public static boolean inEarth(Player player) {
         return !player.level().noCollision(player.getBoundingBox().deflate(1.0E-3));
     }
 
-    /**
-     * endermite: Burrow / Surface (right-click). burrowing, you sink into the ground and move through it freely (your own
-     * client steers: where you look, jump to rise) — through anything short of obsidian-hard. out in the open air (a
-     * cave) you just fall until you're back in the rock. surfacing takes you up to the nearest open space.
-     */
     private static void toggleBurrow(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         if (burrowed(player)) {
@@ -127,9 +121,9 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         }
         player.setData(WitchModAttachments.PUPPET_BURROWED, true);
         CompoundTag tag = player.getData(WitchModAttachments.PUPPET_DATA);
-        tag.putBoolean(BURROWED_KEY, true); // saved with you: a crash mid-burrow still surfaces you on login
+        tag.putBoolean(BURROWED_KEY, true);  // saved, a crash mid burrow still surfaces you on login
         player.setData(WitchModAttachments.PUPPET_DATA, tag);
-        player.teleportTo(player.getX(), player.getY() - 0.9, player.getZ()); // sink in
+        player.teleportTo(player.getX(), player.getY() - 0.9, player.getZ());
         Vec3 at = player.position();
         level.sendParticles(new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, ground), at.x, at.y + 0.9, at.z,
                 16, 0.3, 0.1, 0.3, 0.1);
@@ -138,10 +132,7 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         cooldown(player, Config.PUPPETEER_ENDERMITE_BURROW_COOLDOWN_TICKS.get());
     }
 
-    /**
-     * stop burrowing, coming up to the nearest spot above where you fit in open air (or, failing that, anywhere close).
-     * @return false if there's nowhere to come up (you stay burrowed); true if surfaced or never burrowed.
-     */
+    /** up to the nearest spot above where you fit */
     public static boolean surface(ServerPlayer player, CompoundTag tag) {
         boolean was = burrowed(player) || tag.getBoolean(BURROWED_KEY);
         if (!was) {
@@ -171,7 +162,6 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         return true;
     }
 
-    /** a burrowing endermite stirs up the rock it passes through (and trails a little ender dust). */
     private static void tickEndermite(ServerPlayer player) {
         if (!burrowed(player)) {
             return;
@@ -200,7 +190,6 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         tickEndermite(player);
     }
 
-    /** burrow / surface. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -210,13 +199,11 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a burrowing endermite can't swing. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return burrowed(player);
     }
 
-    /** a burrowing endermite lives in the rock. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (burrowed(player) && event.getSource().is(net.minecraft.world.damagesource.DamageTypes.IN_WALL)) {
@@ -224,13 +211,11 @@ public final class EndermiteBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a burrowing endermite comes up to open air first (also after a crash). */
     @Override
     public void clear(ServerPlayer player, CompoundTag data) {
         surface(player, data);
     }
 
-    /** burrowing: the move surfaces you instead. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         if (burrowed(player)) {

@@ -11,8 +11,8 @@ import net.minecraft.world.entity.player.Player;
 import com.oliver.witchmod.effects.blessings.puppeteer.Puppets;
 
 /**
- * puppeteer: a puppet never drops into the player's swimming mode (the lying-flat sprint-swim, which drags the camera
- * down) — it stays upright, and swimmer puppets get their own dive / speed instead (PuppeteerClient). both sides.
+ * puppeteer: puppets never drop into swimming mode (it drags the camera down), swimmers get their own dive instead.
+ * both sides
  */
 @Mixin(Entity.class)
 public abstract class EntitySwimMixin {

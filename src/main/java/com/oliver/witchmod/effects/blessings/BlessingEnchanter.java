@@ -28,34 +28,19 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 
-/**
- * A gifted enchanter: the enchanting table is
- * kind to you. Enchanting costs you almost no XP, the options roll a couple of levels higher by default (so
- * better enchants), and you can never pull one of the "bad" enchantments out of a table.
- *
- * <p>Purely event-driven — the three perks live in the hooks below:
- * <ul>
- *   <li><b>Cheap XP</b> — a {@code PlayerXpEvent.LevelChange} handler softens the level loss while an
- *       enchanting table is open (see {@code onEnchanterCost}).</li>
- *   <li><b>Higher levels</b> — an {@code EnchantmentLevelSetEvent} handler bumps the offered levels when an
- *       Enchanter is at the table (see {@code onEnchanterLevels}).</li>
- *   <li><b>No bad enchants</b> — a {@code PlayerEnchantItemEvent} handler strips the bad ones off the result
- *       via {@link #stripBadEnchants} (see {@code onEnchanterResult}).</li>
- * </ul>
- */
+/** the enchanting table likes you. barely any xp cost, better offers, and the bad enchants never show up */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingEnchanter extends Effect {
     public BlessingEnchanter() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 28, () -> Items.LAPIS_LAZULI);
     }
 
-    /** discovered the first time you actually enchant something. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** true if this enchantment is one of the spec's "bad" ones (or any curse). */
+    /** the spec's bad ones, or any curse */
     public static boolean isBad(Holder<Enchantment> e) {
         return e.is(Enchantments.SMITE)
                 || e.is(Enchantments.BANE_OF_ARTHROPODS)
@@ -66,7 +51,6 @@ public final class BlessingEnchanter extends Effect {
                 || e.is(EnchantmentTags.CURSE);
     }
 
-    /** remove every bad enchantment from a freshly-enchanted item (covers gear and enchanted books). */
     public static void stripBadEnchants(ItemStack stack) {
         stripFrom(stack, DataComponents.ENCHANTMENTS);
         stripFrom(stack, DataComponents.STORED_ENCHANTMENTS);
@@ -88,17 +72,16 @@ public final class BlessingEnchanter extends Effect {
         }
         ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(current);
         for (Holder<Enchantment> e : bad) {
-            mutable.set(e, 0); // level 0 removes it
+            mutable.set(e, 0);  // level 0 removes it
         }
         stack.set(type, mutable.toImmutable());
     }
 
-    /** softens the level loss while an enchanting table is open (anvils and xp overflow untouched). */
     @Override
     public void onLevelChange(ServerPlayer self, PlayerXpEvent.LevelChange event) {
         if (event.getLevels() < 0 && self.containerMenu instanceof net.minecraft.world.inventory.EnchantmentMenu) {
             double keep = 1.0 - Config.ENCHANTER_XP_REDUCTION.get();
-            event.setLevels((int) Math.ceil(event.getLevels() * keep)); // getLevels() < 0; ceil -> less lost
+            event.setLevels((int) Math.ceil(event.getLevels() * keep));  // getlevels() < 0, ceil means less lost
             markDiscoveredByVictim(self);
         }
     }
@@ -109,7 +92,7 @@ public final class BlessingEnchanter extends Effect {
         markDiscoveredByVictim(self);
     }
 
-    /** the table's offer isn't player-aware, so find an enchanter standing at it and bump the offered level. */
+    /** the table's offer isn't player aware, so find an enchanter standing at it */
     @SubscribeEvent
     static void onEnchantLevels(EnchantmentLevelSetEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) {

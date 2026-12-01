@@ -34,15 +34,16 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the witch puppet. */
+/**
+ * the witch. a potion belt on the hotbar, tap to throw a splash, hold for a lingering one, left click to drink. her own
+ * brews dont touch her and other magic barely does
+ */
 public final class WitchBehaviour implements PuppetBehaviour {
     public static final WitchBehaviour INSTANCE = new WitchBehaviour();
 
     private WitchBehaviour() {}
 
-    // --- witch --------------------------------------------------------------------------------------
-
-    /** the witch's potion belt — her own repertoire (what she throws, then what she drinks), one per hotbar slot. */
+    /** her own repertoire, one per slot */
     private static final List<net.minecraft.core.Holder<net.minecraft.world.item.alchemy.Potion>> WITCH_BELT = List.of(
             net.minecraft.world.item.alchemy.Potions.HARMING, net.minecraft.world.item.alchemy.Potions.POISON,
             net.minecraft.world.item.alchemy.Potions.SLOWNESS, net.minecraft.world.item.alchemy.Potions.WEAKNESS,
@@ -50,15 +51,15 @@ public final class WitchBehaviour implements PuppetBehaviour {
             net.minecraft.world.item.alchemy.Potions.FIRE_RESISTANCE, net.minecraft.world.item.alchemy.Potions.SWIFTNESS,
             net.minecraft.world.item.alchemy.Potions.WATER_BREATHING);
 
-    /** witches mid-swig → what they're drinking (the start tick is PUPPET_LUNGE_START, synced for the drinking pose). */
+    /** start tick is lunge start, synced for the model */
     public static final Map<UUID, net.minecraft.world.item.alchemy.PotionContents> DRINKS = EffectState.sessionConcurrent("puppeteer/witch/drinks");
 
-    /** witches whose held throw has brewed into a lingering one (its cue's been given). */
+    /** the lingering cue's been given */
     private static final java.util.Set<UUID> LINGERING = EffectState.sessionSet("puppeteer/witch/lingering");
 
     private static final ResourceLocation WITCH_DRINK_SLOW_ID = EffectUtil.modifierId("puppeteer_witch_drink_slow");
 
-    /** the belt: a potion in every hotbar slot (puppet tools — can't be dropped, swapped or kept; gone when you leave). */
+    /** puppet tools, cant be dropped, swapped or kept */
     private static void giveWitchBelt(ServerPlayer player) {
         for (int i = 0; i < WITCH_BELT.size() && i < 9; i++) {
             ItemStack potion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.POTION, WITCH_BELT.get(i));
@@ -69,14 +70,13 @@ public final class WitchBehaviour implements PuppetBehaviour {
         player.inventoryMenu.broadcastChanges();
     }
 
-    /** the potion picked on the belt (the held hotbar slot), or null. */
     @Nullable
     private static net.minecraft.world.item.alchemy.PotionContents pickedPotion(ServerPlayer player) {
         ItemStack held = player.getMainHandItem();
         return isPuppetTool(held) ? held.get(net.minecraft.core.component.DataComponents.POTION_CONTENTS) : null;
     }
 
-    /** a witch puppet mid-swig (both sides: the drink's start is synced as PUPPET_LUNGE_START). */
+    /** both sides */
     public static boolean drinking(Player player) {
         long start = player.getData(WitchModAttachments.PUPPET_LUNGE_START);
         if (start <= 0L || PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) != PuppetType.WITCH) {
@@ -89,13 +89,12 @@ public final class WitchBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** the belt's cooldown: the server's gate, and vanilla's grey sweep across every potion on the hotbar. */
+    /** the server's gate, plus vanilla's grey sweep on the hotbar */
     private static void beltCooldown(ServerPlayer player, int ticks) {
         cooldown(player, ticks);
         player.getCooldowns().addCooldown(Items.POTION, ticks);
     }
 
-    /** witch: throw the picked potion — a splash, or (held long enough) a lingering one — the way a player throws one. */
     private static void witchThrow(ServerPlayer player, boolean lingering) {
         net.minecraft.world.item.alchemy.PotionContents potion = pickedPotion(player);
         if (potion == null || !ready(player) || DRINKS.containsKey(player.getUUID())) {
@@ -114,7 +113,7 @@ public final class WitchBehaviour implements PuppetBehaviour {
         beltCooldown(player, lingering ? Config.PUPPETEER_WITCH_LINGER_COOLDOWN_TICKS.get() : Config.PUPPETEER_WITCH_THROW_COOLDOWN_TICKS.get());
     }
 
-    /** witch: right-click — start drinking the picked potion (the witch's swig, slowed; it works when you finish). */
+    /** the swig, slowed */
     private static void witchDrink(ServerPlayer player) {
         net.minecraft.world.item.alchemy.PotionContents potion = pickedPotion(player);
         if (potion == null || DRINKS.containsKey(player.getUUID()) || !ready(player)) {
@@ -127,7 +126,6 @@ public final class WitchBehaviour implements PuppetBehaviour {
                 0.8F + player.getRandom().nextFloat() * 0.4F);
     }
 
-    /** witch upkeep: finish a swig (the potion takes effect, as drinking one would), and charge a lingering throw. */
     private static void tickWitch(ServerPlayer player) {
         net.minecraft.world.item.alchemy.PotionContents drinking = DRINKS.get(player.getUUID());
         if (drinking != null && player.level().getGameTime()
@@ -145,15 +143,12 @@ public final class WitchBehaviour implements PuppetBehaviour {
             beltCooldown(player, Config.PUPPETEER_WITCH_DRINK_COOLDOWN_TICKS.get());
         }
         if (!DRINKS.containsKey(player.getUUID())) {
-            tickHold(player, PuppetType.WITCH); // the right-click charge: let go early for a splash, late for a lingering potion
+            tickHold(player, PuppetType.WITCH);  // let go early for a splash, late for lingering
         }
         tickLingerCue(player);
     }
 
-    /**
-     * the held throw brewing into a lingering one: a soft bubble as it turns, then a faint wisp of the brew's own colour
-     * curling round the witch's hand for as long as it's held — subtle, but plain to whoever's watching.
-     */
+    /** a soft bubble as it turns, then a wisp */
     private static void tickLingerCue(ServerPlayer player) {
         int hold = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (hold < Config.PUPPETEER_WITCH_LINGER_CHARGE_TICKS.get() || !ready(player)) {
@@ -168,7 +163,6 @@ public final class WitchBehaviour implements PuppetBehaviour {
         if (player.tickCount % 3 == 0 && potion != null) {
             double a = player.tickCount * 0.35;
             double yaw = Math.toRadians(player.yBodyRot);
-            // the right hand, a little out in front
             double hx = player.getX() - Math.sin(yaw) * 0.45 - Math.cos(yaw) * 0.35;
             double hz = player.getZ() + Math.cos(yaw) * 0.45 - Math.sin(yaw) * 0.35;
             level.sendParticles(net.minecraft.core.particles.ColorParticleOption.create(net.minecraft.core.particles.ParticleTypes.ENTITY_EFFECT,
@@ -182,19 +176,16 @@ public final class WitchBehaviour implements PuppetBehaviour {
         tickWitch(player);
     }
 
-    /** left-click: drink the picked potion. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         witchDrink(player);
     }
 
-    /** a quick click throws a splash; held long enough it's brewed into a lingering potion. */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         witchThrow(player, charge >= Config.PUPPETEER_WITCH_LINGER_CHARGE_TICKS.get());
     }
 
-    /** no melee: the belt is the weapon. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return true;
@@ -205,13 +196,13 @@ public final class WitchBehaviour implements PuppetBehaviour {
         return false;
     }
 
-    /** her potion belt as the hotbar (after the mob's own held item, so the belt wins). */
+    /** after the mob's own held item so the belt wins */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         giveWitchBelt(player);
     }
 
-    /** like the real witch: her own brews don't touch her, and other magic barely does (85% off). */
+    /** like the real witch, 85% off other magic */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -231,10 +222,9 @@ public final class WitchBehaviour implements PuppetBehaviour {
         DRINKS.remove(player.getUUID());
         LINGERING.remove(player.getUUID());
         EffectUtil.removeModifier(player, Attributes.MOVEMENT_SPEED, WITCH_DRINK_SLOW_ID);
-        player.getCooldowns().removeCooldown(Items.POTION); // the belt's sweep mustn't linger on your real potions
+        player.getCooldowns().removeCooldown(Items.POTION);  // the belt's sweep mustnt linger on your real potions
     }
 
-    /** left-click: drink. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return true;

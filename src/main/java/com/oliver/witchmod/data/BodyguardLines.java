@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
@@ -19,14 +18,13 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * bodyguard patter ({@code data/witchmod/text/bodyguard.json}, /reload-able), keyed by state. each state
- * holds dialogue trees (a sequence delivered line-by-line; a bare string = a one-liner tree). {player}=intruder.
+ * bodyguard dialogue from data/witchmod/text/bodyguard.json, reloadable. each state has dialogue trees, a bare string
+ * is a one liner
  */
 public final class BodyguardLines extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "bodyguard");
 
-    /** state -> list of trees; a tree is an ordered list of lines. */
     private static Map<String, List<List<String>>> trees = Map.of();
 
     public BodyguardLines() {
@@ -58,7 +56,7 @@ public final class BodyguardLines extends SimpleJsonResourceReloadListener {
                         }
                     }
                 } else if (entry.isJsonPrimitive()) {
-                    tree.add(entry.getAsString()); // a bare string is a one-line tree
+                    tree.add(entry.getAsString());  // a bare string is a one line tree
                 }
                 if (!tree.isEmpty()) {
                     bucket.add(List.copyOf(tree));
@@ -71,7 +69,6 @@ public final class BodyguardLines extends SimpleJsonResourceReloadListener {
         trees = Map.copyOf(parsed);
     }
 
-    /** a random dialogue tree for {@code state}, or empty if none. */
     public static List<String> pickTree(String state, RandomSource random) {
         List<List<String>> bucket = trees.get(state);
         if (bucket == null || bucket.isEmpty()) {

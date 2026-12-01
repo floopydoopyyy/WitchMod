@@ -11,10 +11,8 @@ import net.minecraft.world.entity.Entity;
 import com.oliver.witchmod.data.WitchModAttachments;
 
 /**
- * A looping Cutaway Gag SFX (helicopter rotors / abduction tractor beam / annoying music) played
- * POSITIONALLY at the victim and followed each tick — so it comes from the event itself, not from the
- * spectating watcher. It stops itself when the synced {@code CUTAWAY_LOOP} id changes/clears or the victim
- * is gone.
+ * the looping cutaway sound (helicopter, tractor beam, annoying music), played at the victim so it comes from the event
+ * not the watcher. stops itself when the synced id changes
  */
 public final class CutawayLoopSound extends AbstractTickableSoundInstance {
     private final int loopId;

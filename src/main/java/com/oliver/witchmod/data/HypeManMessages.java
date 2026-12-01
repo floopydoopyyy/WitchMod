@@ -19,7 +19,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** hype man praise ({@code data/witchmod/text/hypeman.json}, /reload-able), keyed by what you just did; {player}=your name. */
+/** hype man's praise from hypeman.json, reloadable */
 public final class HypeManMessages extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "hypeman");

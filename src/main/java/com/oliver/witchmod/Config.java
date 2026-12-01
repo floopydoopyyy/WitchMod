@@ -10,11 +10,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * server config, split by topic into several files under {@code config/witchmod/} — rules.toml (gamerules +
- * ritual formula), curses.toml, blessings.toml, modifiers.toml, items.toml, synergies.toml — each sectioned
- * into labelled sub-groups. all values tunable without code changes; server-type (per-world, auto-synced to
- * clients) since they decide cast resolution. the .comment() strings are user-facing toml docs (full sentences).
- * client-only preferences live separately in {@link ClientConfig}.
+ * every server-side number in the mod lives here, split into a few tomls (rules, curses, blessings, modifiers, items,
+ * synergies). if it's a number and it's not in here, thats a bug
  */
 public final class Config {
     private static final ModConfigSpec.Builder RULES = new ModConfigSpec.Builder();
@@ -23,11 +20,8 @@ public final class Config {
     private static final ModConfigSpec.Builder MODIFIERS = new ModConfigSpec.Builder();
     private static final ModConfigSpec.Builder ITEMS = new ModConfigSpec.Builder();
     private static final ModConfigSpec.Builder SYNERGIES = new ModConfigSpec.Builder();
-    private static final ModConfigSpec.Builder MISC = new ModConfigSpec.Builder();
 
-    // ── general server rules (rules.toml [general]) ──
-    // NOTE: every .comment("...") string in this file becomes a comment in the generated .toml and ships in the
-    //       jar — edit them freely to write your own explanations. this first one is the rules.toml file header.
+    // general rules. the .comment() strings are what people see in the toml so they stay as proper sentences
     static { RULES.comment("witchmod — rules.toml: server gamerules + the ritual success/backfire formula.",
             "server-type config: it lives per-world under config/witchmod/ and is auto-synced to clients.").push("general"); }
     public static final ModConfigSpec.BooleanValue DISCOVERY_ENABLED = RULES
@@ -71,7 +65,7 @@ public final class Config {
             .define("specialAttachmentsGated", true);
     static { RULES.pop(); }
 
-    // ── recipe toggles (items.toml [recipes]) ──
+    // recipe toggles (items.toml [recipes])
     static { ITEMS.comment("witchmod — items.toml: item/block knobs (jars, grenade, ward, bell, holy water …),",
             "recipe toggles and banned items. edit any comment line below; it ships in the jar.").push("recipes"); }
     public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_RECIPES = ITEMS
@@ -257,7 +251,7 @@ public final class Config {
             .comment("Section 5.7 formula: backfire chance at essenceSpent = 0, scaling down to 0 at full cost.")
             .defineInRange("backfireStartPercent", 25, 0, 100);
 
-    // backfire tiering — keyed off baseCost as a stand-in for a real per-attachment tier/strength value
+    // backfire tiers, keyed off base cost since theres no real tier stat
     public static final ModConfigSpec.IntValue BACKFIRE_LOW_TIER_COST = RULES
             .comment("PLACEHOLDER tier: attachments with baseCost <= this are LOW tier and never backfire (0%).")
             .defineInRange("backfireLowTierCost", 20, 0, 1000);
@@ -269,7 +263,7 @@ public final class Config {
             .comment("PLACEHOLDER tier: the minimum backfire chance HIGH-tier attachments retain at full essence.")
             .defineInRange("backfireHighTierFloorPercent", 5, 0, 100);
 
-    // --- Backfire outcome (the ritual turning on the caster) ------------------------------------------
+    // backfire (the ritual turning on you)
     public static final ModConfigSpec.DoubleValue BACKFIRE_EXPLOSION_POWER_MIN = RULES
             .comment("Backfire (table explodes): explosion power for the weakest attachment (⚠ scaled by baseCost",
                     "as a PLACEHOLDER for real attachment strength).")
@@ -290,7 +284,7 @@ public final class Config {
             .comment("⚠ PLACEHOLDER strength scale: the baseCost mapped to the MAX end of backfire explosion/damage.")
             .defineInRange("backfireStrengthCostMax", 100, 0, 1000);
 
-    // --- Thrown jars (splash + lash) ------------------------------------------------------------------
+    // thrown jars (splash + lash)
     static { ITEMS.pop(); }
     static { ITEMS.push("jar"); }
     public static final ModConfigSpec.DoubleValue JAR_SPLASH_RADIUS = ITEMS
@@ -308,10 +302,10 @@ public final class Config {
             .comment("Thrown Jar (lash): how long (ticks) the lash chases before it fizzles out. Run far enough and it can't reach you.")
             .defineInRange("jarLashExpiryTicks", 200, 20, 1200);
 
-    // per-attachment balancing constants
+    // per-effect balancing
 
     static { CURSES.comment("witchmod — curses.toml: per-curse balance knobs, one [section] per curse.").push("allergic"); }
-    // -- diet: picked from the overworld time of day when the curse lands --
+    // diet: picked from the overworld time of day when the curse lands
     public static final ModConfigSpec.IntValue ALLERGIC_CARNIVORE_START = CURSES
             .comment("Allergic: time of day (0..23999, 0 = sunrise, 6000 = noon, 12000 = sunset, 18000 = midnight) from",
                     "which a cast gives the CARNIVORE diet (allergic to plants). Each diet runs from its start until",
@@ -328,7 +322,7 @@ public final class Config {
                     "doesn't instantly overwrite the ritual's own success message).")
             .defineInRange("allergicCastMessageDelayTicks", 40, 0, 200);
 
-    // -- eating an allergen --
+    // eating an allergen
     public static final ModConfigSpec.IntValue ALLERGIC_NUTRITION_PERCENT = CURSES
             .comment("Allergic: percent of the hunger AND saturation a forbidden food actually gives you (0 = nothing).",
                     "Beneficial food/potion effects are always stripped.")
@@ -340,7 +334,7 @@ public final class Config {
             .comment("Allergic: how long that eating reaction lasts (seconds).")
             .defineInRange("allergicEatSeconds", 30, 1, 600);
 
-    // -- exposure scanning --
+    // exposure scanning
     public static final ModConfigSpec.IntValue ALLERGIC_CHECK_INTERVAL = CURSES
             .comment("Allergic: ticks between exposure scans (10 = twice a second).")
             .defineInRange("allergicCheckIntervalTicks", 10, 1, 100);
@@ -391,7 +385,7 @@ public final class Config {
                     "hazards for a Clean Eater.")
             .define("allergicCleanEaterBuffedPlayers", true);
 
-    // -- mob exposure build-up: tier 1 on contact, tier 2 after a while, tier 3 after a while longer --
+    // mob exposure build-up: tier 1 on contact, tier 2 after a while, tier 3 after a while longer
     public static final ModConfigSpec.IntValue ALLERGIC_MOB_TIER1_SECONDS = CURSES
             .comment("Allergic: a hazardous mob nearby causes tier 1 for this long (topped up while near).")
             .defineInRange("allergicMobTier1Seconds", 8, 1, 120);
@@ -415,7 +409,7 @@ public final class Config {
                     "it builds (1.0 = the same rate, 2.0 = twice as fast).")
             .defineInRange("allergicExposureDecayMultiplier", 1.0, 0.0, 20.0);
 
-    // -- what each reaction tier does --
+    // what each reaction tier does
     public static final ModConfigSpec.IntValue ALLERGIC_TIER1_COOLDOWN_PERCENT = CURSES
             .comment("Allergic tier 1: attack cooldown is this percent longer.")
             .defineInRange("allergicTier1AttackCooldownPercent", 40, 0, 1000);
@@ -449,7 +443,6 @@ public final class Config {
     public static final ModConfigSpec.IntValue BACKSEAT_EPISODE_SECONDS = CURSES
             .comment("Backseat Driver: how long the AI keeps the wheel once it takes over.")
             .defineInRange("backseatEpisodeSeconds", 10, 1, 300);
-
 
     public static final ModConfigSpec.IntValue BACKSEAT_EARLY_EXIT_COOLDOWN_SECONDS = CURSES
             .comment("Backseat Driver: SHORTER cooldown used when the rider bailed out to end it early —",
@@ -1108,7 +1101,7 @@ public final class Config {
                     "block by rising is to swim up, which is the one thing this curse exists to forbid.")
             .defineInRange("badSwimmerStepBonus", 0.5, 0.0, 2.0);
 
-    // --- Slippery Feet ---------------------------------------------------------------------------------
+    // slippery feet
     static { CURSES.pop(); }
     static { CURSES.push("slippery"); }
     public static final ModConfigSpec.IntValue SLIPPERY_CHECK_INTERVAL = CURSES
@@ -1144,7 +1137,7 @@ public final class Config {
                     "than scraping down its face.")
             .defineInRange("slipperyPushLift", 0.18, 0.0, 2.0);
 
-    // --- Sticky ----------------------------------------------------------------------------------------
+    // sticky
     static { CURSES.pop(); }
     static { CURSES.push("sticky"); }
     public static final ModConfigSpec.BooleanValue STICKY_BLOCKS_DROPPING = CURSES
@@ -1157,7 +1150,7 @@ public final class Config {
                     "become an infinite-durability exploit.")
             .define("stickyBlocksArmourRemoval", true);
 
-    // --- Glass Cannon ----------------------------------------------------------------------------------
+    // glass cannon
     static { CURSES.pop(); }
     static { CURSES.push("glass"); }
     public static final ModConfigSpec.DoubleValue GLASS_CANNON_DAMAGE_TAKEN_MULT = CURSES
@@ -1169,7 +1162,7 @@ public final class Config {
                     "1.5 = you deal 150%.")
             .defineInRange("glassCannonDamageDealtMultiplier", 1.5, 1.0, 10.0);
 
-    // --- Giant -----------------------------------------------------------------------------------------
+    // giant
     static { CURSES.pop(); }
     static { CURSES.push("giant"); }
     public static final ModConfigSpec.DoubleValue GIANT_SCALE = CURSES
@@ -1203,7 +1196,7 @@ public final class Config {
             .comment("Giant: EXTRA knockback strength applied to a base melee hit (on top of vanilla's), so the giant's hits fling things.")
             .defineInRange("giantHitKnockback", 1.0, 0.0, 5.0);
 
-    // --- New QoL blessings: Speed / Forgiveness / Drive -----------------------------------------------
+    // new qol blessings: speed / forgiveness / drive
     static { BLESSINGS.comment("witchmod — blessings.toml: per-blessing balance knobs, one [section] per blessing.").push("speed"); }
     public static final ModConfigSpec.DoubleValue SPEED_SPRINT_BONUS = BLESSINGS
             .comment("Blessing of Speed: MOVEMENT_SPEED bonus applied ONLY while sprinting (its own modifier, stacks with Speed/Ninja). 0.6 = ~60% faster sprint.")
@@ -1235,7 +1228,7 @@ public final class Config {
             .comment("Drive: chance per attempt that a nearby same-type pair breeds with no food. With the Farmhand synergy the idle gate is ignored and babies join the nuisance.")
             .defineInRange("driveAutoBreedChancePercent", 60, 0, 100);
 
-    // --- More QoL blessings: Vein Miner / Collector / Restock / Sanguine / Homebody / Sonar -----------
+    // more qol blessings: vein miner / collector / restock / sanguine / homebody / sonar
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("vein"); }
     public static final ModConfigSpec.IntValue VEIN_MINER_MAX = BLESSINGS
@@ -1301,7 +1294,7 @@ public final class Config {
             .comment("Sonar: how many ticks are shaved off the next ping each time you take damage. 20 = 1s.")
             .defineInRange("sonarDamageReductionTicks", 20, 0, 600);
 
-    // --- Heavy Handed ----------------------------------------------------------------------------------
+    // heavy handed
     static { CURSES.pop(); }
     static { CURSES.push("heavy"); }
     public static final ModConfigSpec.DoubleValue HEAVY_HANDED_DURABILITY_MULT = CURSES
@@ -1310,7 +1303,7 @@ public final class Config {
                     "mitigates it — you're clumsy, not exempt from enchantments.")
             .defineInRange("heavyHandedDurabilityMultiplier", 4.0, 1.0, 20.0);
 
-    // --- Trumpet ---------------------------------------------------------------------------------------
+    // trumpet
     static { CURSES.pop(); }
     static { CURSES.push("trumpet"); }
     public static final ModConfigSpec.DoubleValue TRUMPET_VOLUME = CURSES
@@ -1329,7 +1322,7 @@ public final class Config {
                     "Small enough to catch a walk, large enough to ignore idle jitter.")
             .defineInRange("trumpetWalkThreshold", 0.03, 0.0, 1.0);
 
-    // --- Fortune (blessing) ----------------------------------------------------------------------------
+    // fortune
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("fortune"); }
     public static final ModConfigSpec.IntValue FORTUNE_EXTRA_MIN = BLESSINGS
@@ -1346,7 +1339,7 @@ public final class Config {
             .comment("Fortune: the most extra drops possible from one ore.")
             .defineInRange("fortuneExtraMax", 3, 0, 64);
 
-    // --- Windfall (blessing) ---------------------------------------------------------------------------
+    // windfall
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("windfall"); }
     public static final ModConfigSpec.IntValue WINDFALL_INTERVAL_MIN = BLESSINGS
@@ -1369,7 +1362,7 @@ public final class Config {
             .comment("Windfall: if you get further than this (blocks) from a drifting item, it is instantly removed.")
             .defineInRange("windfallWalkAwayDistance", 12.0, 2.0, 64.0);
 
-    // --- Immortality (blessing) ------------------------------------------------------------------------
+    // immortality
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("immortality"); }
     public static final ModConfigSpec.IntValue IMMORTALITY_RECOVERY_BASE = BLESSINGS
@@ -1391,7 +1384,7 @@ public final class Config {
             .comment("Immortality: volume of the rebuild shine chime.")
             .defineInRange("immortalityShineVolume", 0.5, 0.0, 1.0);
 
-    // --- Jesus (blessing) ------------------------------------------------------------------------------
+    // jesus
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("jesus"); }
     public static final ModConfigSpec.DoubleValue JESUS_DEPTH_STRIDER_SPEED_PER_LEVEL = BLESSINGS
@@ -1399,7 +1392,7 @@ public final class Config {
                     "this fractional MOVEMENT_SPEED bonus per Depth Strider level (0.2 = +20% per level, +60% at III).")
             .defineInRange("jesusDepthStriderSpeedPerLevel", 0.2, 0.0, 2.0);
 
-    // --- Sixth Sense (blessing) ------------------------------------------------------------------------
+    // sixth sense
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("sixthsense"); }
     public static final ModConfigSpec.IntValue SIXTHSENSE_INTERVAL_MIN = BLESSINGS
@@ -1434,7 +1427,7 @@ public final class Config {
             .comment("Sixth Sense: how far out (blocks) to sense a rare biome.")
             .defineInRange("sixthSenseBiomeRadius", 2048, 128, 8192);
 
-    // --- Iron Stomach (blessing) -----------------------------------------------------------------------
+    // iron stomach
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("ironstomach"); }
     public static final ModConfigSpec.DoubleValue IRONSTOMACH_HUNGER_MULT = BLESSINGS
@@ -1456,7 +1449,7 @@ public final class Config {
             .comment("Iron Stomach: Regeneration level a glistering melon slice grants (5 = Regeneration V).")
             .defineInRange("ironStomachMelonRegenLevel", 5, 1, 10);
 
-    // --- Dexterous (blessing) --------------------------------------------------------------------------
+    // dexterous
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("dexterous"); }
     public static final ModConfigSpec.DoubleValue DEXTEROUS_SPREAD_RETAIN = BLESSINGS
@@ -1474,7 +1467,7 @@ public final class Config {
             .comment("Dexterous: ticks a shield takes to raise into a block (vanilla is 5). Lower = faster guard.")
             .defineInRange("dexterousShieldDelayTicks", 2, 0, 5);
 
-    // --- Aim Assist (blessing) -------------------------------------------------------------------------
+    // aim assist
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("aimassist"); }
     public static final ModConfigSpec.DoubleValue AIM_ASSIST_RANGE = BLESSINGS
@@ -1513,7 +1506,7 @@ public final class Config {
                     "melee, or hitting one you were aiming at). Hostile mobs, angry neutral mobs and players always count.")
             .defineInRange("aimAssistProvokedTicks", 200, 0, 72000);
 
-    // --- Hawk Guy (blessing) ---------------------------------------------------------------------------
+    // hawk guy
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("hawkguy"); }
     public static final ModConfigSpec.DoubleValue HAWKGUY_HOMING_STRENGTH = BLESSINGS
@@ -1545,7 +1538,7 @@ public final class Config {
             .comment("Hawk Guy: if the projectile ends up further than this (blocks) from its target, it stops homing.")
             .defineInRange("hawkGuyMaxHomingRange", 64.0, 8.0, 256.0);
 
-    // --- Personal Trainer / Studious (blessings) -------------------------------------------------------
+    // personal trainer / studious
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("trainer"); }
     public static final ModConfigSpec.DoubleValue TRAINER_VILLAGER_XP_MULT = BLESSINGS
@@ -1566,7 +1559,7 @@ public final class Config {
             .comment("Studious: multiplier on all XP you take in. 2.5 = 2.5x.")
             .defineInRange("studiousXpMultiplier", 2.5, 1.0, 16.0);
 
-    // --- Twist of Fate (blessing) ----------------------------------------------------------------------
+    // twist of fate
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("twist"); }
     public static final ModConfigSpec.DoubleValue TWIST_NEGATE_CHANCE = BLESSINGS
@@ -1587,11 +1580,10 @@ public final class Config {
             .comment("Twist of Fate: brief invulnerability granted right after a dodge, in ticks. 15 = 0.75s.")
             .defineInRange("twistInvulnTicks", 15, 0, 100);
 
-    /** Length of the on-screen revive "totem" flash (Last Stand / Immortality), in ticks. Common constant so
-     * both the server-side effects and the client overlay agree without the effects importing client code. */
+    /** revive flash length in ticks, shared by last stand and immortality */
     public static final int REVIVE_FLASH_TICKS = 28;
 
-    // --- Main Character (blessing) ---------------------------------------------------------------------
+    // main character
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("mainchar"); }
     public static final ModConfigSpec.DoubleValue MAINCHAR_RADIUS = BLESSINGS
@@ -1646,7 +1638,7 @@ public final class Config {
                     "(Manual falloff, because the supplied stereo track can't be positionally attenuated by the engine.)")
             .defineInRange("mainCharMusicRange", 24.0, 4.0, 128.0);
 
-    // --- Farmer's Spirit (blessing) --------------------------------------------------------------------
+    // farmer's spirit
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("farmspirit"); }
     public static final ModConfigSpec.IntValue FARMSPIRIT_RADIUS = BLESSINGS
@@ -1682,7 +1674,7 @@ public final class Config {
             .comment("Farmer's Spirit+Drive synergy: baby-growth speed is multiplied by this while Drive is also active.")
             .defineInRange("farmersSpiritDriveGrowthMultiplier", 3.0, 1.0, 10.0);
 
-    // --- Brute (blessing) ------------------------------------------------------------------------------
+    // brute
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("brute"); }
     public static final ModConfigSpec.IntValue BRUTE_RAMP_TIME = BLESSINGS
@@ -1697,12 +1689,10 @@ public final class Config {
                     "sprint, a jump/turn can too) before it resets. Keeps the build-up fluid.")
             .defineInRange("bruteSprintGraceTicks", 10, 0, 60);
 
-
     public static final ModConfigSpec.IntValue BRUTE_WINDUP_TIME = BLESSINGS
             .comment("Brute: an initial quiet windup (no particles, no speed) of consistent sprinting before the ramp.",
                     "15 = 0.75s. Once completed it is BANKED — a jump resets only the ramp, not this windup.")
             .defineInRange("bruteWindupTicks", 15, 0, 200);
-
 
     public static final ModConfigSpec.IntValue BRUTE_SHAKE_TICKS = BLESSINGS
             .comment("Brute: how long the little camera jolt lasts when you smash a block, in ticks.")
@@ -1750,8 +1740,7 @@ public final class Config {
             .comment("Brute+Speed synergy: extra flat damage on a plough hit.")
             .defineInRange("bruteSpeedBonusDamage", 3.0, 0.0, 20.0);
 
-
-    // --- Chat (blessing) -------------------------------------------------------------------------------
+    // chat
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("chat"); }
     public static final ModConfigSpec.IntValue CHAT_INTERVAL_MIN = BLESSINGS
@@ -1934,7 +1923,7 @@ public final class Config {
             .comment("Chat: chance (0..1) a normal chat line is an animated GIF instead, at full hype (scales down with hype). Kept rarer than emotes.")
             .defineInRange("chatGifChance", 0.06, 0.0, 1.0);
 
-    // --- Laugh Track (blessing) ------------------------------------------------------------------------
+    // laugh track
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("laughtrack"); }
     public static final ModConfigSpec.IntValue LAUGHTRACK_COOLDOWN = BLESSINGS
@@ -1949,7 +1938,7 @@ public final class Config {
             .comment("Laugh Track: volume of the crowd reaction played to everyone.")
             .defineInRange("laughTrackVolume", 1.0, 0.0, 1.0);
 
-    // --- Coyote (blessing) -----------------------------------------------------------------------------
+    // coyote
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("coyote"); }
     public static final ModConfigSpec.IntValue COYOTE_TICKS = BLESSINGS
@@ -1966,7 +1955,7 @@ public final class Config {
                     "so it nudges slow/short jumps onto ledges but never turns a sprint jump into a rocket. ~0.26 = below a sprint jump.")
             .defineInRange("coyoteAssistMaxSpeed", 0.26, 0.05, 1.0);
 
-    // --- Angler (blessing) -----------------------------------------------------------------------------
+    // angler
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("angler"); }
     public static final ModConfigSpec.IntValue ANGLER_BITE_EXTRA_TICKS = BLESSINGS
@@ -1981,7 +1970,7 @@ public final class Config {
             .comment("Angler: chance (0..1) a catch also drags a comical surprise out of the water (treasure/fish/mob/TNT).")
             .defineInRange("anglerSurpriseChance", 0.22, 0.0, 1.0);
 
-    // --- Excavation (blessing) -------------------------------------------------------------------------
+    // excavation
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("excavation"); }
     public static final ModConfigSpec.DoubleValue EXCAVATION_RAMP_PER_BLOCK = BLESSINGS
@@ -2001,7 +1990,7 @@ public final class Config {
             .comment("Excavation: bonus lost per tick once the grace lapses. 0.06 fades a full 6.0 stack to 0 over ~5s.")
             .defineInRange("excavationDecayPerTick", 0.06, 0.0, 5.0);
 
-    // --- Bouncy (blessing) -----------------------------------------------------------------------------
+    // bouncy
     static { CURSES.pop(); }
     static { CURSES.push("bouncy"); }
     public static final ModConfigSpec.DoubleValue BOUNCY_RESTITUTION = CURSES
@@ -2041,7 +2030,7 @@ public final class Config {
             .comment("Bouncy+Low Gravity synergy: floor/wall/ceiling rebounds are this much stronger (and the landing cap is lifted the same).")
             .defineInRange("bouncyLowGravRestitutionMultiplier", 1.4, 1.0, 3.0);
 
-    // --- Hot Stuff (blessing) --------------------------------------------------------------------------
+    // hot stuff
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("hotstuff"); }
     public static final ModConfigSpec.DoubleValue HOTSTUFF_SPEED_MULT = BLESSINGS
@@ -2051,7 +2040,7 @@ public final class Config {
             .comment("Hot Stuff+Floor is Lava synergy: the furnace speed multiplier is scaled by this again (2.0 = double).")
             .defineInRange("hotStuffScorchedMultiplier", 2.0, 1.0, 8.0);
 
-    // --- Batch synergy knobs (cross-effect combos, see Synergies) --------------------------------------
+    // batch synergy knobs (cross-effect combos, see synergies)
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("pickpocket"); }
     public static final ModConfigSpec.DoubleValue PICKPOCKET_UNSEEN_MULT = BLESSINGS
@@ -2160,14 +2149,14 @@ public final class Config {
             .comment("Hot Stuff: how far (blocks) your gaze reaches to heat up a furnace.")
             .defineInRange("hotStuffLookRange", 8.0, 1.0, 32.0);
 
-    // --- Silver Tongue (blessing) ----------------------------------------------------------------------
+    // silver tongue
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("silvertongue"); }
     public static final ModConfigSpec.DoubleValue SILVERTONGUE_DISCOUNT = BLESSINGS
             .comment("Silver Tongue: how much cheaper villager trades are (0..1). 0.75 = pay 25%, get 75% refunded.")
             .defineInRange("silverTongueDiscount", 0.75, 0.0, 1.0);
 
-    // --- Unseen (blessing) -----------------------------------------------------------------------------
+    // unseen
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("unseen"); }
     public static final ModConfigSpec.DoubleValue UNSEEN_REVEAL_DISTANCE = BLESSINGS
@@ -2175,7 +2164,7 @@ public final class Config {
                     "and mobs can't lock onto you. Getting within it is the obvious counterplay. ~6 blocks.")
             .defineInRange("unseenRevealDistance", 6.0, 1.0, 32.0);
 
-    // --- Thick Skinned (blessing) ----------------------------------------------------------------------
+    // thick skinned
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("thickskin"); }
     public static final ModConfigSpec.DoubleValue THICKSKIN_DAMAGE_FLOOR = BLESSINGS
@@ -2190,7 +2179,7 @@ public final class Config {
             .comment("Thick Skinned: strength of that feedback screenshake (subtle).")
             .defineInRange("thickSkinnedShakeStrength", 0.45, 0.0, 5.0);
 
-    // --- Last Stand (blessing) -------------------------------------------------------------------------
+    // last stand
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("laststand"); }
     public static final ModConfigSpec.DoubleValue LASTSTAND_REVIVE_HEALTH = BLESSINGS
@@ -2206,7 +2195,6 @@ public final class Config {
             .comment("Last Stand: cooldown after the FIRST revive, in ticks (doubles each subsequent revive). 6000 = 5min.")
             .defineInRange("lastStandBaseCooldownTicks", 6000, 20, 720000);
 
-
     public static final ModConfigSpec.DoubleValue LASTSTAND_KNOCKBACK = BLESSINGS
             .comment("Last Stand: outward knockback strength applied to nearby entities on the burst (no damage).")
             .defineInRange("lastStandKnockback", 2.0, 0.0, 10.0);
@@ -2215,7 +2203,7 @@ public final class Config {
             .comment("Last Stand: radius (blocks) of the knockback burst.")
             .defineInRange("lastStandRadius", 6.0, 1.0, 32.0);
 
-    // --- Cornucopia (secret blessing) --------------------------------------------------------------------
+    // cornucopia (secret)
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("cornucopia"); }
     public static final ModConfigSpec.IntValue CORNUCOPIA_SLOTS = BLESSINGS
@@ -2225,7 +2213,7 @@ public final class Config {
             .comment("Cornucopia: seconds between swaps — each swap trades the OLDEST held blessing for a new random one.")
             .defineInRange("cornucopiaSwapSeconds", 90, 5, 3600);
 
-    // --- Puppeteer (secret blessing) ---------------------------------------------------------------------
+    // puppeteer (secret)
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("puppeteer"); }
     public static final ModConfigSpec.IntValue PUPPETEER_COOLDOWN_SECONDS = BLESSINGS
@@ -3545,8 +3533,15 @@ public final class Config {
             .comment("Puppeteer (warden): a full sniff's cone (degrees either side of where you look).")
             .defineInRange("puppeteerWardenSniffMaxAngle", 75.0, 1.0, 180.0);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_SNIFF_SLOW = BLESSINGS
-            .comment("Puppeteer (warden): how much sniffing slows you (0.5 = -50%).")
-            .defineInRange("puppeteerWardenSniffSlow", 0.5, 0.0, 1.0);
+            .comment("Puppeteer (warden): how much sniffing slows you (0.75 = -75%).")
+            .defineInRange("puppeteerWardenSniffSlow", 0.75, 0.0, 1.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_SNIFF_SCAN_SIGHT = BLESSINGS
+            .comment("Puppeteer (warden): a let-out sniff lights the world in its cone, and opens your sight this many blocks further",
+                    "for a moment (a full one; a partial one less).")
+            .defineInRange("puppeteerWardenSniffScanSight", 8.0, 0.0, 64.0);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_SNIFF_SCAN_TICKS = BLESSINGS
+            .comment("Puppeteer (warden): how long that wider sight takes to close again.")
+            .defineInRange("puppeteerWardenSniffScanTicks", 60, 0, 1200);
     public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_SNIFF_REVEAL_TICKS = BLESSINGS
             .comment("Puppeteer (warden): how long a full sniff shows what it caught (the teal glow)...")
             .defineInRange("puppeteerWardenSniffRevealTicks", 80, 0, 1200);
@@ -3561,8 +3556,18 @@ public final class Config {
             .comment("Puppeteer (warden): Roar's cooldown (160 = 8s).")
             .defineInRange("puppeteerWardenRoarCooldownTicks", 160, 0, 72000);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_ROAR_SLOW = BLESSINGS
-            .comment("Puppeteer (warden): how much the roar's wind-up slows you (0.5 = -50%).")
-            .defineInRange("puppeteerWardenRoarSlow", 0.5, 0.0, 1.0);
+            .comment("Puppeteer (warden): how much the roar's wind-up slows you (0.75 = -75%).")
+            .defineInRange("puppeteerWardenRoarSlow", 0.75, 0.0, 1.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_ROAR_SCAN_RADIUS = BLESSINGS
+            .comment("Puppeteer (warden): the roar's echo rolls out this far, lighting the world as it goes — and anything living it",
+                    "passes shows (pale) for a moment.")
+            .defineInRange("puppeteerWardenRoarScanRadius", 40.0, 0.0, 128.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_ROAR_SCAN_SIGHT = BLESSINGS
+            .comment("Puppeteer (warden): after a roar your sight opens this many blocks further (a little as it winds up)...")
+            .defineInRange("puppeteerWardenRoarScanSight", 26.0, 0.0, 128.0);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_ROAR_SCAN_TICKS = BLESSINGS
+            .comment("Puppeteer (warden): ...closing again over this long (120 = 6s).")
+            .defineInRange("puppeteerWardenRoarScanTicks", 120, 0, 2400);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_ROAR_RADIUS = BLESSINGS
             .comment("Puppeteer (warden): the roar reaches everyone this close who can see you.")
             .defineInRange("puppeteerWardenRoarRadius", 24.0, 0.0, 128.0);
@@ -3603,13 +3608,32 @@ public final class Config {
             .comment("Puppeteer (warden): players this close are given Darkness every 6 seconds (vanilla's pulse; 0 = never).")
             .defineInRange("puppeteerWardenDarknessRadius", 30.0, 0.0, 128.0);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HEARING_RADIUS = BLESSINGS
-            .comment("Puppeteer (warden): how far it hears. Subtle sounds (walking, landing, swimming) give the one making them a point;",
-                    "obvious ones (sprinting, eating, drinking, shooting, breaking or placing, doors and chests) give two. Sneaking and",
-                    "wool muffle them, as with a real warden.")
+            .comment("Puppeteer (warden): how far it hears. Subtle sounds (walking, landing, swimming) give the one making them",
+                    "puppeteerWardenSubtlePoints; obvious ones (sprinting, eating, drinking, shooting, breaking or placing, doors and",
+                    "chests) puppeteerWardenObviousPoints. Sneaking and wool muffle them, as with a real warden.")
             .defineInRange("puppeteerWardenHearingRadius", 24.0, 1.0, 128.0);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_SUBTLE_POINTS = BLESSINGS
+            .comment("Puppeteer (warden): points a subtle sound gives away (a step, a landing, a splash).")
+            .defineInRange("puppeteerWardenSubtlePoints", 1, 0, 20);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_OBVIOUS_POINTS = BLESSINGS
+            .comment("Puppeteer (warden): points an obvious sound gives away (sprinting, eating, shooting, breaking, doors).")
+            .defineInRange("puppeteerWardenObviousPoints", 4, 0, 20);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_ACTION_POINTS = BLESSINGS
+            .comment("Puppeteer (warden): points its own senses take from whoever they catch — a sniff, a roar, breaking the surface.")
+            .defineInRange("puppeteerWardenActionPoints", 2, 0, 20);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_MARK_NEAR = BLESSINGS
+            .comment("Puppeteer (warden): a mark on someone within this distance runs down at its normal pace...")
+            .defineInRange("puppeteerWardenMarkNear", 12.0, 0.0, 256.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_MARK_FAR = BLESSINGS
+            .comment("Puppeteer (warden): ...one this far off (or further) runs down puppeteerWardenMarkFarDecay faster, in proportion",
+                    "between — far marks are only seen briefly.")
+            .defineInRange("puppeteerWardenMarkFar", 40.0, 1.0, 256.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_MARK_FAR_DECAY = BLESSINGS
+            .comment("Puppeteer (warden): how much faster a far mark runs down (3.0 = four times the pace; on top of the hidden decay).")
+            .defineInRange("puppeteerWardenMarkFarDecay", 3.0, 0.0, 20.0);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_BURROW_SIGHT = BLESSINGS
             .comment("Puppeteer (warden): how far you see while burrowed (the fog's reach) — the ground hides you, not them.")
-            .defineInRange("puppeteerWardenBurrowSight", 18.0, 1.0, 64.0);
+            .defineInRange("puppeteerWardenBurrowSight", 12.0, 1.0, 64.0);
     public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_GRACE_MIN_TICKS = BLESSINGS
             .comment("Puppeteer (warden): after an action gives a creature points, that same action can't give more for a random",
                     "time between this and the max (other actions still can).")
@@ -3631,7 +3655,7 @@ public final class Config {
             .defineInRange("puppeteerWardenShriekerRadius", 16.0, 0.0, 128.0);
     public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_MARK_POINTS = BLESSINGS
             .comment("Puppeteer (warden): points that mark a creature — it glows red for you at any distance, and takes extra damage.")
-            .defineInRange("puppeteerWardenMarkPoints", 3, 1, 20);
+            .defineInRange("puppeteerWardenMarkPoints", 6, 1, 40);
     public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_MARK_TICKS = BLESSINGS
             .comment("Puppeteer (warden): how long a mark lasts (200 = 10s) — counting down on the marked player's screen.")
             .defineInRange("puppeteerWardenMarkTicks", 200, 20, 72000);
@@ -3646,20 +3670,44 @@ public final class Config {
             .defineInRange("puppeteerWardenPointDecayTicks", 200, 1, 72000);
     public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_BURROW_POINT_CAP = BLESSINGS
             .comment("Puppeteer (warden): while you're burrowed, players can't go above this many points.")
-            .defineInRange("puppeteerWardenBurrowPointCap", 2, 0, 20);
+            .defineInRange("puppeteerWardenBurrowPointCap", 4, 0, 40);
     public static final ModConfigSpec.BooleanValue PUPPETEER_WARDEN_ROAR_ON_MARK = BLESSINGS
             .comment("Puppeteer (warden): it roars the first time it marks someone (not more than every 20 seconds).")
             .define("puppeteerWardenRoarOnMark", true);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_BLIND_RANGE = BLESSINGS
             .comment("Puppeteer (warden): how far you can see through your blindness with no one near (a dark, blue-black fog).")
-            .defineInRange("puppeteerWardenBlindRange", 4.0, 1.0, 64.0);
+            .defineInRange("puppeteerWardenBlindRange", 3.0, 1.0, 64.0);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HAZE_RANGE = BLESSINGS
             .comment("Puppeteer (warden): a dark haze lets you make out the vague shape of the world this far (so you can find",
                     "your way) — creatures out there stay unseen unless close, marked or sniffed. 0 = a solid wall of fog.")
-            .defineInRange("puppeteerWardenHazeRange", 24.0, 0.0, 128.0);
+            .defineInRange("puppeteerWardenHazeRange", 12.0, 0.0, 128.0);
     public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_SIGHT_RADIUS = BLESSINGS
-            .comment("Puppeteer (warden): a creature this close opens the fog up to it — up close, you see.")
-            .defineInRange("puppeteerWardenSightRadius", 12.0, 0.0, 64.0);
+            .comment("Puppeteer (warden): a creature this close is seen (and opens the fog up to it) — the heartbeat reaches",
+                    "further as it races (puppeteerWardenHeartSightBonus). Further off, you only see them once they've given away",
+                    "puppeteerWardenVisiblePoints, or you've marked, sniffed or roared over them.")
+            .defineInRange("puppeteerWardenSightRadius", 3.5, 0.0, 64.0);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_VISIBLE_POINTS = BLESSINGS
+            .comment("Puppeteer (warden): a creature with this many points is seen wherever it is (faint blue, its pips over it).")
+            .defineInRange("puppeteerWardenVisiblePoints", 3, 1, 40);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_TOUCH_RADIUS = BLESSINGS
+            .comment("Puppeteer (warden): anything this close to its body (or that hits it) is marked at once.")
+            .defineInRange("puppeteerWardenTouchRadius", 2.0, 0.0, 16.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HEART_RADIUS = BLESSINGS
+            .comment("Puppeteer (warden): its heart races with the points of everything this close (the marked count in full)...")
+            .defineInRange("puppeteerWardenHeartRadius", 24.0, 1.0, 128.0);
+    public static final ModConfigSpec.IntValue PUPPETEER_WARDEN_HEART_FULL_POINTS = BLESSINGS
+            .comment("Puppeteer (warden): ...flat out at this many in all. The faster it beats, the further each beat's wave shows the",
+                    "world round you, and the further you see creatures.")
+            .defineInRange("puppeteerWardenHeartFullPoints", 12, 1, 400);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HEART_REACH_MIN = BLESSINGS
+            .comment("Puppeteer (warden): how far a calm heartbeat's wave shows the world round you...")
+            .defineInRange("puppeteerWardenHeartReachMin", 3.5, 0.0, 64.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HEART_REACH_MAX = BLESSINGS
+            .comment("Puppeteer (warden): ...and a racing one.")
+            .defineInRange("puppeteerWardenHeartReachMax", 10.0, 0.0, 64.0);
+    public static final ModConfigSpec.DoubleValue PUPPETEER_WARDEN_HEART_SIGHT_BONUS = BLESSINGS
+            .comment("Puppeteer (warden): a racing heart sees creatures this much further than puppeteerWardenSightRadius.")
+            .defineInRange("puppeteerWardenHeartSightBonus", 2.5, 0.0, 64.0);
 
     // strider
     public static final ModConfigSpec.DoubleValue PUPPETEER_STRIDER_SPEED = BLESSINGS
@@ -4235,7 +4283,7 @@ public final class Config {
             .comment("Puppeteer (pufferfish): poison per puff level from a sting (vanilla 60: 3s half-puffed, 6s full).")
             .defineInRange("puppeteerPufferfishStingPoisonTicks", 60, 0, 1200);
 
-    // --- Pickpocket (blessing) -------------------------------------------------------------------------
+    // pickpocket
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("pickpocket"); }
     public static final ModConfigSpec.DoubleValue PICKPOCKET_RADIUS = BLESSINGS
@@ -4261,7 +4309,7 @@ public final class Config {
                     "slots are weight 1.0). Low, so you mostly lift from their backpack, not what they're holding.")
             .defineInRange("pickpocketHotbarWeight", 0.1, 0.0, 1.0);
 
-    // --- Hype Man (blessing) ---------------------------------------------------------------------------
+    // hype man
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("hypeman"); }
     public static final ModConfigSpec.DoubleValue HYPEMAN_RADIUS = BLESSINGS
@@ -4300,7 +4348,7 @@ public final class Config {
             .comment("Hype Man: longest duration of a compliment buff.")
             .defineInRange("hypemanBuffMaxSeconds", 60, 1, 600);
 
-    // --- Tax Man (blessing) ----------------------------------------------------------------------------
+    // tax man
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("taxman"); }
     public static final ModConfigSpec.DoubleValue TAXMAN_SAFE_RADIUS = BLESSINGS
@@ -4326,7 +4374,7 @@ public final class Config {
                     "of diamonds is a rare treat.")
             .defineInRange("taxmanGiftDiamondsMax", 3, 0, 64);
 
-    // --- Bodyguard (blessing) --------------------------------------------------------------------------
+    // bodyguard
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("bodyguard"); }
     public static final ModConfigSpec.DoubleValue BODYGUARD_HEALTH = BLESSINGS
@@ -4423,7 +4471,7 @@ public final class Config {
             .comment("Bodyguard: minimum ticks between two struggle grumbles, so a long flight doesn't spam chat.")
             .defineInRange("bodyguardStruggleCooldownTicks", 160, 20, 2000);
 
-    // --- Guarded Ally synergy (Guardian Angel + Bodyguard) ---------------------------------------------
+    // guarded ally synergy (guardian angel + bodyguard)
     static { SYNERGIES.pop(); }
     static { SYNERGIES.push("guarded"); }
     public static final ModConfigSpec.IntValue GUARDED_ALLY_STRONG_SECONDS = SYNERGIES
@@ -4444,7 +4492,7 @@ public final class Config {
                     "hits doesn't re-buff every tick. 100 = 5s.")
             .defineInRange("guardedAllyCooldownTicks", 100, 0, 2000);
 
-    // --- Angel's Grudge synergy (Guardian Angel + Solicitor) -------------------------------------------
+    // angel's grudge synergy (guardian angel + solicitor)
     static { SYNERGIES.pop(); }
     static { SYNERGIES.push("angels"); }
     public static final ModConfigSpec.IntValue ANGELS_GRUDGE_IRRITATION_MIN_TICKS = SYNERGIES
@@ -4459,7 +4507,7 @@ public final class Config {
                     "6000 = 5 minutes.")
             .defineInRange("angelsGrudgeCooldownTicks", 6000, 200, 72000);
 
-    // --- Soul Bond (blessing) --------------------------------------------------------------------------
+    // soul bond
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("soulbond"); }
     public static final ModConfigSpec.DoubleValue SOULBOND_RADIUS = BLESSINGS
@@ -4481,7 +4529,7 @@ public final class Config {
             .comment("Soul Bond: ticks between the constant golden particles emitted on the bound entity.")
             .defineInRange("soulBondParticleIntervalTicks", 4, 1, 100);
 
-    // --- Fullness (blessing) ---------------------------------------------------------------------------
+    // fullness
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("fullness"); }
     public static final ModConfigSpec.DoubleValue FULLNESS_DRAIN_RATE = BLESSINGS
@@ -4489,7 +4537,7 @@ public final class Config {
                     "hidden saturation) deplete at a fifth of the usual rate, so you rarely need to eat.")
             .defineInRange("fullnessDrainRate", 0.2, 0.0, 1.0);
 
-    // --- Army (blessing) -------------------------------------------------------------------------------
+    // army
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("army"); }
     public static final ModConfigSpec.IntValue ARMY_RADIUS = BLESSINGS
@@ -4511,7 +4559,7 @@ public final class Config {
                     "attacked by other zombies, but skeletons etc. still will.")
             .define("armySameTypeExcluded", true);
 
-    // --- Reflect (blessing) ----------------------------------------------------------------------------
+    // reflect
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("reflect"); }
     public static final ModConfigSpec.DoubleValue REFLECT_VELOCITY_MULT = BLESSINGS
@@ -4527,7 +4575,7 @@ public final class Config {
             .comment("Reflect+Gladiator synergy: extra speed multiplier on a reflected shot, so it flies further before dropping.")
             .defineInRange("reflectGladiatorVelocityMultiplier", 1.6, 1.0, 5.0);
 
-    // --- Peace (blessing) ------------------------------------------------------------------------------
+    // peace
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("peace"); }
     public static final ModConfigSpec.DoubleValue PEACE_SPAWN_RATE_MULT = BLESSINGS
@@ -4548,7 +4596,7 @@ public final class Config {
             .comment("Peace: ticks between sweeps that strip too-distant aggro and check for the discovery moment.")
             .defineInRange("peaceCheckIntervalTicks", 20, 1, 200);
 
-    // --- Luck (blessing) -------------------------------------------------------------------------------
+    // luck
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("luck"); }
     public static final ModConfigSpec.DoubleValue LUCK_ATTRIBUTE_BONUS = BLESSINGS
@@ -4556,7 +4604,7 @@ public final class Config {
                     "chests) toward better outcomes. 5.0 is a big, if quiet, boost.")
             .defineInRange("luckAttributeBonus", 5.0, 0.0, 1024.0);
 
-    // --- Siren's Call ----------------------------------------------------------------------------------
+    // siren's call
     static { CURSES.pop(); }
     static { CURSES.push("siren"); }
     public static final ModConfigSpec.IntValue SIREN_CHECK_INTERVAL = CURSES
@@ -4583,7 +4631,7 @@ public final class Config {
                     "the time it's actually falling, the screen is clear again. 60 = 3s.")
             .defineInRange("sirenWaterGraceTicks", 60, 0, 600);
 
-    // Six escalating stages (longing 0..100). Each is the longing at which that stage BEGINS.
+    // six stages, each value is the longing where it starts
     public static final ModConfigSpec.DoubleValue SIREN_STAGE1 = CURSES
             .comment("Siren's Call stage 1 — UNEASE: faint bubbles and a rare water drip, no penalty yet.")
             .defineInRange("sirenStage1Threshold", 12.0, 0.0, 10000.0);
@@ -4631,7 +4679,7 @@ public final class Config {
             .comment("Siren's Call: longing-gain multiplier while a Drowned is watching over you. Below 1.")
             .defineInRange("sirenDrownedGainMultiplier", 0.25, 0.0, 1.0);
 
-    // --- Basement Dweller ------------------------------------------------------------------------------
+    // basement dweller
     static { CURSES.pop(); }
     static { CURSES.push("basement"); }
     public static final ModConfigSpec.IntValue BASEMENT_START_INTERVAL = CURSES
@@ -4645,7 +4693,6 @@ public final class Config {
                     "to the end interval. 500 = 25s.")
             .defineInRange("basementRampTicks", 500, 1, 6000);
 
-
     public static final ModConfigSpec.DoubleValue BASEMENT_DAMAGE = CURSES
             .comment("Basement Dweller: damage per burn in direct daylight, in half-hearts.")
             .defineInRange("basementDamage", 1.0, 0.0, 40.0);
@@ -4656,7 +4703,7 @@ public final class Config {
                     "apart), but never infinite: you still cook, just slower.")
             .defineInRange("basementHelmetIntervalMultiplier", 2.5, 1.0, 20.0);
 
-    // --- Claustrophobia --------------------------------------------------------------------------------
+    // claustrophobia
     static { CURSES.pop(); }
     static { CURSES.push("claustro"); }
     public static final ModConfigSpec.IntValue CLAUSTRO_START_INTERVAL = CURSES
@@ -4670,13 +4717,12 @@ public final class Config {
                     "to the end interval. 200 = 10s.")
             .defineInRange("claustrophobiaRampTicks", 200, 1, 6000);
 
-
     public static final ModConfigSpec.DoubleValue CLAUSTRO_DAMAGE = CURSES
             .comment("Claustrophobia: damage per tick while indoors, in half-hearts. Milder than Basement",
                     "Dweller's sun by design.")
             .defineInRange("claustrophobiaDamage", 0.5, 0.0, 40.0);
 
-    // --- Basement Dweller + Claustrophobia: leeway while BOTH are on you at once ------------------------
+    // basement dweller + claustrophobia: leeway while both are on you at once
     static { SYNERGIES.pop(); }
     static { SYNERGIES.push("env"); }
     public static final ModConfigSpec.IntValue ENV_COMBINED_GRACE_TICKS = SYNERGIES
@@ -4691,7 +4737,7 @@ public final class Config {
             .comment("Basement+Claustrophobia together: multiply the ramp/decay time by this while both are on.")
             .defineInRange("envCombinedDecayMultiplier", 1.45, 1.0, 4.0);
 
-    // --- Stick Drift -----------------------------------------------------------------------------------
+    // stick drift
     static { CURSES.pop(); }
     static { CURSES.push("stickdrift"); }
     public static final ModConfigSpec.IntValue STICKDRIFT_CAMERA_CHANCE = CURSES
@@ -4737,7 +4783,7 @@ public final class Config {
             .comment("Stick Drift: camera drift at full intensity, in degrees per tick.")
             .defineInRange("stickDriftCameraScale", 2.0, 0.0, 20.0);
 
-    // --- Wonky -----------------------------------------------------------------------------------------
+    // wonky
     static { CURSES.pop(); }
     static { CURSES.push("wonky"); }
     public static final ModConfigSpec.DoubleValue WONKY_DRIFT_STRENGTH = CURSES
@@ -4756,7 +4802,7 @@ public final class Config {
                     "that's harder to consciously correct for; shorter = a jitterier stagger.")
             .defineInRange("wonkyPeriodTicks", 34.0, 4.0, 200.0);
 
-    // --- Flat Footed -----------------------------------------------------------------------------------
+    // flat footed
     static { CURSES.pop(); }
     static { CURSES.push("flatfoot"); }
     public static final ModConfigSpec.DoubleValue FLATFOOT_STEP_DISTANCE = CURSES
@@ -4795,7 +4841,7 @@ public final class Config {
             .comment("Flat Footed: how far out hostile mobs get that detection bonus applied, in blocks.")
             .defineInRange("flatFootedDetectionRadius", 24.0, 1.0, 64.0);
 
-    // --- Broken Bonds ----------------------------------------------------------------------------------
+    // broken bonds
     static { CURSES.pop(); }
     static { CURSES.push("broken"); }
     public static final ModConfigSpec.IntValue BROKEN_BONDS_CHECK_INTERVAL = CURSES
@@ -4848,7 +4894,7 @@ public final class Config {
             .comment("Broken Bonds: movement speed multiplier while storming off.")
             .defineInRange("brokenBondsFleeSpeed", 1.3, 0.1, 5.0);
 
-    // --- Oversharer ------------------------------------------------------------------------------------
+    // oversharer
     static { CURSES.pop(); }
     static { CURSES.push("oversharer"); }
     public static final ModConfigSpec.IntValue OVERSHARER_INTERVAL_MIN = CURSES
@@ -4859,7 +4905,7 @@ public final class Config {
             .comment("Oversharer: longest gap between leaks, in ticks. 6000 = 5min.")
             .defineInRange("oversharerIntervalMaxTicks", 6000, 100, 72000);
 
-    // --- Clumsy ----------------------------------------------------------------------------------------
+    // clumsy
     static { CURSES.pop(); }
     static { CURSES.push("clumsy"); }
     public static final ModConfigSpec.DoubleValue CLUMSY_BASE_CHANCE = CURSES
@@ -4884,14 +4930,12 @@ public final class Config {
             .comment("Clumsy: for an oriented block, percent of slips that land in the wrong spot.")
             .defineInRange("clumsyOrientalLocationPercent", 32, 0, 100);
 
-
     public static final ModConfigSpec.IntValue CLUMSY_PLAIN_LOCATION = CURSES
             .comment("Clumsy: for a plain block with no orientation, percent of slips that land in the wrong",
                     "spot. This plus the next should total 100.")
             .defineInRange("clumsyPlainLocationPercent", 65, 0, 100);
 
-
-    // --- Taxes -----------------------------------------------------------------------------------------
+    // taxes
     static { CURSES.pop(); }
     static { CURSES.push("taxes"); }
     public static final ModConfigSpec.IntValue TAXES_CHECK_INTERVAL = CURSES
@@ -4991,7 +5035,7 @@ public final class Config {
             .comment("Taxes: how far away other players can hear him narrating, in blocks.")
             .defineInRange("taxesChatRadius", 24.0, 0.0, 128.0);
 
-    // --- Comic Relief ----------------------------------------------------------------------------------
+    // comic relief
     static { CURSES.pop(); }
     static { CURSES.push("comic"); }
     public static final ModConfigSpec.IntValue COMIC_CHECK_INTERVAL = CURSES
@@ -5052,7 +5096,7 @@ public final class Config {
             .comment("Comic Relief+Thunder synergy: ticks between the barrage's extra bolts.")
             .defineInRange("comicReliefSmiteSpacingTicks", 2, 1, 20);
 
-    // --- Thirst Meter ----------------------------------------------------------------------------------
+    // thirst meter
     static { CURSES.pop(); }
     static { CURSES.push("thirst"); }
     public static final ModConfigSpec.IntValue THIRST_MAX = CURSES
@@ -5164,7 +5208,7 @@ public final class Config {
                     "worth a little but nothing like fruit. Set to 0 if it should be worth nothing at all.")
             .defineInRange("thirstRestoreOtherFood", 1, 0, 40);
 
-    // --- Pandora's Box (secret curse) -----------------------------------------------------------------
+    // pandora's box (secret)
     static { CURSES.pop(); }
     static { CURSES.push("pandoras_box"); }
     public static final ModConfigSpec.IntValue PANDORA_SLOTS = CURSES
@@ -5175,7 +5219,7 @@ public final class Config {
             .comment("Pandora's Box: seconds between swaps — each swap trades the OLDEST held curse for a new random one.")
             .defineInRange("pandorasBoxSwapSeconds", 90, 5, 3600);
 
-    // --- Shadow (secret curse) ----------------------------------------------------------------------------
+    // shadow (secret)
     static { CURSES.pop(); }
     static { CURSES.push("shadow"); }
     public static final ModConfigSpec.IntValue SHADOW_DELAY_TICKS = CURSES
@@ -5207,7 +5251,7 @@ public final class Config {
                     "to full volume as it closes in. Only the hunted player hears it.")
             .defineInRange("shadowMusicDistance", 48.0, 1.0, 128.0);
 
-    // --- Pests -----------------------------------------------------------------------------------------
+    // pests
     static { CURSES.pop(); }
     static { CURSES.push("pests"); }
     public static final ModConfigSpec.IntValue PESTS_CHANCE = CURSES
@@ -5239,7 +5283,7 @@ public final class Config {
             .comment("Pests: radius the nearby-silverfish ceiling is measured over, in blocks.")
             .defineInRange("pestsNearbyRadius", 16.0, 1.0, 64.0);
 
-    // --- Heavyweight -----------------------------------------------------------------------------------
+    // heavyweight
     static { CURSES.pop(); }
     static { CURSES.push("heavyweight"); }
     public static final ModConfigSpec.IntValue HEAVYWEIGHT_BASE_BREAK_TICKS = CURSES
@@ -5276,7 +5320,7 @@ public final class Config {
             .comment("Heavyweight: peak camera-shake amplitude in degrees. Decays to nothing over the window.")
             .defineInRange("heavyweightShakeStrength", 3.5, 0.0, 30.0);
 
-    // --- Floor Is Lava ---------------------------------------------------------------------------------
+    // floor is lava
     static { CURSES.pop(); }
     static { CURSES.push("fil"); }
     public static final ModConfigSpec.IntValue FIL_GRACE_TICKS = CURSES
@@ -5308,7 +5352,7 @@ public final class Config {
                     "sub-block jitter would keep you safe forever.")
             .defineInRange("floorIsLavaMovementResetDistance", 0.5, 0.05, 8.0);
 
-    // --- Social Outcast --------------------------------------------------------------------------------
+    // social outcast
     static { CURSES.pop(); }
     static { CURSES.push("outcast"); }
     public static final ModConfigSpec.DoubleValue OUTCAST_REVEAL_DISTANCE = CURSES
@@ -5326,7 +5370,7 @@ public final class Config {
             .comment("Social Outcast: whether villagers are hidden too, or only players.")
             .define("outcastHidesVillagers", true);
 
-    // --- Minor Inconvenience ---------------------------------------------------------------------------
+    // minor inconvenience
     static { CURSES.pop(); }
     static { CURSES.push("minor"); }
     public static final ModConfigSpec.IntValue MINOR_RENAME_MIN = CURSES
@@ -5337,7 +5381,7 @@ public final class Config {
             .comment("Minor Inconvenience: longest gap between window renames. 2400 = 2min.")
             .defineInRange("minorInconvenienceRenameMaxTicks", 2400, 20, 24000);
 
-    // --- Screensaver -----------------------------------------------------------------------------------
+    // screensaver
     static { CURSES.pop(); }
     static { CURSES.push("screensaver"); }
     public static final ModConfigSpec.IntValue SCREENSAVER_EPISODE_MIN = CURSES
@@ -5369,7 +5413,7 @@ public final class Config {
             .comment("Screensaver: bounce speed in pixels per tick. Low by design, for the same reason.")
             .defineInRange("screensaverSpeedPx", 2, 1, 40);
 
-    // --- Dwarfism --------------------------------------------------------------------------------------
+    // dwarfism
     static { CURSES.pop(); }
     static { CURSES.push("dwarfism"); }
     public static final ModConfigSpec.DoubleValue DWARFISM_MODEL_SCALE = CURSES
@@ -5389,7 +5433,7 @@ public final class Config {
             .comment("Dwarfism: whether right-clicking a villager lets you ride them.")
             .define("dwarfismCanRideVillagers", true);
 
-    // --- Neutral Aggression ----------------------------------------------------------------------------
+    // neutral aggression
     static { CURSES.pop(); }
     static { CURSES.push("neutral"); }
     public static final ModConfigSpec.DoubleValue NEUTRAL_AGGRO_RADIUS = CURSES
@@ -5405,7 +5449,7 @@ public final class Config {
                     "your own dog deciding it hates you is the best thing this curse does.")
             .define("neutralAggroTurnsOwnPets", true);
 
-    // --- Magnet ----------------------------------------------------------------------------------------
+    // magnet
     static { CURSES.pop(); }
     static { CURSES.push("magnet"); }
     public static final ModConfigSpec.DoubleValue MAGNET_RADIUS = CURSES
@@ -5438,7 +5482,7 @@ public final class Config {
             .comment("Magnet+Thunder synergy: percent chance per roll that lightning strikes you while it's thundering.")
             .defineInRange("magnetStormChancePercent", 25, 0, 100);
 
-    // --- Heavy -----------------------------------------------------------------------------------------
+    // heavy
     static { CURSES.pop(); }
     static { CURSES.push("heavy"); }
     public static final ModConfigSpec.DoubleValue HEAVY_FALL_SPEED_MULT = CURSES
@@ -5501,7 +5545,7 @@ public final class Config {
                     "standing nearby.")
             .defineInRange("heavyCraterKnockbackMultiplier", 1.6, 0.0, 10.0);
 
-    // --- Gassy -----------------------------------------------------------------------------------------
+    // gassy
     static { CURSES.pop(); }
     static { CURSES.push("gassy"); }
     public static final ModConfigSpec.IntValue GASSY_INTERVAL_MIN = CURSES
@@ -5584,7 +5628,7 @@ public final class Config {
             .comment("Gassy: how close an explosion or firework must be to set one off, in blocks.")
             .defineInRange("gassyExplosionHearRadius", 12.0, 1.0, 64.0);
 
-    // --- Delusions -------------------------------------------------------------------------------------
+    // delusions
     static { CURSES.pop(); }
     static { CURSES.push("delusions"); }
     public static final ModConfigSpec.IntValue DELUSIONS_MAX_CONCURRENT = CURSES
@@ -5681,7 +5725,7 @@ public final class Config {
                     "listed here keeps its code-defined default cost.")
             .defineListAllowEmpty("effectCostOverrides", List.of(), () -> "", Config::validateOverrideEntry);
 
-    // --- Low Gravity (blessing) ------------------------------------------------------------------------
+    // low gravity
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("low"); }
     public static final ModConfigSpec.DoubleValue LOW_GRAVITY_GRAVITY_MULT = BLESSINGS
@@ -5696,7 +5740,7 @@ public final class Config {
             .comment("Low Gravity: multiplier on fall damage taken (soft landings).")
             .defineInRange("lowGravityFallDamageMultiplier", 0.4, 0.0, 1.0);
 
-    // --- Berserker (blessing) --------------------------------------------------------------------------
+    // berserker
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("berserker"); }
     public static final ModConfigSpec.DoubleValue BERSERKER_REDUCTION_PER_HIT = BLESSINGS
@@ -5717,7 +5761,7 @@ public final class Config {
             .comment("Berserker+Gladiator synergy: berserker stacks granted per successful parry.")
             .defineInRange("berserkerGladiatorParryStacks", 3, 0, 20);
 
-    // --- Enchanter (blessing) --------------------------------------------------------------------------
+    // enchanter
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("enchanter"); }
     public static final ModConfigSpec.DoubleValue ENCHANTER_XP_REDUCTION = BLESSINGS
@@ -5728,7 +5772,7 @@ public final class Config {
             .comment("Enchanter: how many extra enchant levels each of the table's three options is bumped by (better enchants by default).")
             .defineInRange("enchanterLevelBonus", 3, 0, 30);
 
-    // --- Pacifier (blessing) ---------------------------------------------------------------------------
+    // pacifier
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("pacifier"); }
     public static final ModConfigSpec.DoubleValue PACIFIER_RADIUS = BLESSINGS
@@ -5743,7 +5787,7 @@ public final class Config {
             .comment("Pacifier: how often (ticks) the aura sweeps. Lower = snappier, more work.")
             .defineInRange("pacifierCheckIntervalTicks", 5, 1, 40);
 
-    // --- Ocean's Blessing (blessing) -------------------------------------------------------------------
+    // ocean's blessing
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("oceans"); }
     public static final ModConfigSpec.DoubleValue OCEANS_SWIM_BOOST = BLESSINGS
@@ -5774,7 +5818,7 @@ public final class Config {
             .comment("Ocean's Blessing: navigation speed multiplier used when steering attracted dolphins toward you.")
             .defineInRange("oceansDolphinNavSpeed", 2.2, 0.5, 5.0);
 
-    // --- Gladiator (blessing) --------------------------------------------------------------------------
+    // gladiator
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("gladiator"); }
     public static final ModConfigSpec.IntValue GLADIATOR_WINDOW_TICKS = BLESSINGS
@@ -5861,7 +5905,7 @@ public final class Config {
             .comment("Gladiator: how far (blocks) the reflect assist-aim looks for an entity in the cone.")
             .defineInRange("gladiatorReflectAimRange", 26.0, 2.0, 64.0);
 
-    // --- Tank (blessing) -------------------------------------------------------------------------------
+    // tank
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("tank"); }
     public static final ModConfigSpec.DoubleValue TANK_BONUS_HEALTH = BLESSINGS
@@ -5872,7 +5916,7 @@ public final class Config {
             .comment("Tank: multiplier on natural-regeneration healing (small heals) — significantly slower regen. 0.35 = 35% of normal.")
             .defineInRange("tankRegenMultiplier", 0.35, 0.0, 1.0);
 
-    // --- Spider (blessing) -----------------------------------------------------------------------------
+    // spider
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("spider"); }
     public static final ModConfigSpec.DoubleValue SPIDER_CLIMB_SPEED = BLESSINGS
@@ -5891,7 +5935,7 @@ public final class Config {
             .comment("Spider: minimum ticks between wall jumps (so one jump press = one kick).")
             .defineInRange("spiderWallJumpCooldownTicks", 6, 1, 40);
 
-    // --- Ninja (blessing) ------------------------------------------------------------------------------
+    // ninja
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("ninja"); }
     public static final ModConfigSpec.DoubleValue NINJA_SPRINT_SPEED = BLESSINGS
@@ -5916,7 +5960,7 @@ public final class Config {
                     "effect like Heavy Hitter or Main Character.")
             .defineInRange("ninjaKnockbackMultiplier", 0.34, 0.0, 1.0);
 
-    // --- Backstabbing (blessing) -----------------------------------------------------------------------
+    // backstabbing
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("backstab"); }
     public static final ModConfigSpec.DoubleValue BACKSTAB_DAMAGE_MULT = BLESSINGS
@@ -5939,14 +5983,14 @@ public final class Config {
             .comment("Backstabbing: pitch of the riposte 'impact' sound played on a successful backstab.")
             .defineInRange("backstabSoundPitch", 1.2, 0.5, 2.0);
 
-    // --- Prop Hunt (blessing) --------------------------------------------------------------------------
+    // prop hunt
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("prophunt"); }
     public static final ModConfigSpec.IntValue PROPHUNT_STILL_TICKS = BLESSINGS
             .comment("Prop Hunt: how long (ticks) you must crouch and stand still before you disguise as the block below you. 20 = 1s.")
             .defineInRange("propHuntStillTicks", 20, 5, 200);
 
-    // --- Solicitor (curse) -----------------------------------------------------------------------------
+    // solicitor
     static { CURSES.pop(); }
     static { CURSES.push("solicitor"); }
     public static final ModConfigSpec.IntValue SOLICITOR_CHECK_INTERVAL = CURSES
@@ -5989,7 +6033,7 @@ public final class Config {
             .comment("Solicitor: maximum time (seconds) gone after a trade — the roll is biased toward the LONGER end.")
             .defineInRange("solicitorHideMaxSeconds", 600, 5, 12000);
 
-    // --- The Snail (curse) -----------------------------------------------------------------------------
+    // the snail
     static { CURSES.pop(); }
     static { CURSES.push("snail"); }
     public static final ModConfigSpec.DoubleValue SNAIL_BASE_SPEED = CURSES
@@ -6032,7 +6076,7 @@ public final class Config {
             .comment("The Snail: explosion power when it reaches you (also dealt lethal directly, so it's an instant kill barring a totem/Last Stand).")
             .defineInRange("snailExplodePower", 6.0, 0.0, 20.0);
 
-    // --- The Dweller (curse) ---------------------------------------------------------------------------
+    // the dweller
     static { CURSES.pop(); }
     static { CURSES.push("dweller"); }
     public static final ModConfigSpec.DoubleValue DWELLER_ANGER_MAX = CURSES
@@ -6106,7 +6150,7 @@ public final class Config {
     public static final ModConfigSpec.IntValue DWELLER_LUNGE_MAX_TICKS = CURSES
             .comment("The Dweller: safety cap (ticks) on a lunge charge — it normally ends the instant it reaches you, but times out after this if something blocks the arrival.")
             .defineInRange("dwellerLungeMaxTicks", 40, 5, 200);
-    // In-chase ravager LUNGE (high dread): a locked, dodgeable launch AT the player.
+    // ravager lunge during a chase, dodgeable if you're paying attention
     public static final ModConfigSpec.DoubleValue DWELLER_CHASE_LUNGE_MIN_FRAC = CURSES
             .comment("The Dweller: minimum dread fraction (0-1) for the mid-chase ravager LUNGE to be possible. Only higher dread earns the launch-at-you attacks.")
             .defineInRange("dwellerChaseLungeMinFrac", 0.66, 0.0, 1.0);
@@ -6224,7 +6268,6 @@ public final class Config {
             .comment("The Dweller: maximum gap (ticks) between ambient dread cues.")
             .defineInRange("dwellerAmbientMaxTicks", 520, 10, 12000);
 
-
     public static final ModConfigSpec.IntValue DWELLER_EYES_MIN = CURSES
             .comment("The Dweller (Watchers event): minimum number of glowing-eye pairs that appear in the dark.")
             .defineInRange("dwellerEyesMin", 3, 1, 30);
@@ -6258,7 +6301,7 @@ public final class Config {
             .comment("The Dweller: maximum gap (ticks) between auditory hallucinations.")
             .defineInRange("dwellerHallucinationMaxTicks", 3400, 10, 24000);
 
-    // --- The Dweller: DREAD (the fluid, multi-factor progression meter + its counterplay) ----------------
+    // the dweller: dread meter + counterplay
     public static final ModConfigSpec.DoubleValue DWELLER_DARK_DREAD = CURSES
             .comment("The Dweller: EXTRA dread per second while standing in DARKNESS (light <= dwellerDarkLightLevel). The dark is where it thrives.")
             .defineInRange("dwellerDarkDreadPerSecond", 0.06, 0.0, 100.0);
@@ -6319,9 +6362,9 @@ public final class Config {
             .comment("The Dweller: the LONGEST chase cooldown (ticks) — used at the moment dread first enters the chase range. Scales DOWN toward dwellerChaseMinCooldownTicks as dread climbs to max. Default 20s.")
             .defineInRange("dwellerChaseCooldownTicks", 400, 0, 24000);
 
-    // --- The Dweller: Possession event -----------------------------------------------------------------
+    // the dweller: possession event
 
-    // --- The Dweller: Isolation, Mimic, Phantom-attackers, Contagion, Finale ---------------------------
+    // the dweller: isolation, mimic, phantom-attackers, contagion, finale
     public static final ModConfigSpec.IntValue DWELLER_MIMIC_BURST_TICKS = CURSES
             .comment("The Dweller (Mimic event): how long (ticks) it refreshes the Delusions fake-player system for a fresh wave of impostors.")
             .defineInRange("dwellerMimicBurstTicks", 1200, 100, 24000);
@@ -6331,12 +6374,12 @@ public final class Config {
                     "(gory burst + a real blast that hurts nearby others). 0 = gore only. NO terrain damage.")
             .defineInRange("dwellerFinaleExplosionPower", 3.0, 0.0, 12.0);
 
-    // --- The Dweller: escalating chases ----------------------------------------------------------------
+    // the dweller: escalating chases
     public static final ModConfigSpec.DoubleValue DWELLER_CHASE_TELEPORT_DISTANCE = CURSES
             .comment("The Dweller: how far (blocks) it blinks away to when it teleports mid-hunt.")
             .defineInRange("dwellerChaseTeleportDistance", 11.0, 3.0, 40.0);
 
-    // --- The Dweller: dread atmosphere (heartbeat + stray flickers) -------------------------------------
+    // the dweller: dread atmosphere (heartbeat + stray flickers)
     public static final ModConfigSpec.IntValue DWELLER_HEARTBEAT_MIN_TICKS = CURSES
             .comment("The Dweller: FASTEST gap (ticks) between the oppressive heartbeat you hear — reached at max dread / when it's right on top of you.")
             .defineInRange("dwellerHeartbeatMinTicks", 12, 3, 200);
@@ -6344,7 +6387,7 @@ public final class Config {
             .comment("The Dweller: SLOWEST gap (ticks) between heartbeats — the languid pulse of low dread.")
             .defineInRange("dwellerHeartbeatMaxTicks", 72, 5, 1200);
 
-    // --- Bedrock Moment (curse) — a parody of Bedrock-edition bugs -------------------------------------
+    // bedrock moment: a parody of bedrock-edition bugs
     static { CURSES.pop(); }
     static { CURSES.push("bedrock"); }
     public static final ModConfigSpec.IntValue BEDROCK_EVENT_MIN_TICKS = CURSES
@@ -6353,9 +6396,7 @@ public final class Config {
     public static final ModConfigSpec.IntValue BEDROCK_EVENT_MAX_TICKS = CURSES
             .comment("Bedrock Moment: maximum gap (ticks) between active bug events.")
             .defineInRange("bedrockEventMaxTicks", 266, 20, 12000);
-    // Active-event rarity tiers: every active bug is tagged tier 1/2/3 and drawn from a weighted pool.
-    // Tier 1 = the mild everyday jank (very common); tier 2 = the disruptive stuff (medium); tier 3 = the
-    // big shocks (rare). Retune the three weights to shift the whole balance at once.
+    // bug rarity tiers, drawn from a weighted pool
     public static final ModConfigSpec.IntValue BEDROCK_TIER1_WEIGHT = CURSES
             .comment("Bedrock Moment: pool weight of a TIER 1 (very common) active event.")
             .defineInRange("bedrockTier1Weight", 12, 0, 1000);
@@ -6365,7 +6406,7 @@ public final class Config {
     public static final ModConfigSpec.IntValue BEDROCK_TIER3_WEIGHT = CURSES
             .comment("Bedrock Moment: pool weight of a TIER 3 (rare) active event.")
             .defineInRange("bedrockTier3Weight", 2, 0, 1000);
-    // Newer bug durations/chances.
+    // newer bug durations and chances
     public static final ModConfigSpec.IntValue BEDROCK_GHOST_ITEM_TICKS = CURSES
             .comment("Bedrock Moment (Ghost Item): how long (ticks) your held item renders as a random other item.")
             .defineInRange("bedrockGhostItemTicks", 50, 5, 600);
@@ -6572,7 +6613,7 @@ public final class Config {
             .comment("Bedrock Moment (Chunk Rejection): max time (ticks) chunks stop rendering.")
             .defineInRange("bedrockChunkrejectMaxTicks", 160, 10, 2400);
 
-    // --- Splitscreen (curse) ---------------------------------------------------------------------------
+    // splitscreen
     static { CURSES.pop(); }
     static { CURSES.push("splitscreen"); }
     public static final ModConfigSpec.DoubleValue SPLITSCREEN_RANGE = CURSES
@@ -6584,9 +6625,9 @@ public final class Config {
     public static final ModConfigSpec.IntValue SPLITSCREEN_LOAD_MAX_TICKS = CURSES
             .comment("Splitscreen: maximum length (ticks) of the fake loading screen (0.4–2s by default).")
             .defineInRange("splitscreenLoadMaxTicks", 40, 1, 400);
-    // (Splitscreen's live-POV toggle is a CLIENT render preference — see ClientConfig.SPLITSCREEN_LIVE_POV.)
+    // splitscreen's live pov toggle is a client thing, see clientconfig
 
-    // --- Cutaway Gag (curse) ---------------------------------------------------------------------------
+    // cutaway gag
     static { CURSES.pop(); }
     static { CURSES.push("cutaway"); }
     public static final ModConfigSpec.IntValue CUTAWAY_COOLDOWN_SECONDS = CURSES
@@ -6711,7 +6752,7 @@ public final class Config {
             .comment("Cutaway Gag (Parade): damage a marcher deals to anything it tramples over.")
             .defineInRange("cutawayParadeDamage", 6.0, 0.0, 1000.0);
 
-    // --- The Dweller: Possession + Behind (tier 2+ events) --------------------------------------------
+    // the dweller: possession + behind (tier 2+ events)
     static { CURSES.pop(); }
     static { CURSES.push("dweller"); }
     public static final ModConfigSpec.IntValue DWELLER_POSSESS_CHANCE_DENOM = CURSES
@@ -6736,7 +6777,7 @@ public final class Config {
             .comment("Dweller (Behind): how long the glimpse lasts before he vanishes (ticks).")
             .defineInRange("dwellerBehindTicks", 12, 2, 100);
 
-    // --- Heavy Hitter blessing ------------------------------------------------------------------------
+    // heavy hitter
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("heavy"); }
     public static final ModConfigSpec.DoubleValue HEAVY_HITTER_KNOCKBACK_MULT = BLESSINGS
@@ -6747,7 +6788,7 @@ public final class Config {
             .comment("Heavy Hitter: flat extra damage added to every melee hit you land (on top of the weapon's own).")
             .defineInRange("heavyHitterFlatDamage", 2.0, 0.0, 20.0);
 
-    // --- Speed Demon blessing -------------------------------------------------------------------------
+    // speed demon
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("speed"); }
     public static final ModConfigSpec.DoubleValue SPEED_DEMON_MOUNT_MULTIPLIER = BLESSINGS
@@ -6755,7 +6796,7 @@ public final class Config {
                     "minecarts aren't attribute-driven, so they're not covered).")
             .defineInRange("speedDemonMountMultiplier", 2.0, 1.0, 10.0);
 
-    // --- Narcolepsy curse -----------------------------------------------------------------------------
+    // narcolepsy
     static { CURSES.pop(); }
     static { CURSES.push("narcolepsy"); }
     public static final ModConfigSpec.IntValue NARCOLEPSY_MIN_INTERVAL_TICKS = CURSES
@@ -6782,7 +6823,7 @@ public final class Config {
                     "and the longest). Rolled only if the deep roll already passed.")
             .defineInRange("narcolepsyVeryDeepChancePercent", 33, 0, 100);
 
-    // --- Blessing of Flight ---
+    // flight
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("flight"); }
     public static final ModConfigSpec.DoubleValue FLIGHT_RISE_SPEED = BLESSINGS
@@ -6850,7 +6891,7 @@ public final class Config {
             .comment("Flight: ticks you're knocked out of flight after taking damage. 12 = 0.6s.")
             .defineInRange("flightLockoutTicks", 12, 0, 200);
 
-    // --- Blessing of Thunder ---
+    // thunder
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("thunder"); }
     public static final ModConfigSpec.IntValue THUNDER_TIER1_TICKS = BLESSINGS
@@ -6881,7 +6922,7 @@ public final class Config {
             .comment("Thunder: bonus damage on the initial hit at tier 4.")
             .defineInRange("thunderTier4Bonus", 6.0, 0.0, 100.0);
 
-    // --- Blessing of Spelunking ---
+    // spelunking
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("spelunking"); }
     public static final ModConfigSpec.IntValue SPELUNKING_RADIUS = BLESSINGS
@@ -6891,7 +6932,7 @@ public final class Config {
             .comment("Spelunking: how often (ticks) it re-scans and marks nearby ores (frequent = a constant glow).")
             .defineInRange("spelunkingIntervalTicks", 40, 10, 400);
 
-    // --- Blessing of Safety ---
+    // safety
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("safety"); }
     public static final ModConfigSpec.IntValue SAFETY_CHANNEL_TICKS = BLESSINGS
@@ -6904,7 +6945,7 @@ public final class Config {
             .comment("Safety: cooldown (ticks) after a SUCCESSFUL teleport home. 7200 = 6 minutes.")
             .defineInRange("safetyUseCooldownTicks", 7200, 0, 1728000);
 
-    // --- Blessing of Disguise ---
+    // disguise
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("disguise"); }
     public static final ModConfigSpec.DoubleValue DISGUISE_BREAK_RADIUS = BLESSINGS
@@ -6936,7 +6977,7 @@ public final class Config {
                     "the air), so the Flight blessing lets a bat dash about quickly.")
             .defineInRange("batFlightSprintSpeed", 0.06, 0.01, 0.4);
 
-    // --- Blessing of Confusion ---
+    // confusion
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("confusion"); }
     public static final ModConfigSpec.IntValue CONFUSION_INTERVAL_TICKS = BLESSINGS
@@ -6961,14 +7002,14 @@ public final class Config {
                     "so a swarm of bat-clones flits around you.")
             .defineInRange("confusionBatFlySpeed", 0.28, 0.02, 1.0);
 
-    // --- Blessing of Photosynthesis ---
+    // photosynthesis
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("photosynthesis"); }
     public static final ModConfigSpec.IntValue PHOTOSYNTHESIS_INTERVAL_TICKS = BLESSINGS
             .comment("Photosynthesis: how often (ticks) sunlight tops you up. 40 = 2s.")
             .defineInRange("photosynthesisIntervalTicks", 40, 5, 400);
 
-    // --- Voodoo Doll / Needle ---
+    // voodoo doll / needle
     static { ITEMS.pop(); }
     static { ITEMS.push("voodoo"); }
     public static final ModConfigSpec.IntValue VOODOO_DOLL_DURABILITY = ITEMS
@@ -7043,9 +7084,9 @@ public final class Config {
                     "slot (the doll is returned, not consumed).")
             .defineInRange("voodooTableDollCost", 1, 0, 100);
 
-    // --- New prototype batch (2026-09-02) ---------------------------------------------------------------
+    // prototype batch
 
-    // Lightweight
+    // lightweight
     static { CURSES.pop(); }
     static { CURSES.push("lightweight"); }
     public static final ModConfigSpec.DoubleValue LIGHTWEIGHT_KNOCKBACK_MULT = CURSES
@@ -7053,7 +7094,7 @@ public final class Config {
                     "Knockback enchants/enhancements.")
             .defineInRange("lightweightKnockbackMultiplier", 2.0, 1.0, 8.0);
 
-    // Munchies
+    // munchies
     static { CURSES.pop(); }
     static { CURSES.push("munchies"); }
     public static final ModConfigSpec.IntValue MUNCHIES_SATURATION_PERCENT = CURSES
@@ -7064,7 +7105,7 @@ public final class Config {
             .comment("Munchies: percent faster you eat. Stacks with Gluttony's own eat-speed boost.")
             .defineInRange("munchiesEatSpeedPercent", 40, 0, 90);
 
-    // Spotlight
+    // spotlight
     static { CURSES.pop(); }
     static { CURSES.push("spotlight"); }
     public static final ModConfigSpec.DoubleValue SPOTLIGHT_BEAM_HEIGHT = CURSES
@@ -7083,7 +7124,7 @@ public final class Config {
             .comment("Spotlight: extra follow-range (blocks) granted to nearby hostiles so they see you easier.")
             .defineInRange("spotlightDetectionBonus", 12.0, 0.0, 64.0);
 
-    // Hiccups
+    // hiccups
     static { CURSES.pop(); }
     static { CURSES.push("hiccups"); }
     public static final ModConfigSpec.IntValue HICCUPS_MIN_GAP_TICKS = CURSES
@@ -7111,7 +7152,7 @@ public final class Config {
             .comment("Hiccups: how many ticks each hiccup briefly freezes your movement for.")
             .defineInRange("hiccupsFreezeTicks", 6, 1, 40);
 
-    // Body Swapping
+    // body swapping
     static { CURSES.pop(); }
     static { CURSES.push("bodyswap"); }
     public static final ModConfigSpec.IntValue BODYSWAP_MIN_GAP_TICKS = CURSES
@@ -7152,7 +7193,7 @@ public final class Config {
                     "normal bodySwapRadius). A big relocation across the map.")
             .defineInRange("bodySwapLongDistanceMax", 2000.0, 16.0, 100000.0);
 
-    // --- attachment synergies (extra behaviour while one player holds both effects; see the synergy package) ---
+    // synergies
     static { CURSES.pop(); }
     static { CURSES.push("backseat"); }
     public static final ModConfigSpec.IntValue BACKSEAT_SPEED_DEMON_BONUS_LEVEL = CURSES
@@ -7204,7 +7245,7 @@ public final class Config {
                     "guardian angel is killed. Kept low so it stays an occasional touch.")
             .defineInRange("companionshipDeathReactChancePercent", 40, 0, 100);
 
-    // Left Handed
+    // left handed
     static { CURSES.pop(); }
     static { CURSES.push("left"); }
     public static final ModConfigSpec.DoubleValue LEFT_HANDED_DRIFT_DEGREES = CURSES
@@ -7216,7 +7257,7 @@ public final class Config {
                     "speed is preserved). 0 disables it.")
             .defineInRange("leftHandedProjectileBloom", 0.06, 0.0, 1.0);
 
-    // Ice Skates
+    // ice skates
     static { CURSES.pop(); }
     static { CURSES.push("ice"); }
     public static final ModConfigSpec.DoubleValue ICE_SKATES_SLIP = CURSES
@@ -7234,8 +7275,7 @@ public final class Config {
             .comment("Ice Skates: horizontal speed cap while sliding off a sprint (a faster skid).")
             .defineInRange("iceSkatesSprintCap", 0.75, 0.1, 3.0);
 
-    // Vertigo — height-scaled: a CAMERA sway from cameraStartY up, and (higher) a MOVEMENT sway from
-    // movementStartY up; both ramp to full strength at maxY.
+    // vertigo: camera sway past a height, movement sway higher up
     static { CURSES.pop(); }
     static { CURSES.push("vertigo"); }
     public static final ModConfigSpec.IntValue VERTIGO_CAMERA_START_Y = CURSES
@@ -7255,7 +7295,7 @@ public final class Config {
             .comment("Vertigo: peak movement sway at maxY, as a fraction of full strafe (like Wonky's drift).")
             .defineInRange("vertigoMovementStrength", 0.24, 0.0, 1.0);
 
-    // Narrator
+    // narrator
     static { CURSES.pop(); }
     static { CURSES.push("narrator"); }
     public static final ModConfigSpec.DoubleValue NARRATOR_HEAR_RADIUS = CURSES
@@ -7316,9 +7356,9 @@ public final class Config {
                     "a 'place a torch' jab.")
             .defineInRange("narratorDarkLightLevel", 6, 0, 15);
 
-    // --- New blessing batch (2026-09-02) ---------------------------------------------------------------
+    // blessing batch
 
-    // Leader
+    // leader
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("leader"); }
     public static final ModConfigSpec.DoubleValue LEADER_RADIUS = BLESSINGS
@@ -7331,7 +7371,7 @@ public final class Config {
             .comment("Leader: Resistance amplifier granted to nearby allies (0 = Resistance I).")
             .defineInRange("leaderResistanceAmplifier", 0, 0, 4);
 
-    // Underdog
+    // underdog
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("underdog"); }
     public static final ModConfigSpec.IntValue UNDERDOG_HALF_PERCENT = BLESSINGS
@@ -7341,7 +7381,7 @@ public final class Config {
             .comment("Underdog: health percent at/below which the STRONGER tier kicks in.")
             .defineInRange("underdogQuarterPercent", 25, 1, 100);
 
-    // Bloodhound
+    // bloodhound
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("bloodhound"); }
     public static final ModConfigSpec.DoubleValue BLOODHOUND_RADIUS = BLESSINGS
@@ -7355,7 +7395,7 @@ public final class Config {
             .comment("Bloodhound: how long (ticks) each footstep stays lit — the trail is re-sent so it lingers. 100 = 5s.")
             .defineInRange("bloodhoundLingerTicks", 100, 20, 600);
 
-    // Guardian Angel
+    // guardian angel
     static { BLESSINGS.pop(); }
     static { BLESSINGS.push("guardian"); }
     public static final ModConfigSpec.IntValue GUARDIAN_RESPAWN_TICKS = BLESSINGS
@@ -7470,7 +7510,7 @@ public final class Config {
             .comment("Guardian Angel (Light-keeper): minimum block spacing between placed torches.")
             .defineInRange("guardianTorchSpacing", 4, 1, 12);
 
-    // --- Ritual Table -----------------------------------------------------------------------------------
+    // ritual table
     static { RULES.pop(); }
     static { RULES.push("ritual"); }
     public static final ModConfigSpec.IntValue RITUAL_MIN_DURATION_TICKS = RULES
@@ -7492,7 +7532,7 @@ public final class Config {
             .comment("Dragon's Breath modifier: radius (blocks) of the quarter-dose splash + its visual shockwave ring.")
             .defineInRange("dragonsBreathRadius", 12.0, 1.0, 64.0);
 
-    // --- Amethyst Bell ----------------------------------------------------------------------------------
+    // amethyst bell
     static { ITEMS.pop(); }
     static { ITEMS.push("bell"); }
     public static final ModConfigSpec.DoubleValue BELL_AOE_RADIUS = ITEMS
@@ -7556,7 +7596,7 @@ public final class Config {
             .comment("Amethyst Bell (re-roll): the highest power a swap can reach.")
             .defineInRange("bellSwapMaxPower", 90, 0, 100);
 
-    // --- named jar drops (jars of effects from loot chests / mob kills) ---
+    // named jar drops (jars of effects from loot chests / mob kills)
     static { ITEMS.pop(); }
     static { ITEMS.push("jar"); }
     public static final ModConfigSpec.BooleanValue JAR_DROPS_ENABLED = ITEMS
@@ -7631,7 +7671,7 @@ public final class Config {
             .comment("Igloo basement chests: 1-in-N chance to also contain a named jar. 0 disables.")
             .defineInRange("jarChestIglooOneIn", 120, 0, Integer.MAX_VALUE);
 
-    // --- Holy Hand Grenade ---
+    // holy hand grenade
     static { ITEMS.pop(); }
     static { ITEMS.push("grenade"); }
     public static final ModConfigSpec.IntValue GRENADE_SPECIAL_ONE_IN = ITEMS
@@ -7731,13 +7771,12 @@ public final class Config {
     static final ModConfigSpec ITEMS_SPEC = ITEMS.build();
     static final ModConfigSpec SYNERGIES_SPEC = SYNERGIES.build();
 
-    /** any non-empty string is a valid id-list entry (effect/modifier/recipe ids). */
+    /** any non-empty string counts */
     private static boolean validateId(Object obj) {
         return obj instanceof String s && !s.isBlank();
     }
 
-    // ── safe accessors: a SERVER config value throws until the config is loaded (e.g. main menu), so guard
-    //    every read with a sensible default so nothing crashes before a world is joined. ──
+    // safe accessors: config values throw until loaded (main menu etc) so everything here has a fallback
     public static boolean discoveryEnabled() {
         try {
             return DISCOVERY_ENABLED.get();
@@ -7770,7 +7809,6 @@ public final class Config {
         }
     }
 
-    /** when true, an effect duration is always the max (no random roll). */
     public static boolean ritualDurationNoVariation() {
         try {
             return RITUAL_DURATION_NO_VARIATION.get();
@@ -7787,12 +7825,11 @@ public final class Config {
         }
     }
 
-    /** whether {@code itemId} is fully banned (no craft/smelt; swept from inventories when forceClearBannedItems). */
     public static boolean isBannedItem(ResourceLocation itemId) {
         return idInSet(toSet(BANNED_ITEMS), itemId);
     }
 
-    /** whether any items are banned at all — a cheap gate before scanning inventories. */
+    /** cheap gate before scanning inventories */
     public static boolean hasBannedItems() {
         return !toSet(BANNED_ITEMS).isEmpty();
     }
@@ -7822,12 +7859,12 @@ public final class Config {
                 }
             }
         } catch (IllegalStateException ignored) {
-            // not loaded yet — treat as empty
+            // not loaded yet, treat as empty
         }
         return set;
     }
 
-    /** id lists accept "witchmod:foo" or bare "foo", so match on both the full id and the path. */
+    /** ids work with or without the witchmod: bit */
     private static boolean idInSet(Set<String> set, ResourceLocation id) {
         return set.contains(id.toString()) || set.contains(id.getPath());
     }
@@ -7844,7 +7881,6 @@ public final class Config {
         }
     }
 
-    /** {@code modifierId} is a bare modifier id like "dragons_breath". */
     public static boolean isModifierDisabled(String modifierId) {
         Set<String> set = toSet(DISABLED_MODIFIERS);
         return set.contains(modifierId) || set.contains("witchmod:" + modifierId);
@@ -7870,7 +7906,7 @@ public final class Config {
         }
     }
 
-    /** Parses {@link #EFFECT_COST_OVERRIDES} into an id-&gt;cost lookup. Cheap enough to call per-cast; not cached since config can reload. */
+    /** cheap enough to call per cast */
     public static Map<String, Integer> parsedEffectCostOverrides() {
         Map<String, Integer> parsed = new HashMap<>();
         for (String entry : EFFECT_COST_OVERRIDES.get()) {
@@ -7881,13 +7917,12 @@ public final class Config {
             try {
                 parsed.put(entry.substring(0, split), Integer.parseInt(entry.substring(split + 1)));
             } catch (NumberFormatException ignored) {
-                // Already validated on load; defensive only.
             }
         }
         return parsed;
     }
 
-    /** the "one in N" chest chance for a chest key (matching the loot_modifiers jsons); 0 = disabled/unknown. */
+    /** 0 = off */
     public static int jarChestOneIn(String chestKey) {
         return switch (chestKey) {
             case "ancient_city" -> JAR_CHEST_ANCIENT_CITY_ONE_IN.get();
@@ -7899,7 +7934,7 @@ public final class Config {
         };
     }
 
-    /** parses {@link #JAR_RARITY_OVERRIDES} into a jarId-&gt;rarity lookup; not cached since config can reload. */
+    /** not cached since config can reload */
     public static Map<String, Integer> parsedJarRarityOverrides() {
         Map<String, Integer> parsed = new HashMap<>();
         for (String entry : JAR_RARITY_OVERRIDES.get()) {
@@ -7910,7 +7945,6 @@ public final class Config {
             try {
                 parsed.put(entry.substring(0, split), Integer.parseInt(entry.substring(split + 1)));
             } catch (NumberFormatException ignored) {
-                // already validated on load; defensive only.
             }
         }
         return parsed;

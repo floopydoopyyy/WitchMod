@@ -17,20 +17,12 @@ import com.oliver.witchmod.data.EffectCostTier;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * nothing you use wears out. Tools AND armour take no
- * durability for the duration.
- *
- * <p><b>It WATCHES and heals, rather than stamping items {@code Unbreakable}.</b> Only the six slots that
- * actually wear — both hands and the four armour pieces — are checked each tick, and any damage one just took
- * is put straight back (the exact inverse of Heavy Handed). This is the safe choice: it modifies no item
- * component, so an abnormal end can never leave you with permanently-unbreakable gear (the same reasoning
- * Sticky uses for restoring armour rather than binding it), and since it heals every tick nothing ever
- * accumulates wear or reaches zero to break. Idle inventory items are ignored — they don't wear anyway.
+ * nothing you use wears out, tools and armour. it watches the six slots that wear and heals any damage straight back,
+ * rather than stamping items unbreakable (which would stick)
  */
 public final class BlessingWorkman extends Effect {
     private record Tracked(Item item, int damage) {}
 
-    /** player -> last-seen (item, damage) per watched slot, so wear can be detected and healed straight back. */
     private static final Map<UUID, Map<EquipmentSlot, Tracked>> LAST = EffectState.session("workman/last");
 
     private static final EquipmentSlot[] WATCHED = {
@@ -42,7 +34,6 @@ public final class BlessingWorkman extends Effect {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 28, () -> Items.OBSIDIAN);
     }
 
-    /** you find out the first time your gear shrugs off wear it should have taken (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -66,11 +57,11 @@ public final class BlessingWorkman extends Effect {
             Tracked previous = slots.get(slot);
             int damage = stack.getDamageValue();
 
-            // same item as last tick and it took some wear? Heal it right back to where it was.
+            // same item, took wear, heal it back
             if (previous != null && previous.item() == stack.getItem() && damage > previous.damage()) {
                 stack.setDamageValue(previous.damage());
                 damage = previous.damage();
-                Blessings.WORKMAN.get().markDiscoveredByVictim(target); // discovered on the first wear healed
+                Blessings.WORKMAN.get().markDiscoveredByVictim(target);
             }
             slots.put(slot, new Tracked(stack.getItem(), damage));
         }

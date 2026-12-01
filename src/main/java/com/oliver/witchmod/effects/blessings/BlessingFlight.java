@@ -17,21 +17,18 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import com.oliver.witchmod.data.EffectState;
 
 /**
- * blessing of Flight (ELYTRA): creative-style flight tied to a resource. Hold JUMP to rise, draining a small
- * yellow energy bar above your XP; let go and it refills. Taking a hit spends 20% of the bar and knocks you
- * out of flight for 0.6s. The rising itself is client-authoritative (see {@code client/FlightClient}); the
- * SERVER owns the energy + the hit-lockout and cancels fall damage while the blessing is active.
+ * creative style flight on a fuel bar. hold jump to rise, it drains the bar, land to refill. getting hit costs 20% and
+ * knocks you out of the air briefly. the rising is client side, this just does the bar
  */
 public final class BlessingFlight extends Effect {
-    /** player -> rise mode reported by the client (0 none / 1 push-up / 2 sprint-glide). */
+    /** 0 none / 1 rise / 2 glide, from the client */
     private static final java.util.Map<UUID, Integer> MODE = EffectState.session("flight/mode");
-    /** players who've bottomed out the bar — locked out of flight until it refills to the threshold. */
+    /** bottomed out, locked out till it refills a bit */
     private static final Set<UUID> DEPLETED = EffectState.sessionSet("flight/depleted");
-    /** player -> game tick they last rose, so the bar waits a beat before refilling. */
     private static final java.util.Map<UUID, Long> LAST_RISE_TICK = EffectState.session("flight/last_rise_tick");
-    /** player -> consecutive ticks off the ground, so a brief natural jump doesn't cost the airborne drain. */
+    /** ticks off the ground so a normal jump doesnt cost anything */
     private static final java.util.Map<UUID, Integer> AIRBORNE_TICKS = EffectState.session("flight/airborne_ticks");
-    private static final float REFILL_THRESHOLD = 0.2F; // 20% back before you can fly again
+    private static final float REFILL_THRESHOLD = 0.2F;
 
     public BlessingFlight() {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 50, () -> Items.GHAST_TEAR);
@@ -62,8 +59,7 @@ public final class BlessingFlight extends Effect {
     public void onTick(ServerPlayer target, int ticksRemaining) {
         UUID id = target.getUUID();
         long now = target.level().getGameTime();
-        // paired with a bat disguise: you fly creatively and freely — the bar never drains, and sprint-flying
-        // leaves a red vampire trail (none when flying normally, so the disguise still holds).
+        // with a bat disguise you just fly free, the bar never drains
         if (target.getData(WitchModAttachments.DISGUISE_TYPE) == 3 && target.getAbilities().flying) {
             target.setData(WitchModAttachments.FLIGHT_ENERGY, 1.0F);
             target.setData(WitchModAttachments.FLIGHT_ACTIVE, 1);
@@ -88,7 +84,7 @@ public final class BlessingFlight extends Effect {
         }
 
         if (rising) {
-            // glide (mode 2) drains more than a plain push-up (mode 1); flying an elytra burns faster still.
+            // glide drains more than rising, elytra more still
             double drain = Config.FLIGHT_DRAIN_PER_TICK.get()
                     * (mode == 2 ? Config.FLIGHT_GLIDE_DRAIN_MULT.get() : 1.0);
             if (target.isFallFlying()) {
@@ -97,21 +93,18 @@ public final class BlessingFlight extends Effect {
             energy -= (float) drain;
             markDiscoveredByVictim(target);
             LAST_RISE_TICK.put(id, now);
-            // A subtle, magical shimmer around your upper body while you rise.
             net.minecraft.server.level.ServerLevel level = target.serverLevel();
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD,
                     target.getX(), target.getY() + 1.95, target.getZ(), 2, 0.16, 0.25, 0.16, 0.006);
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.ENCHANT,
                     target.getX(), target.getY() + 2.5, target.getZ(), 3, 0.28, 0.35, 0.28, 0.0);
         } else if (target.isFallFlying()) {
-            // elytra glide with NO active push-up: the blessing REFUELS while you soar — its niche as an
-            // elytra enhancer. (While actively rising above, it still drains.)
+            // elytra glide without pushing refuels it, that's its niche
             energy += (float) (double) Config.FLIGHT_GLIDE_REGEN_PER_TICK.get();
         } else if (airborne && airTicks > Config.FLIGHT_AIRBORNE_GRACE_TICKS.get()) {
-            // just being aloft (past a short grace, so a natural jump is free) costs a trickle — refill by landing.
+            // just being up there costs a trickle after a short grace
             energy -= (float) (double) Config.FLIGHT_AIRBORNE_DRAIN.get();
         } else if (!airborne) {
-            // on the ground: refill, after a short beat once flight ends.
             long lastRise = LAST_RISE_TICK.getOrDefault(id, Long.MIN_VALUE / 2);
             if (now - lastRise >= Config.FLIGHT_REGEN_DELAY_TICKS.get()) {
                 energy += (float) (double) Config.FLIGHT_REGEN_PER_TICK.get();
@@ -120,7 +113,7 @@ public final class BlessingFlight extends Effect {
         energy = Math.max(0.0F, Math.min(1.0F, energy));
         target.setData(WitchModAttachments.FLIGHT_ENERGY, energy);
 
-        // depletion lockout: hit 0 and you're grounded until the bar refills to the threshold.
+        // hit 0 and you're grounded till it refills
         if (energy <= 0.0F) {
             depleted = true;
         } else if (energy >= REFILL_THRESHOLD) {
@@ -131,11 +124,10 @@ public final class BlessingFlight extends Effect {
         } else {
             DEPLETED.remove(id);
         }
-        // 1 = ready, 2 = depleted-lockout (client greys the bar + won't rise). Set every tick (sync-only attachment).
+        // 1 = ready, 2 = locked out. set every tick, it's sync only
         target.setData(WitchModAttachments.FLIGHT_ACTIVE, depleted ? 2 : 1);
     }
 
-    /** set from the {@code FlightRisePayload} (0 none / 1 push-up / 2 sprint-glide). */
     public static void setMode(ServerPlayer player, int mode) {
         if (mode <= 0) {
             MODE.remove(player.getUUID());
@@ -144,7 +136,6 @@ public final class BlessingFlight extends Effect {
         }
     }
 
-    /** called from the hooks below when a Flight-blessed player takes damage: spend 20% + lock out. */
     public static void onHurt(ServerPlayer player) {
         float energy = player.getData(WitchModAttachments.FLIGHT_ENERGY);
         energy = Math.max(0.0F, energy - (float) (double) Config.FLIGHT_DAMAGE_COST.get());
@@ -154,7 +145,6 @@ public final class BlessingFlight extends Effect {
         MODE.remove(player.getUUID());
     }
 
-    /** taking a hit spends some of the energy bar and knocks you out of flight for a moment. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         onHurt(self);

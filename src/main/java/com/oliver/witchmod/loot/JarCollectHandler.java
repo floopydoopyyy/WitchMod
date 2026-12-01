@@ -12,7 +12,7 @@ import com.oliver.witchmod.data.DiscoveryManager;
 import com.oliver.witchmod.items.ItemJar;
 import com.oliver.witchmod.items.JarContents;
 
-/** collecting any jar instantly discovers everything inside it — an easy route to filling out the compendium. */
+/** picking up any jar discovers everything in it, an easy way to fill out the book */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class JarCollectHandler {
     private JarCollectHandler() {}

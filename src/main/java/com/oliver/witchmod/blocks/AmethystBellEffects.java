@@ -25,27 +25,21 @@ import com.oliver.witchmod.data.EffectManager;
 import com.oliver.witchmod.data.WitchModRegistries;
 
 /**
- * the bell's aoe gamble. outcome is decided at ring time ({@link #decide}) then resolved after the consume
- * ramp ({@link #apply}): an unaffected player may be gifted a batch; an affected one has each effect swapped
- * for a same-category one at similar power (rare high/low swings). power uses {@link Effect#powerLevel()}.
- * protection is bypassed on purpose (it's an area ritual, like a thrown jar).
+ * the bell's gamble. decided at ring time, resolved after the ramp. players with nothing might get a gift, players with
+ * effects get each one swapped for something similar-ish (or wildly not, sometimes)
  */
 public final class AmethystBellEffects {
-    // Shared amethyst/pink palette (also used by the block + block entity FX).
     public static final DustParticleOptions AMETHYST = new DustParticleOptions(new Vector3f(0.66F, 0.36F, 0.82F), 1.4F);
     public static final DustParticleOptions PINK = new DustParticleOptions(new Vector3f(0.96F, 0.32F, 0.72F), 1.5F);
     public static final DustParticleOptions PINK_SMALL = new DustParticleOptions(new Vector3f(0.98F, 0.55F, 0.82F), 1.0F);
 
-    /** How long the purple "consume" ramp runs before the effects land / it fizzles. */
     public static int applyRampTicks() { return Config.BELL_APPLY_RAMP_TICKS.get(); }
     public static int fizzleRampTicks() { return Config.BELL_FIZZLE_RAMP_TICKS.get(); }
 
-    /** What the bell decided to do to a caught player — chosen at ring time, resolved after the ramp. */
     public enum Outcome { SWAP, ADD, FIZZLE }
 
     private AmethystBellEffects() {}
 
-    /** Decide a caught player's fate at ring time (so the ramp knows how long to run + how heavy to be). */
     public static Outcome decide(ServerPlayer p, RandomSource rng) {
         Map<ResourceLocation, Integer> snap = EffectManager.activeSnapshot(p);
         boolean hasReal = snap.keySet().stream().anyMatch(AmethystBellEffects::isRerollable);
@@ -55,7 +49,6 @@ public final class AmethystBellEffects {
         return rng.nextInt(100) < Config.BELL_ADD_CHANCE_PERCENT.get() ? Outcome.ADD : Outcome.FIZZLE;
     }
 
-    /** Resolve the pre-decided outcome once the ramp completes. */
     public static void apply(ServerLevel level, ServerPlayer p, Outcome outcome) {
         if (!p.isAlive()) {
             return;
@@ -97,7 +90,7 @@ public final class AmethystBellEffects {
                 continue;
             }
             int dur = durMin + rng.nextInt(durMax - durMin + 1);
-            // DIRECT_HIT so a Ward/Totem doesn't stop the gamble; still respects the per-category hard cap.
+            // direct hit so wards dont stop it, still respects the cap
             if (EffectManager.apply(p, pick, dur, null, EffectManager.ApplyOptions.DIRECT_HIT)) {
                 added++;
             }
@@ -109,7 +102,7 @@ public final class AmethystBellEffects {
         for (Map.Entry<ResourceLocation, Integer> e : snap.entrySet()) {
             ResourceLocation id = e.getKey();
             if (!isRerollable(id)) {
-                continue; // leave hidden/internal states (infectious) alone
+                continue;  // skip hidden stuff like infectious
             }
             Holder.Reference<Effect> current = EffectManager.holderOf(id).orElse(null);
             if (current == null) {
@@ -123,9 +116,9 @@ public final class AmethystBellEffects {
             int high = Config.BELL_SWAP_HIGH_CHANCE_PERCENT.get();
             int low = Config.BELL_SWAP_LOW_CHANCE_PERCENT.get();
             if (roll < high) {
-                target = curPower + rng.nextInt(Math.max(1, maxPower - curPower + 1)); // high roll: bump up toward max
+                target = curPower + rng.nextInt(Math.max(1, maxPower - curPower + 1));
             } else if (roll < high + low) {
-                target = rng.nextInt(curPower + 1);                                    // low roll: crash, even to 0
+                target = rng.nextInt(curPower + 1);
             } else {
                 target = net.minecraft.util.Mth.clamp(
                         curPower - jitter + rng.nextInt(jitter * 2 + 1), 0, maxPower);
@@ -135,7 +128,7 @@ public final class AmethystBellEffects {
                 continue;
             }
             EffectManager.remove(p, current);
-            // the new effect takes over the old one's time left — and a short one may be stretched way out
+            // the new one takes over the old one's time left
             int left = e.getValue();
             if (left < Config.BELL_SWAP_EXTEND_BELOW_TICKS.get() && rng.nextInt(100) < Config.BELL_SWAP_EXTEND_CHANCE_PERCENT.get()) {
                 int lo = Config.BELL_SWAP_EXTEND_MIN_TICKS.get();
@@ -146,21 +139,21 @@ public final class AmethystBellEffects {
         }
     }
 
-    /** 40% low (0-40), 45% mid (41-70), 15% high (71-85). */
+    /** 40% low, 45% mid, 15% high */
     private static int rollAddPower(RandomSource rng) {
         int low = Config.BELL_POWER_LOW_WEIGHT.get();
         int mid = Config.BELL_POWER_MID_WEIGHT.get();
         int r = rng.nextInt(Math.max(1, low + mid + 15));
         if (r < low) {
-            return rng.nextInt(41);           // low band 0-40
+            return rng.nextInt(41);
         }
         if (r < low + mid) {
-            return 41 + rng.nextInt(30);       // mid band 41-70
+            return 41 + rng.nextInt(30);
         }
-        return 71 + rng.nextInt(15);           // high band 71-85
+        return 71 + rng.nextInt(15);
     }
 
-    /** A selectable effect of {@code cat} near {@code target} power — nearer is far more likely (slight randomness). */
+    /** nearer power is way more likely */
     @Nullable
     private static Holder.Reference<Effect> pickByPower(EffectCategory cat, int target, @Nullable ResourceLocation exclude, RandomSource rng) {
         List<Holder.Reference<Effect>> pool = WitchModRegistries.EFFECT_REGISTRY.holders()
@@ -188,19 +181,10 @@ public final class AmethystBellEffects {
         return pool.get(pool.size() - 1);
     }
 
-    /** Only real, selectable curses/blessings get re-rolled — infectious/internal states are skipped. */
     private static boolean isRerollable(ResourceLocation id) {
         return EffectManager.holderOf(id).map(h -> h.value().selectable()).orElse(false);
     }
 
-    // --- Per-player FX ---------------------------------------------------------------------------------
-
-    /**
-     * The "consume" ramp: purple dust progressively envelops the player over the delay, growing quadratically
-     * so it climaxes right before the effects land. A pre-decided FIZZLE gets far fewer motes and no inward
-     * stream. {@code progress} runs 0→1 across the ramp. CLIENT-RENDERED (addParticle) off the synced consume
-     * attachment — the server sends no consume particles, so it doesn't lag with several players caught.
-     */
     public static void emitConsume(net.minecraft.world.level.Level level, net.minecraft.world.entity.player.Player p,
                                    float progress, boolean fizzle) {
         RandomSource rng = level.getRandom();
@@ -246,7 +230,6 @@ public final class AmethystBellEffects {
         level.playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.BLOCKS, 1.0F, 0.9F);
     }
 
-    /** A pre-decided fizzle (or a rare add that landed nothing): a small poof, a soft break, and a note. */
     private static void fizzleOut(ServerLevel level, ServerPlayer p) {
         double x = p.getX(), y = p.getY() + 1.0, z = p.getZ();
         level.sendParticles(PINK_SMALL, x, y, z, 8, 0.25, 0.35, 0.25, 0.01);

@@ -14,14 +14,8 @@ import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.entities.TaxManEntity;
 
 /**
- * draws the Tax Man as a humanoid in a player skin.
- *
- * <p>Uses vanilla's {@link PlayerModel} rather than a bespoke model so he reads unmistakably as a person
- * rather than a mob — which is what makes an unkillable bureaucrat standing in your base unsettling instead
- * of just another hostile.
- *
- * <p>Texture: {@code assets/witchmod/textures/entity/tax_man.png}, standard 64x64 player-skin format. If it
- * isn't there yet you'll get the missing-texture checker, which is loud and obvious rather than silent.
+ * draws the tax man as a person in a player skin. a person, not a mob, so an unkillable bureaucrat in your base is
+ * unsettling rather than just another hostile
  */
 public final class TaxManRenderer extends HumanoidMobRenderer<TaxManEntity, PlayerModel<TaxManEntity>> {
     public static final ModelLayerLocation LAYER = new ModelLayerLocation(
@@ -38,7 +32,6 @@ public final class TaxManRenderer extends HumanoidMobRenderer<TaxManEntity, Play
                 context.getModelManager()));
     }
 
-    /** wide (Steve) arms — the layer definition the renderer bakes. */
     public static LayerDefinition createBodyLayer() {
         return LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64);
     }

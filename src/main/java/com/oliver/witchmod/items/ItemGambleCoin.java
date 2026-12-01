@@ -18,10 +18,7 @@ import com.oliver.witchmod.data.CoinGamble;
 import com.oliver.witchmod.data.Effect;
 import com.oliver.witchmod.data.SpellSequences;
 
-/**
- * gambles a coin onto the user (1–3 effects, per {@link CoinGamble}); the same gamble runs when the coin is
- * cast at the table, hitting the target instead.
- */
+/** flip a coin onto yourself for 1-3 random effects. same gamble at the table, aimed at the target instead */
 public final class ItemGambleCoin extends Item {
     private static final int DEFAULT_DURATION_TICKS = 45 * 60 * 20;
 
@@ -34,7 +31,6 @@ public final class ItemGambleCoin extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        // per-coin one-liner: item.witchmod.<coin>.tip
         tooltip.add(Component.translatable(getDescriptionId() + ".tip").withStyle(ChatFormatting.GRAY));
     }
 
@@ -44,9 +40,7 @@ public final class ItemGambleCoin extends Item {
         if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
             return InteractionResultHolder.success(stack);
         }
-        // roll FIRST (so we know how many + which categories to break into), then run the short "coin splits
-        // into its attachments" sequence, which APPLIES them a beat later (SpellSequences.coin). caster = null:
-        // a self-gamble isn't attributed to anyone (it's your own bad luck).
+        // roll first so the split animation knows what to break into
         List<Holder.Reference<Effect>> got = CoinGamble.roll(type, serverPlayer.getRandom());
         if (got.isEmpty()) {
             return InteractionResultHolder.fail(stack);

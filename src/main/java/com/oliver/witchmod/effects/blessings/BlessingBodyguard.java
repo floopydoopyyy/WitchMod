@@ -31,16 +31,12 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you've hired protection. Casting it summons a {@link BodyguardEntity} bound to you
- * as its anchor; it trails you and runs off anyone who crowds you. This class owns the entity's LIFECYCLE:
- * summon on cast, keep it around, and clear it when the blessing ends. Its <b>death</b> breaks the blessing
- * instantly — handled by the death listener below, which then calls back into
- * {@code EffectManager.remove}, whose {@link #onRemove} discards the (already-dead) entity harmlessly.
+ * hired protection. summons a bodyguard that follows you around and fights whatever hits you. if he dies they send
+ * another one after a bit, theres always another guy
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingBodyguard extends Effect {
-    // the anchor -> bodyguard mapping lives in BodyguardEntity.CANONICAL, so the entity itself can self-heal
-    // duplicates against it (see BodyguardEntity). This class just claims/reads/releases it.
+    // the anchor -> bodyguard mapping lives on the entity so it can tell if it's the real one
 
     public BlessingBodyguard() {
         super(EffectCategory.BLESSING, EffectCostTier.MODERATE, 42, () -> Items.BONE);
@@ -51,7 +47,6 @@ public final class BlessingBodyguard extends Effect {
         summon(target);
     }
 
-    /** anchor UUID -> game tick a hired replacement is due (set when the current bodyguard dies). */
     private static final java.util.Map<UUID, Long> RESPAWN_AT = EffectState.saved("bodyguard/respawn_at", Codec.LONG);
 
     @Override
@@ -59,7 +54,6 @@ public final class BlessingBodyguard extends Effect {
         UUID id = target.getUUID();
         Long due = RESPAWN_AT.get(id);
         if (due != null) {
-            // A replacement is on the way — wait it out, then hire a fresh one (with a line).
             if (target.level().getGameTime() >= due) {
                 RESPAWN_AT.remove(id);
                 summon(target);
@@ -67,20 +61,17 @@ public final class BlessingBodyguard extends Effect {
             }
             return;
         }
-        // re-summon if the bodyguard has gone missing for a reason OTHER than death (an unexpected unload, or
-        // the anchor changing dimension).
+        // resummon if he went missing for some reason other than dying (an unload, etc)
         if (ticksRemaining % 40 == 0 && get(target) == null) {
             summon(target);
         }
     }
 
-    /** called from the death hook: the bodyguard fell — schedule a replacement instead of losing the blessing. */
     public static void onBodyguardDeath(ServerPlayer anchor) {
         RESPAWN_AT.put(anchor.getUUID(), anchor.level().getGameTime() + Config.BODYGUARD_RESPAWN_TICKS.get());
         announce(anchor, "fell");
     }
 
-    /** broadcast a Bodyguard line (from the given json key) to players near the anchor, in the entity's voice. */
     private static void announce(ServerPlayer anchor, String key) {
         if (!com.oliver.witchmod.data.BodyguardLines.has(key)) {
             return;
@@ -124,7 +115,6 @@ public final class BlessingBodyguard extends Effect {
         RESPAWN_AT.remove(target.getUUID());
     }
 
-    /** the live bodyguard entity for {@code anchor}, or null if none is currently around. */
     @Nullable
     public static BodyguardEntity get(ServerPlayer anchor) {
         UUID id = BodyguardEntity.canonicalFor(anchor.getUUID());
@@ -135,14 +125,13 @@ public final class BlessingBodyguard extends Effect {
                 ? bodyguard : null;
     }
 
-    /** drop the tracking entry when the entity dies (called from the death hook). */
     public static void forget(UUID anchorId) {
         BodyguardEntity.release(anchorId);
     }
 
     private void summon(ServerPlayer anchor) {
         ServerLevel level = anchor.serverLevel();
-        discardExisting(level, anchor); // belt-and-braces against ever running two at once
+        discardExisting(level, anchor);  // belt and braces against two at once
         BodyguardEntity bodyguard = WitchModEntities.BODYGUARD.get().create(level);
         if (bodyguard == null) {
             return;
@@ -151,11 +140,10 @@ public final class BlessingBodyguard extends Effect {
         bodyguard.moveTo(spot.x, spot.y, spot.z, anchor.getYRot(), 0.0F);
         bodyguard.setAnchor(anchor);
         level.addFreshEntity(bodyguard);
-        BodyguardEntity.claim(anchor.getUUID(), bodyguard.getUUID()); // newest wins; older ones self-heal away
+        BodyguardEntity.claim(anchor.getUUID(), bodyguard.getUUID());  // newest wins, older ones remove themselves
         level.playSound(null, anchor.blockPosition(), SoundEvents.SKELETON_AMBIENT, SoundSource.NEUTRAL, 0.8F, 0.7F);
     }
 
-    /** remove any bodyguard already bound to this anchor before summoning a fresh one — no duplicates. */
     private static void discardExisting(ServerLevel level, ServerPlayer anchor) {
         UUID anchorId = anchor.getUUID();
         for (BodyguardEntity existing : level.getEntitiesOfClass(BodyguardEntity.class,
@@ -164,19 +152,17 @@ public final class BlessingBodyguard extends Effect {
         }
     }
 
-    /** A couple of blocks behind the anchor, so it appears at their shoulder. */
     private static Vec3 behind(ServerPlayer anchor) {
         Vec3 back = anchor.getLookAngle().scale(-2.0);
         return anchor.position().add(back.x, 0.0, back.z);
     }
 
-    /** used by the death hook: which anchor (if any) does this entity belong to? */
     @Nullable
     public static UUID anchorOf(Entity entity) {
         return entity instanceof BodyguardEntity bodyguard ? bodyguard.getAnchorId() : null;
     }
 
-    /** anything striking you commits the bodyguard to attacking it — an actual guard, not set dressing. */
+    /** anything hitting you means he goes for it, an actual guard not set dressing */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         if (!(event.getSource().getEntity() instanceof LivingEntity attacker)
@@ -186,11 +172,10 @@ public final class BlessingBodyguard extends Effect {
         }
         BodyguardEntity bodyguard = get(self);
         if (bodyguard != null) {
-            bodyguard.escalateToAttacking(attacker, true); // a real threat: pursue it on the longer leash
+            bodyguard.escalateToAttacking(attacker, true);
         }
     }
 
-    /** the bodyguard dying no longer breaks the blessing — a replacement is hired a while later. */
     @SubscribeEvent
     static void onGuardDied(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof BodyguardEntity bodyguard)
@@ -201,11 +186,11 @@ public final class BlessingBodyguard extends Effect {
         if (anchorId == null) {
             return;
         }
-        forget(anchorId); // drop the tracking entry for the dead one
+        forget(anchorId);
         ServerPlayer anchor = level.getServer().getPlayerList().getPlayer(anchorId);
         if (anchor != null && EffectManager.isActive(anchor, Blessings.BODYGUARD)) {
-            onBodyguardDeath(anchor); // schedule the replacement + announce the fall
-            CompanionshipBanter.reactToDeath(anchor, "bodyguard"); // the solicitor may pipe up
+            onBodyguardDeath(anchor);
+            CompanionshipBanter.reactToDeath(anchor, "bodyguard");
         }
     }
 }

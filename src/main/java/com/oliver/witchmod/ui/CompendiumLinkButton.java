@@ -8,10 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import com.oliver.witchmod.WitchMod;
 
-/**
- * the little book button beside the ritual table UI — opens the Compendium's Rituals chapter. 16x16 editable
- * texture ({@code assets/witchmod/textures/gui/container/compendium_button.png}) over a small backing panel.
- */
+/** the little book button by the ritual table, opens the compendium's rituals chapter */
 public final class CompendiumLinkButton extends Button {
     private static final ResourceLocation TEX =
             ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "textures/gui/container/compendium_button.png");

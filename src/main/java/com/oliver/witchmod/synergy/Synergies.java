@@ -10,12 +10,8 @@ import com.oliver.witchmod.effects.Blessings;
 import com.oliver.witchmod.effects.Curses;
 
 /**
- * the registry of attachment synergies — pairs of effects that gain an extra behaviour while one player holds
- * both. each is a live {@link Synergy#activeFor} check made by the participating effect, so a synergy switches
- * off the instant either half is removed. add one here, then have both effects (or one of them) query it.
- *
- * <p>this is the single home for these cross-effect relationships; the actual behaviour still lives in the
- * effect it modifies, gated on the matching field below.
+ * the synergy registry, pairs of effects that do something extra while one player has both. each is a live check so it
+ * switches off the instant either half goes. add one here, then gate the behaviour on activefor in the effect
  */
 public final class Synergies {
     private static final List<Synergy> ALL = new ArrayList<>();
@@ -60,12 +56,14 @@ public final class Synergies {
             Blessings.WINDFALL, Blessings.LUCK,
             "windfall drops the junk and can float a special high-tier item while luck is active");
 
-    /** a churning gut: a hiccup FIT can also let a fart slip while gassy is active. */
+    /** a churning gut: a hiccup fit can also let a fart slip while gassy is active. */
     public static final Synergy GUT_TROUBLE = register("gut_trouble",
             Curses.HICCUPS, Curses.GASSY,
             "a hiccup fit can also trigger a fart while gassy is active");
 
-    /** nature runs wild: drive breeds nearby pairs with no food and the babies are conscripted straight into farmhand. */
+    /**
+     * nature runs wild: drive breeds nearby pairs with no food and the babies are conscripted straight into farmhand.
+     */
     public static final Synergy NATURE = register("nature",
             Blessings.DRIVE, Curses.FARMHAND,
             "drive auto-breeds nearby pairs and the babies are instantly recruited to farmhand while both are active");
@@ -130,7 +128,7 @@ public final class Synergies {
             Blessings.PROP_HUNT, Blessings.DISGUISE,
             "prop takes priority; a hit/proximity knocks prop->animal->player, each change puffing you invisible briefly");
 
-    /** a shadow thief: pickpocketing from BEHIND is far likelier while unseen. */
+    /** a shadow thief: pickpocketing from behind is far likelier while unseen. */
     public static final Synergy THIEVING_SHADOW = register("thieving_shadow",
             Blessings.PICKPOCKET, Blessings.UNSEEN,
             "pickpocket rate x2 when behind someone while unseen");
@@ -160,7 +158,7 @@ public final class Synergies {
             Curses.ALLERGIC, Curses.HICCUPS,
             "allergic reactions set off hiccups, more often the higher the tier");
 
-    /** a creeper puppet worn by someone with comic relief is a CHARGED creeper — double the boom. */
+    /** a creeper puppet worn by someone with comic relief is a charged creeper — double the boom. */
     public static final Synergy CHARGED_PUPPET = register("charged_puppet",
             Blessings.PUPPETEER, Curses.COMIC_RELIEF,
             "a creeper you possess is charged while comic relief is active (double explosion)");
@@ -180,7 +178,7 @@ public final class Synergies {
             Curses.YAP, Blessings.LAUGH_TRACK,
             "yap's chat lines trigger the laugh track as if typed");
 
-    /** home safe: a safety teleport home lands you with a burst of Regeneration. */
+    /** home safe: a safety teleport home lands you with a burst of regeneration. */
     public static final Synergy HOMECOMING = register("homecoming",
             Blessings.HOMEBODY, Blessings.SAFETY,
             "a safety teleport grants Regeneration 10 for 3s while homebody is active");
@@ -190,7 +188,7 @@ public final class Synergies {
             Curses.ICE_SKATES, Curses.SLIPPERY_FEET,
             "slippery feet's crouch slip timer is halved while ice skates is active");
 
-    /** a greased mount: speed demon's steed slides AND goes faster (stacks with other mount speed). */
+    /** a greased mount: speed demon's steed slides and goes faster (stacks with other mount speed). */
     public static final Synergy GREASED_MOUNT = register("greased_mount",
             Curses.ICE_SKATES, Blessings.SPEED_DEMON,
             "your mount also skids and gains extra speed (stacks) while both are active");
@@ -245,17 +243,25 @@ public final class Synergies {
             Curses.YAP, Blessings.CHAT,
             "yap sometimes talks to 'chat' while the chat blessing is active");
 
-    /** a war council: under attack the angel super-buffs your bodyguard into a frenzy, and leaves a softer one on its death. */
+    /**
+     * a war council: under attack the angel super-buffs your bodyguard into a frenzy, and leaves a softer one on its
+     * death.
+     */
     public static final Synergy GUARDED_ALLY = register("guarded_ally",
             Blessings.GUARDIAN_ANGEL, Blessings.BODYGUARD,
             "the guardian angel frenzies your bodyguard when you're attacked, and a softer frenzy when the angel dies");
 
-    /** an angel's grudge: the angel won't purge the solicitor, it hunts the trader down and kills it, forcing a long cooldown. */
+    /**
+     * an angel's grudge: the angel won't purge the solicitor, it hunts the trader down and kills it, forcing a long
+     * cooldown.
+     */
     public static final Synergy ANGELS_GRUDGE = register("angels_grudge",
             Blessings.GUARDIAN_ANGEL, Curses.SOLICITOR,
             "the guardian angel can't purge the solicitor, but after a hidden irritation timer it kidnaps and kills the trader, forcing it onto a long cooldown");
 
-    /** a perfect hider: ugly + disguise makes you look like a random OTHER online player (or your normal self if alone). */
+    /**
+     * a perfect hider: ugly + disguise makes you look like a random other online player (or your normal self if alone).
+     */
     public static final Synergy UGLY_DISGUISE = register("ugly_disguise",
             Curses.UGLY, Blessings.DISGUISE,
             "the disguise becomes a random online player (skin + nametag), or your normal self if alone — a hit reveals the ugly skin");

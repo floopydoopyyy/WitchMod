@@ -25,35 +25,22 @@ import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 
 /**
- * A reference to the genre of clip where someone is quietly having a bad time and the sky finishes the job
- *. While you're low on health there's a small chance per check of a
- * comedically-timed bolt that kills you outright — and if you've got a pile of dropped items lying about,
- * the bolt may take those instead.
- *
- * <p><b>The odds are small on purpose.</b> The whole joke rests on it being unexpected; a bolt you can see
- * coming is just weather. They're multiplied by {@code THUNDER_MULTIPLIER} while it's actually thundering,
- * which is the one time the game has already primed you to expect lightning.
- *
- * <p><b>The posthumous strike is intentional</b>, and rare. Dying earns a small chance of one more bolt
- * landing on the spot a moment later — long enough that the death screen is already up — which torches the
- * drops you left behind. Kicking someone while they're down is the entire point of the bit.
- *
- * <p>Discovery fires on ANY bolt this curse causes, including the ones that only hit your items.
+ * a reference to those clips where someone's having a bad day and the sky finishes the job. low on health? lightning.
+ * stuff scattered everywhere? lightning on your stuff. died? one more bolt to burn the drops
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseComicRelief extends Effect {
-    /** A bolt owed to someone who has already died: where, in which level, and when it lands. */
+    /** a bolt owed to someone already dead */
     private record Posthumous(ServerLevel level, Vec3 pos, long dueTick) {}
 
     private static final List<Posthumous> PENDING = new ArrayList<>();
-    /** the Thunder-synergy smite barrage: extra VISUAL bolts staggered over a few ticks (no loot touched). */
+    /** the thunder synergy's barrage, visual only */
     private static final List<Posthumous> SMITES = new ArrayList<>();
 
     public CurseComicRelief() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> Items.LIGHTNING_ROD);
     }
 
-    /** you find out the moment the sky takes an interest in you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -62,7 +49,7 @@ public final class CurseComicRelief extends Effect {
     @Override
     public String debugForce(ServerPlayer target, String arg) {
         ServerLevel level = target.serverLevel();
-        // `items` forces the item-pile strike; anything else forces the low-health bolt (condition bypassed).
+        // "items" forces the pile strike, anything else the low health bolt
         if (arg != null && arg.toLowerCase().startsWith("item")) {
             List<ItemEntity> pile = nearbyItems(target, level);
             if (pile.isEmpty()) {
@@ -89,21 +76,20 @@ public final class CurseComicRelief extends Effect {
         ServerLevel level = target.serverLevel();
         double multiplier = level.isThundering() ? Config.COMIC_THUNDER_MULTIPLIER.get() : 1.0;
 
-        // the main event: low on health, and the sky notices.
+        // low on health and the sky notices
         if (target.getHealth() <= Config.COMIC_LOW_HEALTH.get()
                 && roll(target, Config.COMIC_STRIKE_CHANCE.get() * multiplier)) {
             strikeVictim(target, level);
-            return; // one bolt per check is plenty
+            return;  // one bolt per check is plenty
         }
 
-        // or it takes your things instead, which is arguably worse.
+        // or it takes your things instead, arguably worse
         List<ItemEntity> pile = nearbyItems(target, level);
         int minimum = Config.COMIC_ITEM_PILE_MIN.get();
         if (pile.size() < minimum) {
             return;
         }
-        // the chance CLIMBS with the size of the pile: everything you own scattered in a field is precisely
-        // the shot this joke wants, so a big heap is far likelier to be taken than a couple of stray blocks.
+        // the chance climbs with the pile size
         double chance = Math.min(
                 Config.COMIC_ITEM_CHANCE_CAP.get(),
                 Config.COMIC_ITEM_STRIKE_CHANCE.get()
@@ -123,10 +109,10 @@ public final class CurseComicRelief extends Effect {
         return level.getEntitiesOfClass(ItemEntity.class, area, ItemEntity::isAlive);
     }
 
-    /** instantly fatal — a bolt's normal 5 hearts wouldn't be the joke, and might not even finish you. */
+    /** instantly fatal, a bolt's normal damage wouldnt be the joke */
     private void strikeVictim(ServerPlayer target, ServerLevel level) {
         bolt(level, target.position());
-        // smiting synergy (with Thunder): rain a quick barrage of extra visual bolts on the spot for comic overkill.
+        // smiting synergy with thunder, a barrage of extra visual bolts
         if (com.oliver.witchmod.synergy.Synergies.SMITING.activeFor(target)) {
             Vec3 spot = target.position();
             long now = level.getGameTime();
@@ -146,13 +132,12 @@ public final class CurseComicRelief extends Effect {
         double radius = Config.COMIC_ITEM_SCAN_RADIUS.get();
         for (ItemEntity item : pile) {
             if (item.position().distanceToSqr(centre) <= radius * radius) {
-                item.discard(); // vaporised — no drops, no second chances
+                item.discard();  // vaporised, no second chances
             }
         }
         markDiscoveredByVictim(target);
     }
 
-    /** called from the death hook — see the hooks below. */
     public static void onDeath(ServerPlayer target) {
         ServerLevel level = target.serverLevel();
         double multiplier = level.isThundering() ? Config.COMIC_THUNDER_MULTIPLIER.get() : 1.0;
@@ -163,13 +148,12 @@ public final class CurseComicRelief extends Effect {
                 level.getGameTime() + Config.COMIC_POSTHUMOUS_DELAY.get()));
     }
 
-    /** called every server tick — lands any parting bolts (and smite-barrage visual bolts) that are due. */
     public static void tickPending() {
         SMITES.removeIf(smite -> {
             if (smite.level().getGameTime() < smite.dueTick()) {
                 return false;
             }
-            bolt(smite.level(), smite.pos()); // visual only — the kill already happened, loot untouched
+            bolt(smite.level(), smite.pos());  // visual only, the kill's already happened
             return true;
         });
         if (PENDING.isEmpty()) {
@@ -180,7 +164,7 @@ public final class CurseComicRelief extends Effect {
                 return false;
             }
             bolt(pending.level(), pending.pos());
-            // whatever they dropped is standing right there, and lightning starts fires.
+            // whatever they dropped is right there, and lightning starts fires
             AABB area = new AABB(pending.pos(), pending.pos()).inflate(3.0);
             for (ItemEntity item : pending.level().getEntitiesOfClass(ItemEntity.class, area)) {
                 item.discard();
@@ -195,18 +179,16 @@ public final class CurseComicRelief extends Effect {
             return;
         }
         lightning.moveTo(Vec3.atBottomCenterOf(BlockPos.containing(pos)));
-        // visual only — the damage is applied directly, so this can't set fire to half the neighbourhood.
+        // visual only, damage is applied directly so it doesnt burn down the neighbourhood
         lightning.setVisualOnly(true);
         level.addFreshEntity(lightning);
     }
 
-    /** a small chance of one more bolt on the spot, moments later, to burn the drops. */
     @Override
     public void onDeath(ServerPlayer self, LivingDeathEvent event) {
         onDeath(self);
     }
 
-    /** land any parting bolt owed to someone who has already died. */
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         tickPending();

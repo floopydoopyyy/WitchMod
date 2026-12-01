@@ -35,12 +35,8 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
 /**
- * puppeteer: the polar bear. quick on land and a strong swimmer; never freezes (powder snow can't touch it). left-click
- * is its swipe — a weapon-style cooldown, the real bear's rear-up on the model, a little more than vanilla's damage;
- * a cub can't attack at all. right-click: its noise (an adult rears up with the warning growl, a cub calls). an adult
- * near a cub that gets hurt — a real cub or a cub puppet — is told who did it (a trail only it sees) and goes into a
- * frenzy: harder hits, a much faster swipe. real polar bears near a hurt cub puppet go for the attacker too, and real
- * adults hunt a fox puppet, as they do foxes. PUPPET_RAGE_END is the frenzy's end (synced).
+ * the polar bear. quick on land, strong swimmer, never freezes, swipes on a cooldown, rears up and growls. hurt a cub
+ * and every bear puppet nearby is told who did it
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class PolarBearBehaviour implements PuppetBehaviour {
@@ -58,7 +54,7 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        player.setTicksFrozen(0); // a polar bear never freezes
+        player.setTicksFrozen(0);  // never freezes
         boolean frenzy = frenzied(player);
         AttributeInstance swing = player.getAttribute(Attributes.ATTACK_SPEED);
         if (swing != null && frenzy != swing.hasModifier(BEAR_FRENZY_ID)) {
@@ -72,7 +68,6 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         Puppets.tickAlert(player);
     }
 
-    /** a strong swimmer; its swipe on a weapon-style cooldown. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         EffectUtil.addModifier(player, NeoForgeMod.SWIM_SPEED, BEAR_SWIM_ID, Config.PUPPETEER_POLAR_BEAR_SWIM_BONUS.get(),
@@ -84,7 +79,6 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a cub can't attack. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0;
@@ -95,14 +89,12 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         IronGolemBehaviour.recordSwing(player);
     }
 
-    /** weapon-style swing scaling; a frenzy hits harder. */
     @Override
     public float meleeDamage(ServerPlayer player, PuppetType type, @Nullable Float swingStrength) {
         float amount = IronGolemBehaviour.swingScaled(type.attackDamage(), swingStrength);
         return frenzied(player) ? amount * Config.PUPPETEER_POLAR_BEAR_FRENZY_DAMAGE.get().floatValue() : amount;
     }
 
-    /** right-click: an adult rears up with the warning growl; a cub calls. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -112,10 +104,9 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         boolean cub = player.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0;
         player.serverLevel().playSound(null, player.blockPosition(), cub ? SoundEvents.POLAR_BEAR_AMBIENT_BABY : SoundEvents.POLAR_BEAR_WARNING,
                 SoundSource.PLAYERS, 1.0F, cub ? 1.3F : 1.0F);
-        Puppets.countAction(player); // (the model rears up on it — PuppetDummies)
+        Puppets.countAction(player);  // the model rears up on it
     }
 
-    /** cold can't hurt it. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (event.getSource().is(DamageTypes.FREEZE)) {
@@ -129,7 +120,6 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         EffectUtil.removeModifier(player, Attributes.ATTACK_SPEED, BEAR_FRENZY_ID);
     }
 
-    /** a frenzied bear: a note of it. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);
@@ -138,18 +128,13 @@ public final class PolarBearBehaviour implements PuppetBehaviour {
         }
     }
 
-    // --- a hurt cub ---
-
     private static boolean isCub(LivingEntity e) {
         return e instanceof PolarBear bear ? bear.isBaby()
                 : e instanceof Player p && PuppetType.byId(p.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.POLAR_BEAR
                         && p.getData(WitchModAttachments.PUPPET_DATA).getInt("Age") < 0;
     }
 
-    /**
-     * a cub (a real one, or a cub puppet) was hurt: every adult polar bear puppet near it is told who did it — a trail to
-     * them — and goes into a frenzy. a cub PUPPET's real kin answer too (a real cub's do that on their own).
-     */
+    /** a cub was hurt: adult bear puppets near it are told who */
     @SubscribeEvent
     static void onCubHurt(LivingDamageEvent.Post event) {
         LivingEntity cub = event.getEntity();

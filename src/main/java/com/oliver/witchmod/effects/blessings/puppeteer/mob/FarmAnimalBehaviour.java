@@ -40,13 +40,15 @@ import com.oliver.witchmod.entities.ExplosiveEggEntity;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
-/** puppeteer: the farm animal puppet. */
+/**
+ * farm animals: pig, cow, mooshroom, sheep, chicken. graze, get milked, get sheared, lay eggs (some explosive), get
+ * lured by food. a pig takes a saddle and a rider
+ */
 public final class FarmAnimalBehaviour implements PuppetBehaviour {
     public static final FarmAnimalBehaviour INSTANCE = new FarmAnimalBehaviour();
 
     private FarmAnimalBehaviour() {}
 
-    /** sheep: eat the grass underfoot (or the tuft you're standing in) and grow your wool back, like the real thing. */
     public static void graze(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         BlockPos at = player.blockPosition();
@@ -67,7 +69,6 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** farm animals: someone holding your food drags you over to them, nose first. */
     public static void lure(ServerPlayer player, PuppetType type) {
         TagKey<Item> food = type.lureFood();
         double range = Config.PUPPETEER_ANIMAL_LURE_RANGE.get();
@@ -95,10 +96,7 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         player.hurtMarked = true;
     }
 
-    /**
-     * shearing a mooshroom puppet: five mushrooms of its colour drop and the puppet BECOMES a cow puppet (the saved
-     * mob is rewritten as a cow, so it also comes back as one) — exactly what shears do to a real mooshroom.
-     */
+    /** shearing a mooshroom turns the puppet into a cow puppet, like vanilla */
     private static void shearMooshroom(ServerPlayer puppet, Player user, InteractionHand hand, ItemStack shears) {
         ServerLevel level = puppet.serverLevel();
         CompoundTag tag = puppet.getData(WitchModAttachments.PUPPET_DATA);
@@ -126,7 +124,7 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         }
         lure(player, type);
         if (type == PuppetType.PIG) {
-            RideSteering.tick(player); // a rider's stick boost
+            RideSteering.tick(player);
         }
     }
 
@@ -135,7 +133,6 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         RideSteering.clear(player);
     }
 
-    /** pig / cow / mooshroom: a moo or an oink. sheep: graze. */
     @Override
     public void rightClick(ServerPlayer player, PuppetType type, @Nullable Entity target) {
         if (!Puppets.ready(player)) {
@@ -152,13 +149,11 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a chicken charges its explosive egg on that egg's own cooldown. */
     @Override
     public boolean canCharge(ServerPlayer player, PuppetType type) {
         return type == PuppetType.CHICKEN ? Puppets.ready2(player) : Puppets.ready(player);
     }
 
-    /** a chicken lays an egg (tap) or hurls an explosive one (charged). */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (type == PuppetType.CHICKEN) {
@@ -188,7 +183,6 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         Puppets.countAction(player);
     }
 
-    /** a chicken flutters down: no fall damage. */
     @Override
     public void incomingDamage(ServerPlayer player, PuppetType type, LivingIncomingDamageEvent event) {
         if (type == PuppetType.CHICKEN && event.getSource().is(DamageTypeTags.IS_FALL)) {
@@ -196,7 +190,6 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** milking a cow / mooshroom, a bowl of stew from a mooshroom, shearing a mooshroom or a sheep. */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         if (type == PuppetType.MOOSHROOM && stack.is(Items.BOWL)) {
@@ -239,11 +232,10 @@ public final class FarmAnimalBehaviour implements PuppetBehaviour {
             }
             return true;
         }
-        // a pig takes a saddle, then a rider (who steers it with a carrot on a stick)
+        // a pig takes a saddle, then a rider who steers with a carrot on a stick
         return type == PuppetType.PIG && RideSteering.interact(user, hand, stack, puppet, type);
     }
 
-    /** a chicken: a tap lays an egg (its own line, first), a hold hurls an explosive one. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         if (type == PuppetType.CHICKEN) {

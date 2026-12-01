@@ -23,21 +23,14 @@ import com.oliver.witchmod.data.EffectCategory;
 import com.oliver.witchmod.data.EffectCostTier;
 
 /**
- * your stuff wants nothing to do with you. Dropped items and XP orbs on the floor near
- * you slide slowly AWAY — slow enough to chase down at a sprint — and steer themselves toward the nastiest
- * thing they can reach, but ONLY ever in a direction that still points away from you (they'll never come
- * toward you to reach a ledge).
- *
- * <p>Steering priority, highest first: <b>lit TNT &gt; lava &gt; cacti &gt; ledges &gt; other players &gt;
- * (just away)</b>. Each candidate is only taken if its direction from the item is within the away
- * half-space, so "away" is always respected. Discovered the first time anything actually slides.
+ * your stuff wants nothing to do with you. drops and xp near you slowly slide away (slow enough to chase) toward the
+ * nastiest thing they can reach, but only ever in a direction still away from you
  */
 public final class CurseRepel extends Effect {
     public CurseRepel() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> Items.WATER_BUCKET);
     }
 
-    /** you find out the moment your things start crawling off (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -64,12 +57,11 @@ public final class CurseRepel extends Effect {
         }
     }
 
-    /** sets the entity's horizontal velocity along its chosen away/hazard direction. */
     private static boolean slideAway(ServerLevel level, ServerPlayer target, Entity entity) {
         Vec3 away = entity.position().subtract(target.position());
         Vec3 awayFlat = new Vec3(away.x, 0.0, away.z);
         if (awayFlat.lengthSqr() < 1.0E-4) {
-            // sitting right on the player — shove it off in a random horizontal direction.
+            // right on the player, shove it off randomly
             double a = target.getRandom().nextDouble() * Math.PI * 2.0;
             awayFlat = new Vec3(Math.cos(a), 0.0, Math.sin(a));
         }
@@ -79,15 +71,10 @@ public final class CurseRepel extends Effect {
         double speed = Config.REPEL_SPEED.get();
         Vec3 v = entity.getDeltaMovement();
         entity.setDeltaMovement(dir.x * speed, v.y, dir.z * speed);
-        entity.hasImpulse = true; // make sure the new velocity is synced to clients
+        entity.hasImpulse = true;  // make sure the velocity syncs
         return true;
     }
 
-    /**
-     * picks the slide direction: the highest-priority hazard whose direction from the item still points away
-     * from the victim, else straight away. Everything returned is a horizontal unit vector in the away
-     * half-space.
-     */
     private static Vec3 steerDirection(ServerLevel level, Entity entity, Vec3 awayDir) {
         double scan = Config.REPEL_HAZARD_SCAN_RADIUS.get();
         Vec3 pos = entity.position();
@@ -115,7 +102,6 @@ public final class CurseRepel extends Effect {
         return awayDir;
     }
 
-    /** nearest entity of a class whose direction from the item still points away; null if none qualify. */
     @Nullable
     private static Vec3 towardNearestEntity(ServerLevel level, Entity item, Vec3 awayDir,
                                             Class<? extends Entity> type, double radius) {
@@ -124,7 +110,7 @@ public final class CurseRepel extends Effect {
         for (Entity e : level.getEntitiesOfClass(type, item.getBoundingBox().inflate(radius), e -> e != item && e.isAlive())) {
             Vec3 toward = flatDirTo(item.position(), e.position());
             if (toward == null || toward.dot(awayDir) <= 0.0) {
-                continue; // would drag the item back toward the player — not allowed
+                continue;  // would drag it back toward you, not allowed
             }
             double d = e.distanceToSqr(item);
             if (d < bestDist) {
@@ -135,7 +121,7 @@ public final class CurseRepel extends Effect {
         return best;
     }
 
-    /** nearest lava (or cactus) block whose direction from the item still points away; coarse grid scan. */
+    /** coarse grid scan */
     @Nullable
     private static Vec3 towardNearestBlock(ServerLevel level, Vec3 itemPos, Vec3 awayDir, double radius, boolean lava) {
         Vec3 best = null;
@@ -166,7 +152,6 @@ public final class CurseRepel extends Effect {
         return best;
     }
 
-    /** A neighbouring compass direction (in the away half-space) that drops off a ledge, most-aligned first. */
     @Nullable
     private static Vec3 towardLedge(ServerLevel level, BlockPos itemPos, Vec3 awayDir) {
         Vec3 best = null;
@@ -175,7 +160,7 @@ public final class CurseRepel extends Effect {
             Vec3 dir = new Vec3(d.getStepX(), 0.0, d.getStepZ());
             double align = dir.dot(awayDir);
             if (align <= 0.0) {
-                continue; // that way is back toward the player
+                continue;  // that way's back toward you
             }
             if (isDrop(level, itemPos.relative(d)) && align > bestAlign) {
                 bestAlign = align;
@@ -185,7 +170,6 @@ public final class CurseRepel extends Effect {
         return best;
     }
 
-    /** true if the column at {@code pos} has {@code repelLedgeDropMin} clear blocks straight down. */
     private static boolean isDrop(ServerLevel level, BlockPos pos) {
         for (int depth = 0; depth <= Config.REPEL_LEDGE_DROP_MIN.get(); depth++) {
             if (!level.getBlockState(pos.below(depth)).getCollisionShape(level, pos.below(depth)).isEmpty()) {
@@ -195,7 +179,6 @@ public final class CurseRepel extends Effect {
         return true;
     }
 
-    /** horizontal unit vector from {@code from} to {@code to}, or null if they're on the same column. */
     @Nullable
     private static Vec3 flatDirTo(Vec3 from, Vec3 to) {
         Vec3 flat = new Vec3(to.x - from.x, 0.0, to.z - from.z);

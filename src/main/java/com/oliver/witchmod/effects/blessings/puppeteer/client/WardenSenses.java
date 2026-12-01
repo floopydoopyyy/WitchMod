@@ -30,10 +30,8 @@ import com.oliver.witchmod.effects.blessings.puppeteer.mob.WardenHearing;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * puppeteer, client: seeing as a warden does — barely. a black-blue fog a few blocks deep that opens up only when
- * something living is close; a post shader that drains the world to black and cold blue (red survives: the marked),
- * a faint glint at its edges on each heartbeat; the sky gone. what it hears it SEES, through the fog and the walls
- * (WardenFx draws the sounds, the footprints, the sniffs, the marks): sniffed creatures glow teal, the marked red.
+ * seeing as a warden does, barely. a black-blue fog a few blocks deep that only opens for creatures you can actually
+ * sense, a heartbeat that drives how much you see, and the sight shader on top
  */
 @EventBusSubscriber(modid = WitchMod.MODID, value = Dist.CLIENT)
 public final class WardenSenses {
@@ -41,41 +39,33 @@ public final class WardenSenses {
 
     private static final ResourceLocation SIGHT = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "shaders/post/warden_sight.json");
 
-    /** what the warden knows of each creature it's noticed (entity id →), as last told. */
+    /** what the warden knows about each creature, as last told */
     record Known(int points, int markTicks, float x, float y, float z, long told) {}
 
     static final Map<Integer, Known> KNOWN = new HashMap<>();
 
-    /** creatures just sniffed (entity id → until when they glow). */
     static final Map<Integer, Long> SNIFFED = new HashMap<>();
 
-    /** the fog's reach, now and last tick (eased), and a loud sound's flash of echo-sight. */
+    /** the fog's reach now and last tick, eased */
     private static float far = 4.0F;
     private static float farO = 4.0F;
     private static float echo;
 
-    /** the sight shader: on, or broken (never retried). */
+    /** never retried once broken */
     private static boolean shaderOn;
     private static boolean shaderFailed;
     private static java.lang.reflect.Field postEffectField;
 
-    /** how far into the warden's sight we are (eases in and out). */
     private static float amount;
     private static float amountO;
     private static int lastBeat = -1;
 
-    /** your own one-off animation counter, last tick (a boom or an emergence kicks your view). */
     private static int ownFx = -1;
 
-    // --- who's a warden ---
-
-    /** you, as a warden. */
     static boolean active() {
         Player me = Minecraft.getInstance().player;
         return me != null && WardenBehaviour.wardenPuppet(me);
     }
-
-    // --- what it's told ---
 
     public static void heard(WitchModNetwork.WardenHearPayload p) {
         Minecraft mc = Minecraft.getInstance();
@@ -83,23 +73,29 @@ public final class WardenSenses {
             return;
         }
         WardenFx.sound(mc, p);
-        // a loud sound close by is a flash of echo: the fog parts for a moment
+        // a loud sound close by parts the fog a little for a moment
         int weight = p.kind() & 3;
         double d = mc.player.distanceToSqr(p.x(), p.y(), p.z());
-        if (weight == WardenHearing.KIND_OBVIOUS && d < 144.0) {
-            echo = Math.max(echo, 1.0F - (float) Math.sqrt(d) / 14.0F);
+        if (weight == WardenHearing.KIND_OBVIOUS && d < 100.0) {
+            echo = Math.max(echo, 1.0F - (float) Math.sqrt(d) / 10.0F);
         }
     }
 
     public static void noticed(List<WitchModNetwork.WardenNotice> notices) {
         Minecraft mc = Minecraft.getInstance();
-        KNOWN.clear();
         if (mc.level == null) {
+            KNOWN.clear();
             return;
         }
         long now = mc.level.getGameTime();
+        Map<Integer, Known> was = new HashMap<>(KNOWN);
+        KNOWN.clear();
         for (WitchModNetwork.WardenNotice n : notices) {
             KNOWN.put(n.entity(), new Known(n.points(), n.markTicks(), n.x(), n.y(), n.z(), now));
+            Known before = was.get(n.entity());
+            if (n.markTicks() > 0 && (before == null || before.markTicks() <= 0) && active()) {
+                WardenFx.locked(mc, n.entity(), new net.minecraft.world.phys.Vec3(n.x(), n.y() - 0.9, n.z()));
+            }
         }
     }
 
@@ -108,7 +104,7 @@ public final class WardenSenses {
         if (mc.level == null) {
             return;
         }
-        // a full sniff shows them for a good while; one let go early, barely a moment
+        // a full sniff shows them a good while, an early release barely at all
         int show;
         try {
             show = p.range() >= com.oliver.witchmod.Config.PUPPETEER_WARDEN_SNIFF_MAX_RANGE.get() - 1.0E-3
@@ -122,9 +118,18 @@ public final class WardenSenses {
             SNIFFED.put(id, until);
         }
         WardenFx.sniff(mc, p);
+        float share;
+        try {
+            double lo = com.oliver.witchmod.Config.PUPPETEER_WARDEN_SNIFF_MIN_RANGE.get();
+            double hi = com.oliver.witchmod.Config.PUPPETEER_WARDEN_SNIFF_MAX_RANGE.get();
+            share = hi > lo ? Mth.clamp((float) ((p.range() - lo) / (hi - lo)), 0.0F, 1.0F) : 1.0F;
+        } catch (IllegalStateException e) {
+            share = 1.0F;
+        }
+        WardenSonar.sniff(new net.minecraft.world.phys.Vec3(p.x(), p.y(), p.z()),
+                net.minecraft.world.phys.Vec3.directionFromRotation(p.pitch(), p.yaw()), p.range(), p.angle(), share);
     }
 
-    /** the mark's ticks left on {@code id} (counted down since we were told), or 0. */
     static int markLeft(int id) {
         Known k = KNOWN.get(id);
         Minecraft mc = Minecraft.getInstance();
@@ -134,14 +139,11 @@ public final class WardenSenses {
         return (int) Math.max(0L, k.markTicks() - (mc.level.getGameTime() - k.told()));
     }
 
-    // --- glowing ---
-
-    /** for PuppetSenses.glowsForMe: what a warden picks out through everything. */
     public static boolean glows(Entity entity) {
         return outlineColour(entity) >= 0;
     }
 
-    /** for the team-colour mixin: the marked in red, the sniffed in teal; else -1 (a sound shows as footprints, not a glow). */
+    /** for the team colour mixin */
     public static int outlineColour(Entity entity) {
         if (!(entity instanceof LivingEntity) || !active() || entity == Minecraft.getInstance().player) {
             return -1;
@@ -154,10 +156,14 @@ public final class WardenSenses {
         if (SNIFFED.getOrDefault(id, 0L) > now) {
             return 0x2FFFD0;
         }
+        if (WardenSonar.ECHOED.getOrDefault(id, 0L) > now) {
+            return 0x60E0FF;
+        }
+        if (noticedEnough(id)) {
+            return 0x3F8CFF;  // given away enough, a faint blue
+        }
         return -1;
     }
-
-    // --- every tick ---
 
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
@@ -176,6 +182,7 @@ public final class WardenSenses {
             SNIFFED.values().removeIf(t -> t <= now);
             tickSight(mc);
             tickHeart(mc);
+            WardenAmbience.keep(mc);
             int fx = mc.player.getData(WitchModAttachments.PUPPET_WARDEN_FX);
             if (ownFx != -1 && fx != ownFx) {
                 switch (fx & 0xFF) {
@@ -190,7 +197,6 @@ public final class WardenSenses {
         tickShader(mc, amount > 0.0F && mc.level != null);
     }
 
-    /** the fog opens to the nearest living thing within sight radius (and a loud sound's echo), and eases there. */
     private static void tickSight(Minecraft mc) {
         Player me = mc.player;
         float blind;
@@ -206,27 +212,28 @@ public final class WardenSenses {
             under = 18.0F;
         }
         float target = blind;
+        sight = proximity(me);
         if (sight > 0.0F) {
+            // only for what you can sense, the fog mustnt give away someone you cant see
             for (Entity e : mc.level.getEntities(me, me.getBoundingBox().inflate(sight), e -> e instanceof LivingEntity l && l.isAlive()
-                    && !l.isSpectator())) {
+                    && !l.isSpectator() && sensed(me, e))) {
                 float d = me.distanceTo(e);
                 if (d <= sight) {
-                    // the closer, the clearer: just past them at the edge, wide open right on top of you
+                    // the closer, the clearer
                     float open = d + 2.5F + (sight - d) * 0.35F;
                     target = Math.max(target, open);
                 }
             }
         }
         if (WardenBehaviour.burrowed(me)) {
-            target = Math.max(target, under); // the ground hides you, not them
+            target = Math.max(target, under);  // the ground hides you, not them
         }
-        target += echo * 7.0F;
+        target += echo * 4.0F + WardenSonar.extraSight(0.0F);
         echo = Math.max(0.0F, echo - 0.07F);
         farO = far;
-        far += (target - far) * (target > far ? 0.25F : 0.08F); // opens quickly, closes slowly
+        far += (target - far) * (target > far ? 0.25F : 0.08F);  // opens fast, closes slow
     }
 
-    /** your own heartbeat, felt more than heard, at the pace of your mood. */
     private static void tickHeart(Minecraft mc) {
         Player me = mc.player;
         int delay = heartDelay(me.getData(WitchModAttachments.PUPPET_WARDEN_ANGER));
@@ -235,15 +242,17 @@ public final class WardenSenses {
             lastBeat = beat;
             float anger = Math.min(1.0F, me.getData(WitchModAttachments.PUPPET_WARDEN_ANGER) / 80.0F);
             mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.WARDEN_HEARTBEAT, 0.9F + anger * 0.2F, 0.55F + anger * 0.35F));
+            WardenSonar.heartbeat(me.position(), heartShare(me));  // the world about you shows, further the faster it races
+            WardenFx.heartbeat(mc, heartShare(me));
         }
     }
 
-    /** vanilla's heartbeat pace: every 40 ticks calm, down to every 10 when angry. */
+    /** vanilla's pace: every 40 ticks calm, down to 10 when angry */
     static int heartDelay(int anger) {
         return 40 - Mth.floor(Mth.clamp(anger / 80.0F, 0.0F, 1.0F) * 30.0F);
     }
 
-    /** 0..1: the beat, a quick lub-dub falling away, at {@code ticks} since the last one. */
+    /** a quick lub-dub falling away */
     static float pulse(float ticks, int delay) {
         float t = ticks / Math.max(1, delay);
         float lub = (float) Math.exp(-t * 9.0);
@@ -251,18 +260,43 @@ public final class WardenSenses {
         return Math.min(1.0F, lub + dub);
     }
 
-    // --- the shader ---
+    static boolean shaderRunning() {
+        return shaderOn && amount > 0.0F;
+    }
+
+    static PostChain sightChain() {
+        try {
+            if (postEffectField == null) {
+                postEffectField = net.minecraft.client.renderer.GameRenderer.class.getDeclaredField("postEffect");
+                postEffectField.setAccessible(true);
+            }
+            return postEffectField.get(Minecraft.getInstance().gameRenderer) instanceof PostChain chain
+                    && SIGHT.toString().equals(chain.getName()) ? chain : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    static float sightReach(float pt) {
+        float haze;
+        try {
+            haze = com.oliver.witchmod.Config.PUPPETEER_WARDEN_HAZE_RANGE.get().floatValue();
+        } catch (IllegalStateException e) {
+            haze = 12.0F;
+        }
+        return Math.max(Mth.lerp(pt, farO, far), haze * 0.75F);
+    }
 
     private static void tickShader(Minecraft mc, boolean want) {
-        want = want && ClientConfig.postShadersEnabled() && ClientConfig.screenShaderIntensity() > 0.0;
+        want = want && ClientConfig.postShadersEnabled() && ClientConfig.screenShaderIntensity() > 0.0 && !WardenSonar.broken();
         PostChain current = mc.gameRenderer.currentEffect();
         boolean ours = current != null && SIGHT.toString().equals(current.getName());
         if (want && !ours && !shaderFailed) {
             try {
-                mc.gameRenderer.loadEffect(SIGHT); // (taking over from any other effect while you're a warden)
+                mc.gameRenderer.loadEffect(SIGHT);  // takes over from any other effect while you're a warden
                 PostChain loaded = mc.gameRenderer.currentEffect();
                 shaderOn = loaded != null && SIGHT.toString().equals(loaded.getName());
-                shaderFailed = !shaderOn; // (vanilla logs a broken one and carries on: don't retry it every tick)
+                shaderFailed = !shaderOn;  // vanilla logs a broken one and carries on, dont retry every tick
             } catch (Throwable t) {
                 shaderFailed = true;
             }
@@ -274,7 +308,6 @@ public final class WardenSenses {
         }
     }
 
-    /** each frame, before the post pass: the shader's strength, its heartbeat glint and its mood. */
     @SubscribeEvent
     static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER || !shaderOn) {
@@ -293,28 +326,19 @@ public final class WardenSenses {
         }
         float strength = Mth.lerp(pt, amountO, amount) * (float) ClientConfig.screenShaderIntensity();
         try {
-            if (postEffectField == null) {
-                postEffectField = net.minecraft.client.renderer.GameRenderer.class.getDeclaredField("postEffect");
-                postEffectField.setAccessible(true);
-            }
-            if (postEffectField.get(mc.gameRenderer) instanceof PostChain chain && SIGHT.toString().equals(chain.getName())) {
+            PostChain chain = sightChain();
+            if (chain != null) {
                 chain.setUniform("Amount", strength);
                 chain.setUniform("Pulse", pulse);
                 chain.setUniform("Clock", (mc.player.tickCount + pt) / 20.0F % 3600.0F);
                 chain.setUniform("Rage", Mth.clamp(anger / 120.0F, 0.0F, 1.0F));
             }
         } catch (Throwable ignored) {
-            // the shader still runs at its defaults
+            // shader runs at its defaults
         }
     }
 
-    // --- the fog ---
-
-    /**
-     * the blindness: a heavy haze that starts at your face, so the world's only a dim outline a little way out (enough to
-     * find your way), clearing when something's near; the sky swallowed. with no haze configured it's a solid wall a few
-     * blocks out.
-     */
+    /** the blindness: a heavy haze from your face, so the world's a dim outline a bit beyond */
     @SubscribeEvent
     static void onFog(ViewportEvent.RenderFog event) {
         if (amount <= 0.0F || Minecraft.getInstance().player == null) {
@@ -335,10 +359,10 @@ public final class WardenSenses {
             blind = 4.0F;
             sight = 12.0F;
         }
-        // how far the fog's been opened (by someone close, an echo, being below ground): 0 shut .. 1 wide
+        // 0 shut .. 1 wide open
         float open = Mth.clamp((reach - blind) / Math.max(1.0F, sight + 2.5F - blind), 0.0F, 1.0F);
         float near = haze > 0.0F ? Mth.lerp(open, -0.45F * haze, reach * 0.15F) : reach * 0.15F;
-        float out = Math.max(haze, reach);
+        float out = Math.max(haze + WardenSonar.extraSight(pt), reach);
         boolean sky = event.getMode() == FogRenderer.FogMode.FOG_SKY;
         float end = Mth.lerp(ease, event.getFarPlaneDistance(), sky ? reach * 0.5F : out);
         float start = Mth.lerp(ease, event.getNearPlaneDistance(), sky ? 0.0F : near);
@@ -348,7 +372,6 @@ public final class WardenSenses {
         event.setCanceled(true);
     }
 
-    /** the fog's colour: the near-black of the deep dark, a touch of blue. */
     @SubscribeEvent
     static void onFogColour(ViewportEvent.ComputeFogColor event) {
         if (amount <= 0.0F) {
@@ -360,10 +383,7 @@ public final class WardenSenses {
         event.setBlue(Mth.lerp(ease, event.getBlue(), 0.035F));
     }
 
-    /**
-     * creatures you haven't sensed aren't seen at all — out in the haze, only what's close (that the fog opens for), what
-     * you've marked or what you've just sniffed shows. (their footprints and sounds still do.)
-     */
+    /** creatures you havent sensed arent drawn at all */
     @SubscribeEvent
     static void onRenderLiving(net.neoforged.neoforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
         Minecraft mc = Minecraft.getInstance();
@@ -371,7 +391,7 @@ public final class WardenSenses {
             return;
         }
         LivingEntity e = event.getEntity();
-        Player owner = PuppetDummies.ownerOf(e); // a puppet's model: the player inside it
+        Player owner = PuppetDummies.ownerOf(e);
         Entity who = owner != null ? owner : e;
         if (who == mc.player || sensed(mc.player, who)) {
             return;
@@ -379,19 +399,42 @@ public final class WardenSenses {
         event.setCanceled(true);
     }
 
-    /** close enough that the fog opens for them, marked, or just sniffed. */
-    private static boolean sensed(Player me, Entity who) {
-        double sight;
-        try {
-            sight = com.oliver.witchmod.Config.PUPPETEER_WARDEN_SIGHT_RADIUS.get();
-        } catch (IllegalStateException e) {
-            sight = 12.0;
-        }
-        return who.distanceToSqr(me) <= sight * sight || markLeft(who.getId()) > 0
-                || SNIFFED.getOrDefault(who.getId(), 0L) > me.level().getGameTime();
+    /** the total score of everything near you, as the server says */
+    static float heartShare(Player me) {
+        return Mth.clamp(me.getData(WitchModAttachments.PUPPET_WARDEN_ANGER) / 80.0F, 0.0F, 1.0F);
     }
 
-    /** for the sky mixin: no sky at all (as under Darkness). */
+    static float proximity(Player me) {
+        try {
+            return (float) (com.oliver.witchmod.Config.PUPPETEER_WARDEN_SIGHT_RADIUS.get()
+                    + com.oliver.witchmod.Config.PUPPETEER_WARDEN_HEART_SIGHT_BONUS.get() * heartShare(me));
+        } catch (IllegalStateException e) {
+            return 3.5F;
+        }
+    }
+
+    static boolean noticedEnough(int id) {
+        Known k = KNOWN.get(id);
+        if (k == null) {
+            return false;
+        }
+        try {
+            return k.points() >= com.oliver.witchmod.Config.PUPPETEER_WARDEN_VISIBLE_POINTS.get();
+        } catch (IllegalStateException e) {
+            return k.points() >= 3;
+        }
+    }
+
+    /** right up close, enough points, marked, sniffed or echoed */
+    static boolean sensed(Player me, Entity who) {
+        float near = proximity(me);
+        long now = me.level().getGameTime();
+        int id = who.getId();
+        return who.distanceToSqr(me) <= near * near || noticedEnough(id) || markLeft(id) > 0
+                || SNIFFED.getOrDefault(id, 0L) > now || WardenSonar.ECHOED.getOrDefault(id, 0L) > now;
+    }
+
+    /** for the sky mixin, no sky at all like under darkness */
     public static boolean blocksSky() {
         return amount > 0.5F;
     }

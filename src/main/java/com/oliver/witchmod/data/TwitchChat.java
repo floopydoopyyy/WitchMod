@@ -16,7 +16,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** chat blessing's fake-twitch pool ({@code data/witchmod/text/twitch_chat.json}, /reload-able), keyed category → lines. */
+/** the chat blessing's fake twitch lines from twitch_chat.json */
 public final class TwitchChat extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "twitch_chat");
@@ -38,7 +38,7 @@ public final class TwitchChat extends SimpleJsonResourceReloadListener {
         Map<String, List<String>> loaded = new HashMap<>();
         element.getAsJsonObject().entrySet().forEach(entry -> {
             if (entry.getKey().startsWith("_") || !entry.getValue().isJsonArray()) {
-                return; // skip _comment and non-arrays
+                return;  // skip _comment and non-arrays
             }
             List<String> lines = new ArrayList<>();
             entry.getValue().getAsJsonArray().forEach(e -> {
@@ -53,7 +53,6 @@ public final class TwitchChat extends SimpleJsonResourceReloadListener {
         categories = Map.copyOf(loaded);
     }
 
-    /** a random line from {@code category}, else {@code generic}, else null. */
     public static String pick(String category, RandomSource random) {
         List<String> lines = categories.get(category);
         if (lines == null || lines.isEmpty()) {
@@ -65,10 +64,7 @@ public final class TwitchChat extends SimpleJsonResourceReloadListener {
         return lines.get(random.nextInt(lines.size()));
     }
 
-    /**
-     * the entry at {@code index} of {@code category} (NO generic fallback) — for indexed template/fragment
-     * lists like the 8 compass directions, or a single-entry template at index 0. null if absent/out of range.
-     */
+    /** no generic fallback, for indexed templates */
     public static String at(String category, int index) {
         List<String> lines = categories.get(category);
         return lines != null && index >= 0 && index < lines.size() ? lines.get(index) : null;

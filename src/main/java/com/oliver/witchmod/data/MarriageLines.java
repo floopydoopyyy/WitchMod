@@ -17,7 +17,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** cutaway gag's marriage lines ({@code data/witchmod/text/marriage.json}, /reload-able); {v}=victim, {s}=spouse. */
+/** the cutaway marriage lines from marriage.json. {v} victim, {s} spouse */
 public final class MarriageLines extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "marriage");
@@ -56,7 +56,6 @@ public final class MarriageLines extends SimpleJsonResourceReloadListener {
         lines = Map.copyOf(parsed);
     }
 
-    /** a random line for {@code key}, or {@code fallback} if missing/empty. */
     public static String pick(String key, RandomSource random, String fallback) {
         List<String> bucket = lines.get(key);
         return bucket == null || bucket.isEmpty() ? fallback : bucket.get(random.nextInt(bucket.size()));

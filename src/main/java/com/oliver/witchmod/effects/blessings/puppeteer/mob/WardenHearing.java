@@ -40,30 +40,22 @@ import com.oliver.witchmod.Config;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 import com.oliver.witchmod.data.WitchModAttachments;
-import com.oliver.witchmod.effects.blessings.puppeteer.PuppetType;
 import com.oliver.witchmod.network.WitchModNetwork;
 
 /**
- * puppeteer (warden): how it hunts by ear. every vibration a real warden could hear (vanilla's warden_can_listen game
- * events, muffled by sneaking and wool the same way) within puppeteerWardenHearingRadius reaches the puppet: it SEES the
- * sound (WardenFx draws it, through its fog), and whoever made it gives themselves away — subtle sounds (walking,
- * landing, swimming) a point, obvious ones (sprinting, eating, shooting, breaking, doors and chests) two. at
- * puppeteerWardenMarkPoints they're MARKED: red for the warden at any distance, a countdown on their own screen that
- * every further sound tops up (it runs down faster while they're out of the warden's sight), extra damage. quiet
- * creatures lose their points over time; a mark that runs out forgets them entirely. once an action has given points,
- * that same action is in GRACE for a random 1-5s (other actions still count). setting off a sculk sensor it can hear is
- * a point of its own; a shrieker going off marks everyone near it; hitting the warden, or walking into it, marks you.
+ * how the warden hunts by ear. every vibration a real warden would hear makes the warden see it, and whoever made it
+ * gives points away, loud stuff more. enough points and they're marked: red at any distance, a countdown on their
+ * screen. points fade when quiet, marks fade faster when they're out of sight or far off
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class WardenHearing {
     private WardenHearing() {}
 
-    /** one creature as a warden knows it. */
     static final class Notice {
         int points;
-        /** each action (a game event; a sprinting step apart from a walking one) → until when it gives no more points. */
+        /** each action -> until when it gives no more points, so spamming one thing doesnt rack up */
         final Map<String, Long> grace = new HashMap<>();
-        /** out of sight, the mark runs down faster: the part-tick owed. */
+        /** the part tick owed on the faster hidden decay */
         float hiddenDebt;
         long lastShown = Long.MIN_VALUE / 2;
         long lastHeard;
@@ -71,33 +63,28 @@ public final class WardenHearing {
         int entityId = -1;
     }
 
-    /** warden puppet → creature → what it knows of them. */
     private static final Map<UUID, Map<UUID, Notice>> NOTICES = EffectState.sessionConcurrent("puppeteer/warden/notices");
 
-    /** warden puppet → when its tendrils last twitched / it last made its listening sound / last roared at a mark. */
     private static final Map<UUID, Long> LAST_TWITCH = EffectState.sessionConcurrent("puppeteer/warden/last_twitch");
     private static final Map<UUID, Long> LAST_LISTEN = EffectState.sessionConcurrent("puppeteer/warden/last_listen");
     private static final Map<UUID, Long> LAST_ROAR = EffectState.sessionConcurrent("puppeteer/warden/last_roar");
 
-    /** sounds with no one behind them (a dispenser, a falling block), shown at most this often per spot. */
+    /** sourceless sounds, shown at most this often per spot */
     private static final Map<Long, Long> SOURCELESS = new ConcurrentHashMap<>();
 
-    /** players last told they're being hunted (so they can be told when it's over). */
+    /** so they can be told when it's over */
     private static final Set<UUID> HUNTED = EffectState.sessionSet("puppeteer/warden/hunted");
 
-    // what the client's sound marks mean (WardenFx): the weight, and flags
+    // what the client's sound marks mean: the weight, and flags
     public static final int KIND_SOURCELESS = 0;
     public static final int KIND_SUBTLE = 1;
     public static final int KIND_OBVIOUS = 2;
     public static final int FLAG_MARKED = 4;
     public static final int FLAG_STEP = 8;
-    /** the sound gave points (only those send a bead of light to the warden). */
+    /** only those send a bead of light to the warden */
     public static final int FLAG_COUNTED = 16;
 
-    /**
-     * obvious: loud, deliberate things. (a sprinting step is obvious too.) by key — GameEvent is a record of just its
-     * radius, so two events of the same radius are equal() and can't be told apart by value.
-     */
+    /** obvious: loud deliberate stuff, sprinting too. by key since gameevent's a registry */
     private static final Set<ResourceKey<GameEvent>> OBVIOUS = Set.of(
             GameEvent.EAT.key(), GameEvent.DRINK.key(), GameEvent.PROJECTILE_SHOOT.key(),
             GameEvent.BLOCK_DESTROY.key(), GameEvent.BLOCK_PLACE.key(), GameEvent.BLOCK_OPEN.key(),
@@ -108,13 +95,12 @@ public final class WardenHearing {
             GameEvent.TELEPORT.key(), GameEvent.FLUID_PLACE.key(), GameEvent.FLUID_PICKUP.key(),
             GameEvent.ENTITY_ACTION.key());
 
-    // --- reading it -----------------------------------------------------------------------------------
+    // reading it
 
     private static Map<UUID, Notice> notices(Player warden) {
         return NOTICES.computeIfAbsent(warden.getUUID(), k -> new ConcurrentHashMap<>());
     }
 
-    /** whether {@code warden} has marked {@code who} right now. */
     public static boolean marked(Player warden, @Nullable Entity who) {
         if (who == null) {
             return false;
@@ -124,13 +110,13 @@ public final class WardenHearing {
         return n != null && n.markedUntil > warden.level().getGameTime();
     }
 
-    /** something a warden takes notice of: a living creature, not itself, not one of its kind, not a ghost or a builder. */
+    /** living, not itself, not its own kind, not a ghost */
     public static boolean noticeable(Player warden, @Nullable Entity e) {
         return e instanceof LivingEntity l && l != warden && l.isAlive() && !l.isSpectator() && !(l instanceof ArmorStand)
                 && !(l instanceof Warden) && !(l instanceof Player p && (p.isCreative() || WardenBehaviour.wardenPuppet(p)));
     }
 
-    // --- hearing ---------------------------------------------------------------------------------------
+    // hearing
 
     @SubscribeEvent
     static void onGameEvent(VanillaGameEvent event) {
@@ -146,13 +132,13 @@ public final class WardenHearing {
             return;
         }
         Entity cause = event.getCause();
-        // muffled, as for a real warden: sneaking past (steps, landings...), or something that deadens its own sound
+        // muffled like for a real warden: sneaking, or wool
         if (cause != null && (cause.dampensVibrations()
                 || (cause.isSteppingCarefully() && heard.is(GameEventTags.IGNORE_VIBRATIONS_SNEAKING)))) {
             return;
         }
         Vec3 pos = event.getEventPosition();
-        // a projectile's flight is its shooter's — but where it LANDS gives no one away (a thrown decoy works)
+        // a projectile's flight is its shooter's, but where it lands gives nobody away (decoys work)
         boolean decoy = heard.is(GameEvent.PROJECTILE_LAND.key());
         Entity source = cause instanceof Projectile shot && shot.getOwner() != null ? shot.getOwner() : cause;
         double radius;
@@ -169,13 +155,12 @@ public final class WardenHearing {
             }
             boolean step = heard.is(GameEvent.STEP.key());
             boolean sprinting = step && source != null && source.isSprinting();
-            int weight = heard.unwrapKey().map(OBVIOUS::contains).orElse(false) || sprinting ? 2 : 1;
+            int weight = heard.unwrapKey().map(OBVIOUS::contains).orElse(false) || sprinting ? KIND_OBVIOUS : KIND_SUBTLE;
             String action = heard.unwrapKey().map(k -> k.location().getPath()).orElse("?") + (sprinting ? "/sprint" : "");
             hear(warden, level, pos, decoy ? null : source, weight, step, action);
         }
     }
 
-    /** a sculk shrieker went off near a warden: everyone close to it is marked at once. */
     private static void shrieker(ServerLevel level, Vec3 pos) {
         double reach = Config.PUPPETEER_WARDEN_SHRIEKER_REACH.get();
         double radius = Config.PUPPETEER_WARDEN_SHRIEKER_RADIUS.get();
@@ -193,7 +178,7 @@ public final class WardenHearing {
         }
     }
 
-    /** vanilla's wool check: a vibration's blocked if wool lies across every way from it to the listener. */
+    /** vanilla's wool check */
     private static boolean occluded(ServerLevel level, Vec3 from, Vec3 to) {
         Vec3 a = new Vec3(Mth.floor(from.x) + 0.5, Mth.floor(from.y) + 0.5, Mth.floor(from.z) + 0.5);
         Vec3 b = new Vec3(Mth.floor(to.x) + 0.5, Mth.floor(to.y) + 0.5, Mth.floor(to.z) + 0.5);
@@ -207,12 +192,11 @@ public final class WardenHearing {
         return true;
     }
 
-    /** {@code warden} hears something at {@code pos}: it sees it, and whoever made it gives themselves away. */
     private static void hear(ServerPlayer warden, ServerLevel level, Vec3 pos, @Nullable Entity source, int weight, boolean step,
                              String action) {
         long now = level.getGameTime();
         if (!noticeable(warden, source)) {
-            // no one to blame (or no one it cares about): just the sound, now and then per spot
+            // nobody to blame, just the sound now and then per spot
             long key = net.minecraft.core.BlockPos.containing(pos).asLong() ^ warden.getUUID().getLeastSignificantBits();
             Long last = SOURCELESS.get(key);
             if (last == null || now - last >= 8) {
@@ -227,16 +211,19 @@ public final class WardenHearing {
         Notice n = notices(warden).computeIfAbsent(source.getUUID(), k -> new Notice());
         n.entityId = source.getId();
         boolean obvious = weight >= 2;
-        // the grace: an action that just gave points can't give more for a while (others still can)
+        // the grace: an action that just gave points cant give more for a while
         boolean counts = n.grace.getOrDefault(action, Long.MIN_VALUE) <= now;
         if (counts) {
             int lo = Config.PUPPETEER_WARDEN_GRACE_MIN_TICKS.get();
             int hi = Math.max(lo, Config.PUPPETEER_WARDEN_GRACE_MAX_TICKS.get());
             n.grace.put(action, now + lo + level.random.nextInt(hi - lo + 1));
-            addPoints(warden, (LivingEntity) source, n, weight);
+            int points = obvious ? Config.PUPPETEER_WARDEN_OBVIOUS_POINTS.get() : Config.PUPPETEER_WARDEN_SUBTLE_POINTS.get();
+            if (points > 0) {
+                addPoints(warden, (LivingEntity) source, n, points);
+            }
             react(warden, level, now);
         }
-        // every sound shows (rate-limited per creature, so a walk is a trail of footfalls, not a blur)
+        // every sound shows, rate limited so a walk's a trail not a blur
         if (counts || step || now - n.lastShown >= 5) {
             n.lastShown = now;
             int kind = (obvious ? KIND_OBVIOUS : KIND_SUBTLE) | (n.markedUntil > now ? FLAG_MARKED : 0) | (step ? FLAG_STEP : 0)
@@ -249,7 +236,6 @@ public final class WardenHearing {
         PacketDistributor.sendToPlayer(warden, new WitchModNetwork.WardenHearPayload(pos.x, pos.y, pos.z, entityId, kind));
     }
 
-    /** a sound that counts: its tendrils twitch, and now and then it makes its listening sound (everyone near hears it). */
     private static void react(ServerPlayer warden, ServerLevel level, long now) {
         if (now - LAST_TWITCH.getOrDefault(warden.getUUID(), Long.MIN_VALUE / 2) >= 12) {
             LAST_TWITCH.put(warden.getUUID(), now);
@@ -263,7 +249,6 @@ public final class WardenHearing {
         }
     }
 
-    /** {@code who} gives {@code amount} points away to {@code warden} (a sound, a sniff, it surfacing beside them). */
     public static void addPoints(ServerPlayer warden, LivingEntity who, int amount) {
         if (!noticeable(warden, who)) {
             return;
@@ -277,7 +262,7 @@ public final class WardenHearing {
         long now = warden.level().getGameTime();
         n.lastHeard = now;
         if (n.markedUntil > now) {
-            // already marked: every sound tops the countdown up
+            // already marked, every sound tops the countdown up
             n.markedUntil = Math.min(now + Config.PUPPETEER_WARDEN_MARK_MAX_TICKS.get(),
                     n.markedUntil + (long) amount * Config.PUPPETEER_WARDEN_MARK_EXTEND_TICKS.get());
             return;
@@ -285,7 +270,7 @@ public final class WardenHearing {
         int was = n.points;
         int next = n.points + amount;
         if (who instanceof Player && WardenBehaviour.burrowed(warden)) {
-            next = Math.min(next, Math.max(was, Config.PUPPETEER_WARDEN_BURROW_POINT_CAP.get())); // below ground it can't be sure
+            next = Math.min(next, Math.max(was, Config.PUPPETEER_WARDEN_BURROW_POINT_CAP.get()));  // below ground it cant be sure
         }
         n.points = next;
         if (n.points >= Config.PUPPETEER_WARDEN_MARK_POINTS.get()) {
@@ -293,10 +278,7 @@ public final class WardenHearing {
         }
     }
 
-    /**
-     * straight to marked (a shrieker went off by them, they hit the warden, they walked into it) — or, if it's already
-     * marked them, a fresh full mark. (a player still can't pass the cap while the warden's below ground.)
-     */
+    /** straight to marked (shrieker, hit the warden, walked into it) */
     public static void markNow(ServerPlayer warden, LivingEntity who) {
         if (!noticeable(warden, who)) {
             return;
@@ -320,7 +302,7 @@ public final class WardenHearing {
         mark(warden, who, n, now);
     }
 
-    /** a marked creature's mark back to its full length (a sniff caught it again), however quiet it's been. */
+    /** a sniff caught them again */
     public static void renewMark(ServerPlayer warden, LivingEntity who) {
         Map<UUID, Notice> known = NOTICES.get(warden.getUUID());
         Notice n = known == null ? null : known.get(who.getUUID());
@@ -335,13 +317,12 @@ public final class WardenHearing {
         }
     }
 
-    /** marked: red for the warden at any distance, a countdown on their screen — and the first in a while is roared at. */
     private static void mark(ServerPlayer warden, LivingEntity who, Notice n, long now) {
         n.markedUntil = now + Config.PUPPETEER_WARDEN_MARK_TICKS.get();
         ServerLevel level = warden.serverLevel();
         level.playSound(null, warden.getX(), warden.getY(), warden.getZ(), SoundEvents.WARDEN_ANGRY, SoundSource.HOSTILE, 1.5F, 1.0F);
         if (who instanceof ServerPlayer hunted) {
-            sendHunted(hunted, true); // at once: the sting, the red edge, the countdown
+            sendHunted(hunted, true);  // at once: the sting, the red edge, the countdown
         }
         if (Config.PUPPETEER_WARDEN_ROAR_ON_MARK.get()
                 && now - LAST_ROAR.getOrDefault(warden.getUUID(), Long.MIN_VALUE / 2) >= 400) {
@@ -351,9 +332,8 @@ public final class WardenHearing {
         }
     }
 
-    // --- keeping it up to date ------------------------------------------------------------------------
+    // keeping it up to date
 
-    /** every tick, per warden puppet: points fade from the quiet, marks run out; every half second the client's told. */
     public static void tick(ServerPlayer warden) {
         Map<UUID, Notice> known = NOTICES.get(warden.getUUID());
         if (known == null) {
@@ -363,7 +343,7 @@ public final class WardenHearing {
         int decay = Config.PUPPETEER_WARDEN_POINT_DECAY_TICKS.get();
         known.values().removeIf(n -> {
             if (n.markedUntil > 0 && n.markedUntil <= now) {
-                return true; // the mark ran out: lost them
+                return true;  // the mark ran out, lost them
             }
             if (n.markedUntil <= now && n.points > 0 && now - n.lastHeard >= decay) {
                 n.points--;
@@ -372,21 +352,28 @@ public final class WardenHearing {
             return n.points <= 0 && n.markedUntil <= now && now - n.lastShown > 40;
         });
         if (warden.tickCount % 5 == 0) {
-            // out of its sight, a mark runs down faster
-            float faster = Config.PUPPETEER_WARDEN_MARK_HIDDEN_DECAY.get().floatValue() * 5.0F;
+            // out of sight it runs down faster, and faster the further off
+            float hidden = Config.PUPPETEER_WARDEN_MARK_HIDDEN_DECAY.get().floatValue();
+            double near = Config.PUPPETEER_WARDEN_MARK_NEAR.get();
+            double far = Math.max(near + 1.0, Config.PUPPETEER_WARDEN_MARK_FAR.get());
+            float farDecay = Config.PUPPETEER_WARDEN_MARK_FAR_DECAY.get().floatValue();
             ServerLevel level = warden.serverLevel();
             for (Map.Entry<UUID, Notice> e : known.entrySet()) {
                 Notice n = e.getValue();
-                if (n.markedUntil <= now || faster <= 0.0F) {
+                if (n.markedUntil <= now) {
                     continue;
                 }
                 Entity who = level.getEntity(e.getKey());
-                if (who == null || !warden.hasLineOfSight(who)) {
-                    n.hiddenDebt += faster;
-                    long whole = (long) n.hiddenDebt;
-                    n.markedUntil -= whole;
-                    n.hiddenDebt -= whole;
+                float extra = who == null || !warden.hasLineOfSight(who) ? hidden : 0.0F;
+                double dist = who == null ? far : Math.sqrt(who.distanceToSqr(warden));
+                extra += farDecay * (float) Mth.clamp((dist - near) / (far - near), 0.0, 1.0);
+                if (extra <= 0.0F) {
+                    continue;
                 }
+                n.hiddenDebt += extra * 5.0F;
+                long whole = (long) n.hiddenDebt;
+                n.markedUntil -= whole;
+                n.hiddenDebt -= whole;
             }
         }
         if (warden.tickCount % 10 != 0) {
@@ -395,37 +382,45 @@ public final class WardenHearing {
         ServerLevel level = warden.serverLevel();
         List<WitchModNetwork.WardenNotice> out = new ArrayList<>();
         int marks = 0;
-        int most = 0;
+        int score = 0;
+        int need = Config.PUPPETEER_WARDEN_MARK_POINTS.get();
+        double heart = Config.PUPPETEER_WARDEN_HEART_RADIUS.get();
         for (Map.Entry<UUID, Notice> e : known.entrySet()) {
             Notice n = e.getValue();
             Entity who = level.getEntity(e.getKey());
             if (who != null && !who.isAlive()) {
-                known.remove(e.getKey()); // dead: nothing left to hunt
+                known.remove(e.getKey());  // dead, nothing left to hunt
                 continue;
             }
             if (who == null) {
-                continue; // elsewhere (another dimension, unloaded): nothing to show
+                continue;  // elsewhere, nothing to show
             }
             n.entityId = who.getId();
             int left = (int) Math.max(0L, n.markedUntil - now);
             if (left > 0) {
                 marks++;
             }
-            most = Math.max(most, n.points);
+            if (who.distanceToSqr(warden) <= heart * heart) {
+                score += left > 0 ? need : n.points;
+            }
             if (n.points > 0 || left > 0) {
                 out.add(new WitchModNetwork.WardenNotice(who.getId(), n.points, left,
                         (float) who.getX(), (float) (who.getY() + who.getBbHeight() * 0.5), (float) who.getZ()));
             }
         }
         PacketDistributor.sendToPlayer(warden, new WitchModNetwork.WardenNoticesPayload(out));
-        // its mood follows the hunt (vanilla's anger scale: 40 agitated, 80 angry) — the heartbeat, the glow
-        int anger = marks > 0 ? Math.min(150, 80 + 15 * (marks - 1) + 10) : Math.min(79, most * 25);
+        // the heart follows the total points of everything near, marked ones count in full
+        int full = Math.max(1, Config.PUPPETEER_WARDEN_HEART_FULL_POINTS.get());
+        int anger = Math.min(150, Math.round(score * 80.0F / full));
+        if (marks > 0) {
+            anger = Math.max(anger, Math.min(150, 80 + 15 * (marks - 1)));
+        }
         if (anger != warden.getData(WitchModAttachments.PUPPET_WARDEN_ANGER)) {
             warden.setData(WitchModAttachments.PUPPET_WARDEN_ANGER, anger);
         }
     }
 
-    /** every half second: each hunted player's own view of it — their points and their mark's countdown (the worst of it). */
+    /** every half second each hunted player gets their own view of it */
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         if (event.getServer().getTickCount() % 10 != 0 || (NOTICES.isEmpty() && HUNTED.isEmpty())) {
@@ -468,7 +463,6 @@ public final class WardenHearing {
         HUNTED.addAll(still);
     }
 
-    /** tell {@code hunted} where they stand right away (just marked: {@code fresh} plays the sting). */
     private static void sendHunted(ServerPlayer hunted, boolean fresh) {
         int points = 0;
         int left = 0;
@@ -485,7 +479,6 @@ public final class WardenHearing {
                 Config.PUPPETEER_WARDEN_MARK_MAX_TICKS.get(), fresh));
     }
 
-    /** the warden puppet's gone (stepped out, logged off): everything it knew goes with it. */
     public static void forget(Player warden) {
         NOTICES.remove(warden.getUUID());
         LAST_TWITCH.remove(warden.getUUID());

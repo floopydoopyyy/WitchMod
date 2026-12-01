@@ -25,7 +25,7 @@ import com.oliver.witchmod.data.SpellSequences;
 import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.data.WitchModRegistries;
 
-/** forwards your own active curses onto another player when clicked. single-use. */
+/** hands your own curses to someone else. single use, no refunds */
 public final class ItemEffigy extends Item {
     public ItemEffigy(Properties properties) {
         super(properties);
@@ -41,7 +41,6 @@ public final class ItemEffigy extends Item {
         if (player.level().isClientSide() || !(player instanceof ServerPlayer caster) || caster == interactionTarget) {
             return InteractionResult.PASS;
         }
-        // only forwards onto another player.
         if (!(interactionTarget instanceof ServerPlayer)) {
             return InteractionResult.PASS;
         }
@@ -69,8 +68,7 @@ public final class ItemEffigy extends Item {
             return InteractionResult.FAIL;
         }
 
-        // lift the curses off the caster NOW; they stream across and land on the victim at the end of the
-        // short SpellSequences.effigy animation.
+        // lifted off you now, they stream across and land at the end of the animation
         for (Holder.Reference<Effect> holder : curses) {
             EffectManager.remove(caster, holder);
         }

@@ -27,15 +27,16 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.Lunges.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.PuppetControls.*;
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
-/** puppeteer: the goat puppet. */
+/**
+ * the goat. charge a ram that does no damage but launches whatever it hits absurdly far. screaming goats also get a
+ * shriek on left click, basically a sonic boom
+ */
 public final class GoatBehaviour implements PuppetBehaviour {
     public static final GoatBehaviour INSTANCE = new GoatBehaviour();
 
     private GoatBehaviour() {}
 
-    // --- goat ---------------------------------------------------------------------------------------
-
-    /** a ram's power as 0..1 → its share of the full speed / length / knockback (a tap is about a third). */
+    /** a tap is about a third */
     private static double ramShare(Player player) {
         return 0.33 + 0.67 * Mth.clamp(player.getData(WitchModAttachments.PUPPET_DASH_POWER) / 100.0, 0.0, 1.0);
     }
@@ -48,7 +49,6 @@ public final class GoatBehaviour implements PuppetBehaviour {
         return Config.PUPPETEER_GOAT_RAM_SPEED.get() * ramShare(player);
     }
 
-    /** goat upkeep: the ram's charge (right-click) or a screaming goat's shriek (left-click), the ram itself, the slow. */
     private static void tickGoat(ServerPlayer player, PuppetType type) {
         boolean shrieking = type == PuppetType.SCREAMING_GOAT && ATTACK_HELD.contains(player.getUUID());
         if (shrieking) {
@@ -69,7 +69,6 @@ public final class GoatBehaviour implements PuppetBehaviour {
         chargeSlow(player);
     }
 
-    /** goat: let go of the ram — off it goes (your client drives it, scaled by the charge: PUPPET_DASH_POWER). */
     private static void goatRam(ServerPlayer player, PuppetType type, int charge) {
         if (charge < 5 || !ready(player) || LUNGES.containsKey(player.getUUID())) {
             return;
@@ -83,7 +82,7 @@ public final class GoatBehaviour implements PuppetBehaviour {
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.GOAT_STEP, SoundSource.PLAYERS, 1.0F, 0.7F);
     }
 
-    /** the ram connects: no damage at all — just an absurd launch the way you were going. it stops the ram. */
+    /** no damage at all, just an absurd launch */
     private static void tickRam(ServerPlayer player, PuppetType type) {
         Vec3 look = player.getLookAngle();
         Vec3 dir = new Vec3(look.x, 0.0, look.z);
@@ -103,11 +102,7 @@ public final class GoatBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * screaming goat: let go of a FULLY charged shriek — a warden-style sonic boom straight down your aim that goes
-     * through walls, does no damage, and blasts everything in its path away with one insanely high knockback, to the
-     * goat's own scream.
-     */
+    /** a full charge only, warden style down your aim */
     private static void goatShriek(ServerPlayer player, int charge) {
         if (charge < Config.PUPPETEER_GOAT_SHRIEK_CHARGE_TICKS.get() || !ready2(player)) {
             return;
@@ -127,7 +122,7 @@ public final class GoatBehaviour implements PuppetBehaviour {
             Vec3 to = e.getBoundingBox().getCenter().subtract(eye);
             double along = to.dot(dir);
             if (along < 0.0 || along > range || to.subtract(dir.scale(along)).lengthSqr() > 2.25) {
-                continue; // not in the blast's path
+                continue;
             }
             e.setDeltaMovement(dir.x * kb, Math.max(0.6, dir.y * kb + 0.6), dir.z * kb);
             e.hurtMarked = true;
@@ -144,7 +139,6 @@ public final class GoatBehaviour implements PuppetBehaviour {
         tickGoat(player, type);
     }
 
-    /** the goat lowers its head with its own wind-up call. */
     @Override
     public void chargeStarted(ServerPlayer player, PuppetType type) {
         player.serverLevel().playSound(null, player.blockPosition(), type == PuppetType.SCREAMING_GOAT
@@ -161,7 +155,6 @@ public final class GoatBehaviour implements PuppetBehaviour {
         tickRam(player, type);
     }
 
-    /** a screaming goat's left-click is its shriek — no melee. */
     @Override
     public boolean blocksMelee(Player player, PuppetType type, Entity target) {
         return type == PuppetType.SCREAMING_GOAT;
@@ -172,13 +165,12 @@ public final class GoatBehaviour implements PuppetBehaviour {
         return type != PuppetType.SCREAMING_GOAT;
     }
 
-    /** goats shrug off falls (vanilla: 10 blocks less fall damage). */
+    /** vanilla: 10 blocks less fall damage */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         EffectUtil.addModifier(player, Attributes.SAFE_FALL_DISTANCE, HorseBehaviour.HORSE_FALL_ID, 10.0, AttributeModifier.Operation.ADD_VALUE);
     }
 
-    /** a screaming goat holds left-click to charge its shriek. */
     @Override
     public boolean holdsAttack(PuppetType type) {
         return type == PuppetType.SCREAMING_GOAT;
@@ -189,7 +181,6 @@ public final class GoatBehaviour implements PuppetBehaviour {
         goatShriek(player, charge);
     }
 
-    /** the ram — and a screaming goat's shriek on a held left-click. */
     @Override
     public void controls(Player player, PuppetType type, PuppetControls out) {
         out.addMove(player, type);

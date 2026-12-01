@@ -16,24 +16,17 @@ import net.minecraft.sounds.SoundSource;
 import java.util.UUID;
 import com.oliver.witchmod.data.WitchModSounds;
 
-/**
- * every time you talk, the whole server hears a crowd laugh/cheer. Utterly pointless beyond that — which is the joke. The reaction (a random pick of the 5
- * supplied laugh/cheer OGGs) is played server-wide, per-listener, from
- * the chat hook, on a short cooldown so rapid chat
- * doesn't stack the crowd.
- */
+/** every time you talk the whole server hears a crowd laugh. utterly pointless otherwise, which is the joke */
 public final class BlessingLaughTrack extends Effect {
     public BlessingLaughTrack() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 21, () -> Items.COCOA_BEANS);
     }
 
-    /** you find out the first time your chat gets a laugh (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
     }
 
-    /** player uuid -> game tick their next laugh-track reaction is allowed. */
     private static final Map<UUID, Long> COOLDOWN = EffectState.saved("laugh_track/cooldown", Codec.LONG);
 
     @Override
@@ -41,7 +34,7 @@ public final class BlessingLaughTrack extends Effect {
         trigger(self);
     }
 
-    /** a server-wide crowd reaction for the speaker, on the shared cooldown — also used by yap's comedic_timing. */
+    /** also used by yap's comedy synergy */
     public static void trigger(ServerPlayer speaker) {
         long now = speaker.serverLevel().getGameTime();
         Long ready = COOLDOWN.get(speaker.getUUID());
@@ -49,7 +42,7 @@ public final class BlessingLaughTrack extends Effect {
             return;
         }
         COOLDOWN.put(speaker.getUUID(), now + Config.LAUGHTRACK_COOLDOWN.get());
-        // mostly laughs, the odd cheer. sent per listener, so it's a global "tv laugh track", not positional
+        // mostly laughs, the odd cheer. per listener so it's a tv laugh track, not positional
         var sound = speaker.getRandom().nextDouble() < Config.LAUGHTRACK_CHEER_CHANCE.get()
                 ? WitchModSounds.LAUGHTRACK_CHEER.get()
                 : WitchModSounds.LAUGHTRACK_LAUGH.get();

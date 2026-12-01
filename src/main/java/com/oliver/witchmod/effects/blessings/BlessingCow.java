@@ -18,17 +18,15 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
 /**
- * you're a cow now (sacrificial item LEATHER). Right-clicking nothing with an empty bucket milks YOURSELF into
- * a milk bucket, and other players can milk you the same way (right-click you with an empty bucket). That's the
- * whole blessing — no other use. The milking is handled in the hooks below (a right-click-item hook
- * for self-milking and an entity-interact hook for being milked).
+ * you're a cow now. empty bucket on nothing milks yourself, and other people can milk you too. that's it, that's the
+ * blessing
  */
 public final class BlessingCow extends Effect {
     public BlessingCow() {
         super(EffectCategory.BLESSING, EffectCostTier.MINOR, 21, () -> Items.LEATHER);
     }
 
-    /** discovered the first time you actually get milked. */
+    /** discovered the first time you actually get milked */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -36,7 +34,6 @@ public final class BlessingCow extends Effect {
 
     @Override
     public void onApply(ServerPlayer target, @Nullable ServerPlayer caster, int durationTicks) {
-        // no persistent state — everything is event-driven.
     }
 
     @Override

@@ -17,7 +17,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import com.oliver.witchmod.WitchMod;
 
-/** insomniac's "can't sleep" excuses ({@code data/witchmod/text/insomniac.json}, /reload-able) — one shown per failed bedtime. */
+/** insomniac's cant-sleep excuses from insomniac.json, one per failed bedtime */
 public final class InsomniacMessages extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
     private static final ResourceLocation FILE_ID = ResourceLocation.fromNamespaceAndPath(WitchMod.MODID, "insomniac");

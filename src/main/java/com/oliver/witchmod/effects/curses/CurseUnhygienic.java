@@ -25,33 +25,25 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you reek. The victim leaks a
- * green stink cloud with a few flies orbiting them, and:
- * <ul>
- *   <li><b>Non-undead mobs flee.</b> Anything inside the stink radius gets an {@link UnhygienicFleeGoal} and
- *       runs for it. Undead are pointedly unbothered — they smell worse.</li>
- *   <li><b>Other players are nudged away.</b> Anyone who gets close is pushed back with a small, repeated
- *       shove — subtle enough to walk against, obvious enough to be insulting.</li>
- *   <li><b>Flies buzz</b> every so often, one of three variants, so it sounds as bad as it looks.</li>
- * </ul>
+ * you reek. a green stink cloud with flies, non-undead mobs run from you (undead dont care, they smell worse), and
+ * other players get gently pushed away
  */
 public final class CurseUnhygienic extends Effect {
-    /** A sickly green haze. DUST hangs in the air; the potion-bubble particle read as brewing, not stink. */
+    /** dust hangs in the air, potion bubbles looked like brewing not stink */
     private static final DustParticleOptions GAS =
             new DustParticleOptions(new Vector3f(0.35F, 0.75F, 0.15F), 1.6F);
-    /** tiny dark specks for the flies — small enough to read as insects rather than motes of dust. */
+    /** tiny dark specks so they read as flies not dust */
     private static final SimpleParticleType FLY = ParticleTypes.MYCELIUM;
     private static final int FLY_COUNT = 4;
     private static final int PLAYER_PUSH_INTERVAL = 5;
 
-    /** when the next ambient buzz is due, per player. Transient — re-rolled by the self-heal below. */
+    /** transient, rerolled by the self heal */
     private static final Map<UUID, Long> NEXT_BUZZ = EffectState.saved("unhygienic/next_buzz", Codec.LONG);
 
     public CurseUnhygienic() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.ROTTEN_FLESH);
     }
 
-    /** you work it out when things start backing away from you (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -75,22 +67,14 @@ public final class CurseUnhygienic extends Effect {
         }
     }
 
-    /** the green haze, plus a few flies buzzing erratically around the victim's head. */
     private static void emitParticles(ServerPlayer target, ServerLevel level, long now) {
         if (now % Config.UNHYGIENIC_PARTICLE_INTERVAL.get() == 0) {
-            // A soft green DUST haze. ENTITY_EFFECT was the obvious pick but renders as potion bubbles,
-            // which read as "brewing", not "stink" — coloured dust hangs in the air far better.
+            // entity_effect was the obvious pick but looks like potion bubbles
             level.sendParticles(GAS, target.getX(), target.getY() + 1.0, target.getZ(),
                     5, 0.35, 0.55, 0.35, 0.0);
         }
 
-        // flies. Each one follows a smooth-but-uneven path — wobbling radius, uneven angular speed and its
-        // own bobbing height, from sines at differing frequencies — so it never reads as a clean orbit.
-        //
-        // crucially the specks are spawned STATIONARY and only every few ticks. Giving them a darting
-        // velocity and spawning every tick meant ~80 moving particles a second, which looked like flung dust
-        // rather than insects (and was pure waste). Dropped along a continuous path instead, consecutive
-        // specks land close together and the eye interpolates them into one moving fly.
+        // each fly takes a smooth but uneven path
         if (now % Config.UNHYGIENIC_FLY_INTERVAL.get() != 0) {
             return;
         }
@@ -103,16 +87,15 @@ public final class CurseUnhygienic extends Effect {
                     target.getX() + Math.cos(angle) * radius,
                     target.getY() + height,
                     target.getZ() + Math.sin(angle) * radius,
-                    1, 0.0, 0.0, 0.0, 0.0); // one speck, no spread, no velocity
+                    1, 0.0, 0.0, 0.0, 0.0);
         }
     }
 
-    /** an occasional buzz at the victim, on a randomised gap. */
     private static void buzz(ServerPlayer target, ServerLevel level, long now) {
         UUID id = target.getUUID();
         Long due = NEXT_BUZZ.get(id);
         if (due == null) {
-            scheduleBuzz(target, now); // self-heal: transient map, so a persisted curse re-schedules here
+            scheduleBuzz(target, now);  // self heal, transient map
             return;
         }
         if (now < due) {
@@ -131,7 +114,6 @@ public final class CurseUnhygienic extends Effect {
         NEXT_BUZZ.put(target.getUUID(), now + min + target.getRandom().nextInt(max - min + 1));
     }
 
-    /** every non-undead mob in range gets the flee goal (added once, bound to this player). */
     private void repelMobs(ServerPlayer target, ServerLevel level) {
         double radius = Config.UNHYGIENIC_MOB_FLEE_RADIUS.get();
         for (PathfinderMob mob : level.getEntitiesOfClass(PathfinderMob.class,
@@ -142,15 +124,15 @@ public final class CurseUnhygienic extends Effect {
                 continue;
             }
             if (existing != null) {
-                mob.goalSelector.removeGoal(existing); // stale player reference (respawn/relog) — replace it
+                mob.goalSelector.removeGoal(existing);  // stale player reference, replace it
             }
-            // above wandering but below panic/float, so being hurt still takes priority.
+            // above wandering, below panic, so getting hurt still wins
             mob.goalSelector.addGoal(2, new UnhygienicFleeGoal(mob, target));
             markDiscoveredByVictim(target);
         }
     }
 
-    /** nearby players slide gently away — a shove they can fight, not a knockback. */
+    /** a shove they can fight, not a knockback */
     private void repelPlayers(ServerPlayer target, ServerLevel level) {
         double radius = Config.UNHYGIENIC_PLAYER_DRIFT_RADIUS.get();
         double force = Config.UNHYGIENIC_PLAYER_DRIFT_FORCE.get();
@@ -163,7 +145,7 @@ public final class CurseUnhygienic extends Effect {
                 continue;
             }
             other.push(dx / len * force, 0.0, dz / len * force);
-            other.hurtMarked = true; // players need the velocity explicitly synced
+            other.hurtMarked = true;  // players need the velocity explicitly synced
             markDiscoveredByVictim(target);
         }
     }

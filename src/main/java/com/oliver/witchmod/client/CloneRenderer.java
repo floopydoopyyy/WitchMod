@@ -26,15 +26,11 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.entities.CloneEntity;
 
 /**
- * renders a Confusion doppelganger as a real {@link PlayerModel} wearing the OWNER'S actual skin (resolved
- * from the client's player list by UUID), so it's a convincing exact clone. Falls back to the default skin
- * if the owner isn't in the tab list.
- *
- * <p>wild-decoys synergy (with Disguise): while the owner is wearing a form the clones COPY it — a prop block
- * or the disguise mob — and, when the owner briefly puffs invisible on a form change, the clones vanish too.
+ * draws confusion's doppelgangers as a real player model wearing the owner's actual skin, so they're convincing. with
+ * disguise they wear the disguise instead
  */
 public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<CloneEntity>> {
-    /** cached dummy mobs for decoys wearing a mob disguise, so we don't rebuild one every frame. */
+    /** cached dummy mobs so we're not building one every frame */
     private static final Map<UUID, Mob> DECOY_MOBS = new HashMap<>();
 
     public CloneRenderer(EntityRendererProvider.Context context) {
@@ -46,7 +42,7 @@ public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<Cl
                        MultiBufferSource buffer, int packedLight) {
         Player owner = ownerPlayer(clone);
         if (owner != null) {
-            // owner is mid form-change (the conceal flash) — the decoys puff out with them.
+            // owner's mid form change, decoys puff out with them
             long flash = owner.getData(WitchModAttachments.CONCEAL_FLASH_END);
             if (flash > 0 && owner.level().getGameTime() < flash) {
                 return;
@@ -54,7 +50,7 @@ public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<Cl
             int prop = owner.getData(WitchModAttachments.PROPHUNT_BLOCK);
             if (prop >= 0) {
                 poseStack.pushPose();
-                poseStack.translate(-0.5, 0.0, -0.5); // block centred on the decoy's feet
+                poseStack.translate(-0.5, 0.0, -0.5);
                 Minecraft.getInstance().getBlockRenderer().renderSingleBlock(Block.stateById(prop), poseStack,
                         buffer, packedLight, OverlayTexture.NO_OVERLAY);
                 poseStack.popPose();
@@ -68,7 +64,6 @@ public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<Cl
         super.render(clone, entityYaw, partialTick, poseStack, buffer, packedLight);
     }
 
-    /** render the decoy as the owner's disguise mob; @return false to fall back to the player model. */
     private boolean renderAsMob(CloneEntity clone, int type, float yaw, float pt, PoseStack pose,
                                 MultiBufferSource buffer, int light) {
         EntityType<?> want = switch (type) {
@@ -81,7 +76,7 @@ public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<Cl
             default -> EntityType.COW;
         };
         if (DECOY_MOBS.size() > 64) {
-            DECOY_MOBS.clear(); // stale decoys accumulate as clones pop — cheap periodic reset
+            DECOY_MOBS.clear();  // stale decoys pile up, cheap periodic reset
         }
         Mob m = DECOY_MOBS.get(clone.getUUID());
         if (m == null || m.getType() != want) {
@@ -104,14 +99,14 @@ public final class CloneRenderer extends MobRenderer<CloneEntity, PlayerModel<Cl
         m.walkAnimation.update(Math.min((float) Math.sqrt(dx * dx + dz * dz) * 4.0F, 1.0F), 0.4F);
         m.tickCount = clone.tickCount;
         if (m instanceof net.minecraft.world.entity.ambient.Bat bat) {
-            // drive the flap AnimationState (a dummy is never ticked, so it stays frozen otherwise).
+            // dummies never tick so the flap anim stays frozen otherwise
             bat.setResting(false);
             bat.flyAnimationState.animateWhen(true, bat.tickCount);
             bat.restAnimationState.stop();
         }
         boolean flop = m instanceof net.minecraft.world.entity.animal.AbstractFish && !clone.isInWater();
         if (m instanceof net.minecraft.world.entity.animal.AbstractFish) {
-            DisguiseClient.mirrorWaterState(m, clone.isInWater()); // swim upright in water, flop on its side out
+            DisguiseClient.mirrorWaterState(m, clone.isInWater());
         }
         EntityRenderer<? super Mob> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(m);
         if (flop) {

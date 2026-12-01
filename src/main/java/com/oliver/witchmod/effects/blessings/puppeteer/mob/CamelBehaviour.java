@@ -19,18 +19,13 @@ import com.oliver.witchmod.effects.blessings.puppeteer.*;
 
 import static com.oliver.witchmod.effects.blessings.puppeteer.Puppets.*;
 
-/** puppeteer: the camel puppet. */
+/** the camel. two riders, a saddle, steps up 1.5 blocks, and a charged dash */
 public final class CamelBehaviour implements PuppetBehaviour {
     public static final CamelBehaviour INSTANCE = new CamelBehaviour();
 
     private CamelBehaviour() {}
 
-    // --- camel --------------------------------------------------------------------------------------
-
-    /**
-     * camel: let go of the dash charge — the real camel's dash (22.2222 x scale x its speed forward, 1.4285 x scale x its
-     * jump up), boosted, on vanilla's jump-bar scale (a tap 40%, a full bar the whole thing).
-     */
+    /** the real camel's dash maths */
     private static void camelDash(ServerPlayer player, int charge) {
         if (!ready(player) || charge <= 0) {
             return;
@@ -40,8 +35,8 @@ public final class CamelBehaviour implements PuppetBehaviour {
         double boost = Config.PUPPETEER_CAMEL_DASH_BOOST.get();
         Vec3 look = player.getLookAngle().multiply(1.0, 0.0, 1.0);
         look = look.lengthSqr() < 1.0E-4 ? Vec3.ZERO : look.normalize();
-        double forward = 22.2222 * scale * 0.09 * boost; // vanilla: x the camel's movement speed (0.09)
-        double up = 1.4285 * scale * 0.42; // vanilla: x the camel's jump power
+        double forward = 22.2222 * scale * 0.09 * boost;  // vanilla: x the camel's speed (0.09)
+        double up = 1.4285 * scale * 0.42;  // vanilla: x its jump power
         player.setDeltaMovement(look.x * forward, up, look.z * forward);
         player.hurtMarked = true;
         player.resetFallDistance();
@@ -50,7 +45,7 @@ public final class CamelBehaviour implements PuppetBehaviour {
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /** a camel puppet (both sides — EntityCamelSeatMixin seats its two riders like the real camel's). */
+    /** both sides, a mixin seats both riders like the real one */
     public static boolean camelPuppet(Player player) {
         return player.hasData(WitchModAttachments.PUPPET_TYPE)
                 && PuppetType.byId(player.getData(WitchModAttachments.PUPPET_TYPE)) == PuppetType.CAMEL;
@@ -58,7 +53,7 @@ public final class CamelBehaviour implements PuppetBehaviour {
 
     @Override
     public void tick(ServerPlayer player, PuppetType type, int ticksRemaining) {
-        Holds.tickHold(player, type); // the dash's charge
+        Holds.tickHold(player, type);
         HorseBehaviour.syncRiders(player);
     }
 
@@ -67,13 +62,11 @@ public final class CamelBehaviour implements PuppetBehaviour {
         camelDash(player, charge);
     }
 
-    /** a camel steps up 1.5 blocks, like the real one. */
     @Override
     public void possess(ServerPlayer player, PuppetType type, Mob mob, CompoundTag data) {
         EffectUtil.addModifier(player, Attributes.STEP_HEIGHT, HorseBehaviour.HORSE_STEP_ID, 0.9, AttributeModifier.Operation.ADD_VALUE);
     }
 
-    /** riders, a saddle. */
     @Override
     public boolean interact(Player user, InteractionHand hand, ItemStack stack, ServerPlayer puppet, PuppetType type) {
         return HorseBehaviour.horseInteract(user, hand, stack, puppet, type);

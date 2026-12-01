@@ -37,10 +37,8 @@ import com.oliver.witchmod.data.WitchModAttachments;
 import com.oliver.witchmod.data.WitchModRegistries;
 
 /**
- * the Compendium's custom book UI: a Chapters sidebar (Curses / Blessings / Items / Blocks) and a two-page
- * spread showing ONE entry per page. Curses/Blessings show name, sacrificial item, power and description
- * (undiscovered ones are RUMOURS behind {@code rumour.png}); Items/Blocks show name, image, a description,
- * durability (if any) and up to TWO crafting/smelting recipes, all pulled LIVE from the recipe manager.
+ * the compendium book ui. chapters down the side, one entry per page. undiscovered stuff is just a rumour until you
+ * find it. it's a lot of drawing code, sorry in advance
  */
 public final class CompendiumScreen extends Screen {
     private static final int PANEL_W = 392;
@@ -64,10 +62,10 @@ public final class CompendiumScreen extends Screen {
     private static final int INK_SOFT = 0xFF7A684A;
     private static final int CURSE = 0xFFB964CE;
     private static final int BLESS = 0xFFE3B23C;
-    private static final int ITEMC = 0xFF00AAAA;  // aqua (§3)
-    private static final int BLOCKC = 0xFF5555FF;  // blue (§9)
-    private static final int MODIFIER_C = 0xFF66C070;  // green — Table modifiers
-    private static final int RITUAL_C = 0xFFCC5A55;  // red — Rituals (how-to)
+    private static final int ITEMC = 0xFF00AAAA;
+    private static final int BLOCKC = 0xFF5555FF;
+    private static final int MODIFIER_C = 0xFF66C070;
+    private static final int RITUAL_C = 0xFFCC5A55;
     private static final int MUTED = 0xFF8C7B5C;
     private static final int DIM = 0xC8000000;
 
@@ -75,18 +73,18 @@ public final class CompendiumScreen extends Screen {
 
     private static final class Entry {
         ItemStack icon;
-        List<ItemStack> iconCycle = List.of();  // if non-empty, the big icon cycles through these (e.g. the 3 coins)
+        List<ItemStack> iconCycle = List.of();
         String name;
-        int kind;             // 0 curse, 1 bless, 2 item, 3 block, 4 modifier
-        boolean discovered;   // effects
-        boolean special;      // a secret attachment (never counted in chapter progress)
-        int power;            // effects
+        int kind;
+        boolean discovered;
+        boolean special;       // secret, never counted in progress
+        int power;
         String descKey, rumourKey;
-        int durability;       // item/block
+        int durability;
         List<RecipeView> recipes = List.of();
         int recipeShown;
-        boolean intro;        // a chapter's introductory page: title + paragraphs, no icon/power/recipe
-        boolean hideRecipeNote;  // suppress the "— not craftable —" footer (special ritual entries explain it in the text)
+        boolean intro;         // a chapter's intro page, just text
+        boolean hideRecipeNote;
         String titleKey, textKey;
 
         boolean effect() {
@@ -109,16 +107,14 @@ public final class CompendiumScreen extends Screen {
     private int leftArrowX, rightArrowX, arrowY;
     private int panelLeft;
 
-    // search: a non-empty query swaps the page list for matches across every chapter.
+    // a search swaps the page list for matches from every chapter
     private net.minecraft.client.gui.components.EditBox search;
     private String query = "";
     private final List<Entry> results = new ArrayList<>();
-    // per-chapter discovery progress (total 0 = chapter has nothing to discover, or discovery is off).
     private final int[] progressDone = new int[chapterNames.length];
     private final int[] progressTotal = new int[chapterNames.length];
 
-    // per-page-slot scroll state (0 = left page, 1 = right page) so long descriptions can be read in full
-    // while the recipe/power stay fixed. Rebuilt each frame by drawScrollingText.
+    // per-page scroll so long descriptions can be read
     private static final int LINE_H = 10;
     private final int[] scroll = new int[PER_SPREAD];
     private final int[] maxScroll = new int[PER_SPREAD];
@@ -131,10 +127,8 @@ public final class CompendiumScreen extends Screen {
         super(Component.translatable("witchmod.compendium.title"));
     }
 
-    /** the Rituals chapter index (last chapter) — see {@link #chapterNames}. */
     public static final int CHAPTER_RITUALS = 5;
 
-    /** the chapter last viewed this session — reopened first when compendiumOpenToLastChapter is on. */
     private static int lastChapter = 0;
 
     public static void open() {
@@ -145,7 +139,6 @@ public final class CompendiumScreen extends Screen {
         Minecraft.getInstance().setScreen(screen);
     }
 
-    /** open the Compendium straight to a chapter. */
     public static void openAt(int chapter) {
         CompendiumScreen screen = new CompendiumScreen();
         screen.chapter = chapter;
@@ -153,10 +146,7 @@ public final class CompendiumScreen extends Screen {
         Minecraft.getInstance().setScreen(screen);
     }
 
-    /**
-     * opened from the ritual table's guide button: the corner button becomes a back arrow to that table screen.
-     * the table's menu stays open underneath, so returning is just re-showing its screen.
-     */
+    /** from the table's guide button, the corner turns into a back arrow */
     public static void openFromTable(int chapter, net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> table) {
         CompendiumScreen screen = new CompendiumScreen();
         screen.chapter = chapter;
@@ -165,7 +155,6 @@ public final class CompendiumScreen extends Screen {
         Minecraft.getInstance().setScreen(screen);
     }
 
-    /** the ritual table screen to go back to, when opened from one. */
     private net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> returnTo;
 
     private void back() {
@@ -177,7 +166,7 @@ public final class CompendiumScreen extends Screen {
         }
     }
 
-    /** esc still closes everything. from the table, close its menu properly too, rather than leaving it open server-side. */
+    /** esc still closes everything, and closes the table menu properly too */
     @Override
     public void onClose() {
         Minecraft mc = Minecraft.getInstance();
@@ -208,7 +197,7 @@ public final class CompendiumScreen extends Screen {
                 fromTable ? com.oliver.witchmod.ui.PanelCornerButton.BACK : com.oliver.witchmod.ui.PanelCornerButton.CLOSE,
                 Component.translatable(fromTable ? "witchmod.gui.back_to_table" : "witchmod.gui.close"),
                 b -> back()));
-        // when the discovery system is off, everything reads as already known (no rumour pages).
+        // discovery off = everything's known
         boolean discoveryOff = !com.oliver.witchmod.Config.discoveryEnabled();
         Set<ResourceLocation> discovered = mc.player != null
                 ? mc.player.getData(WitchModAttachments.DISCOVERED_EFFECTS) : Set.of();
@@ -218,10 +207,10 @@ public final class CompendiumScreen extends Screen {
         for (Effect e : WitchModRegistries.EFFECT_REGISTRY) {
             ResourceLocation id = WitchModRegistries.EFFECT_REGISTRY.getKey(e);
             if (id == null || !e.selectable()) {
-                continue; // internal attachments (Infectious state) aren't shown as curses
+                continue;  // internal stuff like infectious isn't shown
             }
             if (e.special() && (mc.player == null || !com.oliver.witchmod.data.SpecialAttachments.unlockedFor(mc.player, e))) {
-                continue; // a secret stays completely hidden until its chapter is complete
+                continue;  // secrets stay hidden till their chapter's done
             }
             String path = id.getPath();
             Entry entry = new Entry();
@@ -239,7 +228,7 @@ public final class CompendiumScreen extends Screen {
         curses.sort(order);
         blessings.sort(order);
 
-        // items + Blocks, with recipes (crafting + smelting) pulled live from the recipe manager.
+        // recipes pulled live from the recipe manager
         Map<Item, List<RecipeView>> recipeMap = new HashMap<>();
         HolderLookup.Provider ra = mc.level != null ? mc.level.registryAccess() : null;
         if (mc.level != null && ra != null) {
@@ -258,15 +247,13 @@ public final class CompendiumScreen extends Screen {
                     addRecipe(recipeMap, res.getItem(), new RecipeView(true, null, in, res));
                 }
             }
-            // cursed Essence: show the SMELT recipe first (how you actually MAKE it), ahead of the block-uncraft.
+            // smelt recipe first, that's how you actually make it
             List<RecipeView> ce = recipeMap.get(com.oliver.witchmod.items.WitchModItems.CURSED_ESSENCE.get());
             if (ce != null && ce.size() > 1) {
                 ce.sort((a, b) -> Boolean.compare(b.smelting(), a.smelting()));
             }
         }
-        // hidden from the compendium (a rare loot drop we don't want to advertise), the 3 filled jar variants
-        // (folded into one "Filled Jars" entry), and the 3 gamble coins (folded into one "Coins" entry with a
-        // cycling icon) — all appended at the end of the items section below.
+        // rare loot stuff we dont want to advertise
         Set<Item> hiddenItems = Set.of(com.oliver.witchmod.items.WitchModItems.HOLY_HAND_GRENADE.get());
         Set<Item> filledJars = Set.of(com.oliver.witchmod.items.WitchModItems.CURSED_JAR.get(),
                 com.oliver.witchmod.items.WitchModItems.BLESSED_JAR.get(), com.oliver.witchmod.items.WitchModItems.MIXED_JAR.get());
@@ -292,8 +279,6 @@ public final class CompendiumScreen extends Screen {
         Comparator<Entry> byName = Comparator.comparing(e -> e.name);
         items.sort(byName);
         blocks.sort(byName);
-        // the combined Filled Jars entry, then the two "special ritual exemption" entries (Coins + Redstone
-        // Dust), all pinned to the END of the items list and always shown (no rumour state on items).
         Entry jars = new Entry();
         jars.iconCycle = List.of(new ItemStack(com.oliver.witchmod.items.WitchModItems.BLESSED_JAR.get()),
                 new ItemStack(com.oliver.witchmod.items.WitchModItems.CURSED_JAR.get()),
@@ -323,8 +308,6 @@ public final class CompendiumScreen extends Screen {
         redstone.hideRecipeNote = true;
         items.add(redstone);
 
-        // modifiers — always show the item name + icon; the description stays a rumour until the player has
-        // cast a ritual using that modifier (its own discovery track, DISCOVERED_MODIFIERS).
         Set<ResourceLocation> discMods = mc.player != null
                 ? mc.player.getData(WitchModAttachments.DISCOVERED_MODIFIERS) : Set.of();
         List<Entry> modifiers = new ArrayList<>();
@@ -340,7 +323,6 @@ public final class CompendiumScreen extends Screen {
         }
         modifiers.sort(order);
 
-        // each of the entry chapters opens with an introductory page (title + paragraphs) explaining what it is.
         String[] introKeys = {"curses", "blessings", "items", "blocks", "modifiers"};
         List<List<Entry>> raw = List.of(curses, blessings, items, blocks, modifiers);
         chapters.clear();
@@ -351,8 +333,6 @@ public final class CompendiumScreen extends Screen {
             chapters.add(chapter);
         }
 
-        // rituals — a how-to chapter: every page is a written explanation of one area of the ritual system,
-        // teaching the mod's core. All info pages (title + paragraphs), so no separate intro is prepended.
         String[] ritualTopics = {"overview", "table", "sacrifice", "essence", "targeting",
                 "modifiers", "outcome", "counterplay", "discovery", "example"};
         List<Entry> rituals = new ArrayList<>();
@@ -382,7 +362,6 @@ public final class CompendiumScreen extends Screen {
             }
         }
 
-        // search box along the bottom of the sidebar, under the chapter buttons.
         int left = (this.width - PANEL_W) / 2;
         int top = (this.height - PANEL_H) / 2;
         search = new net.minecraft.client.gui.components.EditBox(this.font, left + 8, top + PANEL_H - 44,
@@ -395,7 +374,6 @@ public final class CompendiumScreen extends Screen {
         onSearch(search.getValue());
     }
 
-    /** rebuilds the results for a new query. matches entry names, and ritual page titles; intro pages are skipped. */
     private void onSearch(String value) {
         String q = value.trim().toLowerCase(java.util.Locale.ROOT);
         boolean changed = !q.equals(query);
@@ -419,7 +397,6 @@ public final class CompendiumScreen extends Screen {
         }
     }
 
-    /** the pages currently being browsed: search results while searching, else the open chapter. */
     private List<Entry> currentList() {
         return query.isEmpty() ? chapters.get(chapter) : results;
     }
@@ -499,7 +476,6 @@ public final class CompendiumScreen extends Screen {
         g.fill(left - 3, top - 3, left + PANEL_W + 3, top + PANEL_H + 3, FRAME);
         g.fill(left - 1, top - 1, left + PANEL_W + 1, top + PANEL_H + 1, FRAME_HI);
 
-        // sidebar.
         int sbLeft = left;
         int sbRight = left + SIDEBAR_W;
         g.fill(sbLeft, top, sbRight, top + PANEL_H, SIDEBAR);
@@ -515,7 +491,6 @@ public final class CompendiumScreen extends Screen {
             g.fill(sbLeft + 8, by, sbLeft + 11, by + 20, accent);
             g.drawString(font, Component.literal(chapterNames[c]), sbLeft + 16, by + 5, sel ? accent : 0xFFD8CBA8, false);
             if (progressTotal[c] > 0) {
-                // thin discovery bar along the bottom of the chapter button.
                 int barL = sbLeft + 14;
                 int barR = sbRight - 11;
                 g.fill(barL, by + 16, barR, by + 18, 0x55000000);
@@ -533,7 +508,6 @@ public final class CompendiumScreen extends Screen {
         }
         g.drawString(font, Component.literal(footer), sbLeft + 12, top + PANEL_H - 18, INK_SOFT, false);
 
-        // pages.
         int pagesLeft = sbRight + 6;
         int pagesRight = left + PANEL_W - 6;
         int pagesTop = top + 8;
@@ -554,7 +528,6 @@ public final class CompendiumScreen extends Screen {
         int spineX = pagesLeft + pageW + SPINE_GAP / 2 - 2;
         g.fill(spineX, pagesTop, spineX + 4, pagesBottom, SPINE);
 
-        // footer nav.
         arrowY = pagesBottom + 4;
         int centre = (pagesLeft + pagesRight) / 2;
         String pageStr = "Page " + (page + 1) + " / " + pageCount();
@@ -568,7 +541,6 @@ public final class CompendiumScreen extends Screen {
 
         super.render(g, mouseX, mouseY, partial);
 
-        // item tooltips (main icon + recipe slots).
         for (Hover h : hovers) {
             if (!h.stack().isEmpty() && hovering(mouseX, mouseY, h.x(), h.y(), h.w(), h.h())) {
                 g.renderTooltip(font, h.stack(), mouseX, mouseY);
@@ -579,7 +551,6 @@ public final class CompendiumScreen extends Screen {
 
     private void drawSide(GuiGraphics g, Font font, Entry e, int slot, int x, int top, int w, int bottom) {
         maxScroll[slot] = 0;
-        // effects AND modifiers hide behind the rumour glyph (question-mark) until discovered; intro pages never do.
         boolean rumour = e != null && !e.intro && (e.effect() || e.kind == 4) && !e.discovered;
         boolean rumourGlyph = rumour;
         g.fill(x - 1, top - 1, x + w + 1, bottom + 1, PAGE_EDGE);
@@ -595,7 +566,7 @@ public final class CompendiumScreen extends Screen {
         int cx = x + w / 2;
 
         Component name = Component.literal(e.name).withStyle(s -> s.withBold(true));
-        // long titles (e.g. "Block of Cursed Essence") would run off the page — scale the title down to fit.
+        // long titles get scaled down to fit
         int nameW = font.width(name);
         float nameScale = Math.min(1.0F, (w - 8.0F) / Math.max(1, nameW));
         if (nameScale < 1.0F) {
@@ -611,7 +582,6 @@ public final class CompendiumScreen extends Screen {
         g.drawString(font, Component.literal(cat), cx - font.width(cat) / 2, top + 17, INK_SOFT, false);
         g.fill(x + 10, top + 28, x + w - 10, top + 29, 0x33000000 | (accent & 0xFFFFFF));
 
-        // big icon (image) — or the rumour glyph for undiscovered attachments.
         int boxX = cx - 18;
         int boxY = top + 36;
         g.fill(boxX - 2, boxY - 2, boxX + 34, boxY + 34, 0x33000000);
@@ -619,7 +589,6 @@ public final class CompendiumScreen extends Screen {
         if (rumourGlyph) {
             g.blit(RUMOUR_TEX, boxX, boxY, 32, 32, 0.0F, 0.0F, 16, 16, 16, 16);
         } else {
-            // a cycling icon (the combined coins entry) rotates through its stacks ~once a second; else the fixed icon.
             ItemStack icon = e.iconCycle.isEmpty() ? e.icon
                     : e.iconCycle.get((int) (net.minecraft.Util.getMillis() / 900L % e.iconCycle.size()));
             g.pose().pushPose();
@@ -649,7 +618,6 @@ public final class CompendiumScreen extends Screen {
         };
     }
 
-    /** A chapter's opening page: a centred title, a decorative rule, then scrollable paragraph text. */
     private void drawIntro(GuiGraphics g, Font font, Entry e, int slot, int x, int top, int w, int bottom) {
         int accent = accentOf(e.kind);
         int cx = x + w / 2;
@@ -663,13 +631,12 @@ public final class CompendiumScreen extends Screen {
         }
         g.fill(x + 14, ty + 3, x + w - 14, ty + 4, 0x66000000 | (accent & 0xFFFFFF));
 
-        // paragraphs: the lang value may contain blank lines (\n\n), which split() renders as spacing.
+        // blank lines in the lang value become spacing
         List<FormattedCharSequence> lines = font.split(Component.translatable(e.textKey), w - 14);
         drawScrollingText(g, font, slot, lines, x + 6, ty + 12, w - 14, bottom, INK);
     }
 
     private void drawModifierBody(GuiGraphics g, Font font, Entry e, int slot, boolean rumour, int x, int w, int boxY, int bottom) {
-        // name + item icon are already drawn by drawSide; the description scrolls (a rumour until discovered).
         Component body = Component.translatable(rumour ? e.rumourKey : e.descKey);
         List<FormattedCharSequence> lines = font.split(body, w - 14);
         drawScrollingText(g, font, slot, lines, x + 6, boxY + 44, w - 14, bottom, rumour ? INK_SOFT : INK);
@@ -686,7 +653,6 @@ public final class CompendiumScreen extends Screen {
         drawPower(g, font, cx, boxY + 54, e.power, accent);
         g.fill(x + 10, boxY + 78, x + w - 10, boxY + 79, 0x22000000);
 
-        // description scrolls (power stays fixed above) so long text can be read in full.
         Component body = Component.translatable(rumour ? e.rumourKey : e.descKey);
         List<FormattedCharSequence> lines = font.split(body, w - 14);
         drawScrollingText(g, font, slot, lines, x + 6, boxY + 84, w - 14, bottom, rumour ? INK_SOFT : INK);
@@ -695,7 +661,6 @@ public final class CompendiumScreen extends Screen {
     private void drawItemBody(GuiGraphics g, Font font, Entry e, int slot, int x, int w, int cx, int boxY, int bottom) {
         boolean hasRecipe = !e.recipes.isEmpty();
 
-        // durability sits where an effect's power would.
         String dur = e.durability > 0 ? "Durability: " + e.durability : null;
         if (dur != null) {
             g.drawString(font, Component.literal(dur), cx - font.width(dur) / 2, boxY + 40, INK, false);
@@ -703,17 +668,15 @@ public final class CompendiumScreen extends Screen {
         int divY = boxY + (dur != null ? 52 : 44);
         g.fill(x + 10, divY, x + w - 10, divY + 1, 0x22000000);
 
-        // the recipe (or "not craftable" note) is PINNED to the bottom of the page so it's always visible,
-        // and the description scrolls in the space between — so long documentation reads all the way through.
+        // the recipe is pinned to the bottom so it's always visible
         RecipeView rv = hasRecipe ? e.recipes.get(e.recipeShown % e.recipes.size()) : null;
         boolean holyWater = e.icon.getItem() == com.oliver.witchmod.blocks.WitchModFluids.PURIFYING_WATER_BUCKET.get();
-        // holy water's "how it's made" note is a big one — size its footer to the wrapped line count so it sits
-        // fully inside the page rather than spilling out the bottom, pushing the scrollable description up.
+        // holy water's note is huge, size the footer to fit it
         List<FormattedCharSequence> holyNote = holyWater
                 ? font.split(Component.translatable("witchmod.compendium.holy_water.recipe_note"), w - 16) : null;
         int footerH = !hasRecipe
                 ? (holyWater ? holyNote.size() * 10 + 6 : (e.hideRecipeNote ? 0 : 14))
-                : (rv.smelting() ? 54 : 70);  // smelt bumped 46→54 so the "smelt" label doesn't clip the frame
+                : (rv.smelting() ? 54 : 70);   // bumped so the smelt label doesnt clip
         int footerTop = bottom - footerH;
 
         List<FormattedCharSequence> lines = font.split(Component.translatable(e.descKey), w - 14);
@@ -724,7 +687,7 @@ public final class CompendiumScreen extends Screen {
 
         if (!hasRecipe) {
             if (holyWater) {
-                // holy water isn't crafted — tell people how it's actually made.
+                // holy water isn't crafted, explain how it's made
                 int ny = footerTop + 2;
                 for (FormattedCharSequence seq : holyNote) {
                     g.drawString(font, seq, cx - font.width(seq) / 2, ny, INK_SOFT, false);
@@ -737,7 +700,6 @@ public final class CompendiumScreen extends Screen {
             return;
         }
 
-        // recipe header (+ toggle if there are two).
         String header = "Recipe";
         g.drawString(font, Component.literal(header).withStyle(s -> s.withBold(true)), cx - font.width(header) / 2, footerTop, INK, false);
         if (e.recipes.size() > 1) {
@@ -755,10 +717,6 @@ public final class CompendiumScreen extends Screen {
         }
     }
 
-    /**
-     * draws a block of wrapped text clipped to [top, bottom], scrollable by the per-slot offset with a small
-     * scrollbar when it overflows. Records the region so {@link #mouseScrolled} can route the wheel to it.
-     */
     private void drawScrollingText(GuiGraphics g, Font font, int slot, List<FormattedCharSequence> lines,
                                    int x, int top, int width, int bottom, int col) {
         int viewport = Math.max(0, bottom - top);
@@ -895,7 +853,7 @@ public final class CompendiumScreen extends Screen {
                     page = 0;
                     resetScroll();
                     if (!query.isEmpty()) {
-                        search.setValue(""); // picking a chapter leaves the search
+                        search.setValue("");
                     }
                     setFocused(null);
                     click();
@@ -920,7 +878,7 @@ public final class CompendiumScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        // while typing, arrows move the text cursor instead of turning pages; esc still closes.
+        // while typing, arrows move the cursor not the page
         if (search != null && search.isFocused() && key != 256) {
             return super.keyPressed(key, scan, mods);
         }

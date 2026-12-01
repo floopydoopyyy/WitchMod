@@ -3,8 +3,6 @@ package com.oliver.witchmod.effects.blessings;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,15 +27,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import com.oliver.witchmod.WitchMod;
 import com.oliver.witchmod.data.EffectState;
 
-/**
- * prop hunt (sacrificial item FLOWER POT): crouch and hold still for a second to disguise as the block below
- * you — for everyone — with a pop. Once disguised, you can RUN AROUND as the block (the disguise follows you);
- * <b>crouch to anchor</b> onto the grid at exact block height, and it re-samples the block underfoot so you can
- * borrow other blocks' looks. Only a real ACTION (attack/mine/use/place/interact) pops you back.
- *
- * <p>The anchor cell is computed from the SUPPORT block (feet minus a sliver) and synced as a {@code BlockPos}
- * so the render is exactly grid-aligned — never sunk by the feet resting a hair below the integer.
- */
+/** prop hunt. crouch and hold still for a second to turn into the block you're standing on. any real action drops it */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class BlessingPropHunt extends Effect {
     private static final Map<UUID, Integer> STILL = EffectState.session("prop_hunt/still");
@@ -72,7 +62,6 @@ public final class BlessingPropHunt extends Effect {
         boolean disguised = target.getData(WitchModAttachments.PROPHUNT_BLOCK) >= 0;
 
         if (!disguised) {
-            // enter: crouch + hold still for a second.
             boolean still = last != null && last.distanceToSqr(pos) < 0.0016;
             if (crouching && still) {
                 if (STILL.merge(id, 1, Integer::sum) >= Config.PROPHUNT_STILL_TICKS.get()) {
@@ -84,12 +73,11 @@ public final class BlessingPropHunt extends Effect {
             return;
         }
 
-        // already disguised — persists through movement. Crouch grid-ALIGNS you but KEEPS the block you became
-        // (no re-sampling of what's underfoot), so you're not rebound to whatever you happen to stand over.
+        // already a prop: crouch grid aligns you but keeps the block
         if (crouching) {
             target.setData(WitchModAttachments.PROPHUNT_ANCHOR, supportPos(target).above().asLong());
         } else {
-            target.setData(WitchModAttachments.PROPHUNT_ANCHOR, Long.MIN_VALUE); // moving — the block follows you
+            target.setData(WitchModAttachments.PROPHUNT_ANCHOR, Long.MIN_VALUE);
         }
     }
 
@@ -102,14 +90,13 @@ public final class BlessingPropHunt extends Effect {
         LAST_POS.remove(target.getUUID());
     }
 
-    /** A real action (attack/use/etc.) drops the disguise. Called from the listeners below. */
     public static void actionTaken(ServerPlayer player) {
         if (player.getData(WitchModAttachments.PROPHUNT_BLOCK) >= 0) {
             cancel(player);
         }
     }
 
-    /** the support block just below the feet (robust against the feet resting a hair below the integer). */
+    /** robust against feet sitting a hair below the block */
     private static BlockPos supportPos(ServerPlayer target) {
         return BlockPos.containing(target.getX(), target.getY() - 0.1, target.getZ());
     }
@@ -118,12 +105,12 @@ public final class BlessingPropHunt extends Effect {
         BlockPos support = supportPos(target);
         BlockState state = level.getBlockState(support);
         if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) {
-            return; // nothing solid to become / anchor to
+            return;  // nothing solid to become
         }
         int newId = Block.getId(state);
         int oldId = target.getData(WitchModAttachments.PROPHUNT_BLOCK);
         target.setData(WitchModAttachments.PROPHUNT_BLOCK, newId);
-        target.setData(WitchModAttachments.PROPHUNT_ANCHOR, support.above().asLong()); // the cell you stand IN
+        target.setData(WitchModAttachments.PROPHUNT_ANCHOR, support.above().asLong());
         if (entering || newId != oldId) {
             level.playSound(null, target.blockPosition(), state.getSoundType().getPlaceSound(), SoundSource.PLAYERS, 0.8F, 1.5F);
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF,
@@ -148,8 +135,7 @@ public final class BlessingPropHunt extends Effect {
         }
     }
 
-    // any real action (not moving or jumping) drops the disguise. listeners rather than hooks: they key off the
-    // prop block attachment, so a debug-forced prop drops the same way.
+    // listeners not hooks, they need cancel priority
 
     @SubscribeEvent
     static void onAttack(AttackEntityEvent event) {

@@ -8,10 +8,7 @@ import com.oliver.witchmod.effects.curses.*;
 import com.oliver.witchmod.effects.curses.dweller.CurseTheDweller;
 import com.oliver.witchmod.effects.curses.bedrock.CurseBedrockMoment;
 
-/**
- * registers all the curses. display names derive from the id path, so a rename changes the visible name (and
- * drops any saved instance of the old id — harmless for placeholders).
- */
+/** curse registry. names come from the id path so renaming one changes the name and drops saves of the old id */
 public final class Curses {
     public static final DeferredHolder<Effect, CurseViolence> VIOLENCE = register("violence", CurseViolence::new);
     public static final DeferredHolder<Effect, CurseButterfingers> BUTTERFINGERS = register("butterfingers", CurseButterfingers::new);
@@ -25,7 +22,7 @@ public final class Curses {
     public static final DeferredHolder<Effect, CurseGluttony> GLUTTONY = register("gluttony", CurseGluttony::new);
     public static final DeferredHolder<Effect, CurseGassy> GASSY = register("gassy", CurseGassy::new);
     public static final DeferredHolder<Effect, CurseFarmhand> FARMHAND = register("farmhand", CurseFarmhand::new);
-    /** dense = the merged Heavy + Heavyweight (see {@link CurseDense}). The old {@code heavy}/{@code heavyweight} ids are retired. */
+    /** dense = heavy + heavyweight merged */
     public static final DeferredHolder<Effect, CurseDense> DENSE = register("dense", CurseDense::new);
     public static final DeferredHolder<Effect, CurseSlipperyFeet> SLIPPERY_FEET = register("slippery_feet", CurseSlipperyFeet::new);
     public static final DeferredHolder<Effect, CurseMagnet> MAGNET = register("magnet", CurseMagnet::new);
@@ -58,7 +55,6 @@ public final class Curses {
     public static final DeferredHolder<Effect, CurseBouncy> BOUNCY = register("bouncy", CurseBouncy::new);
     public static final DeferredHolder<Effect, CurseHeavyHanded> HEAVY_HANDED = register("klutz", CurseHeavyHanded::new);
 
-    // the previously not-prototyped curses
     public static final DeferredHolder<Effect, CurseSuperExplosive> SUPER_EXPLOSIVE = register("volatile", CurseSuperExplosive::new);
     public static final DeferredHolder<Effect, CurseClaustrophobia> CLAUSTROPHOBIA = register("claustrophobia", CurseClaustrophobia::new);
     public static final DeferredHolder<Effect, CurseMoonwalker> MOONWALKER = register("moonwalker", CurseMoonwalker::new);
@@ -77,7 +73,6 @@ public final class Curses {
     public static final DeferredHolder<Effect, CurseCarelessness> CARELESSNESS = register("carelessness", CurseCarelessness::new);
     public static final DeferredHolder<Effect, CurseNarcolepsy> NARCOLEPSY = register("narcolepsy", CurseNarcolepsy::new);
 
-    // later curse ideas
     public static final DeferredHolder<Effect, CurseLightweight> LIGHTWEIGHT = register("lightweight", CurseLightweight::new);
     public static final DeferredHolder<Effect, CurseMunchies> MUNCHIES = register("munchies", CurseMunchies::new);
     public static final DeferredHolder<Effect, CurseSpotlight> SPOTLIGHT = register("spotlight", CurseSpotlight::new);
@@ -89,11 +84,11 @@ public final class Curses {
     public static final DeferredHolder<Effect, CurseChannels> CHANNELS = register("channels", CurseChannels::new);
     public static final DeferredHolder<Effect, CurseNarrator> NARRATOR = register("narrator", CurseNarrator::new);
 
-    // secret attachments — hidden until every other curse is discovered (see SpecialAttachments).
+    // secrets, hidden until every other curse is discovered
     public static final DeferredHolder<Effect, CursePandorasBox> PANDORAS_BOX = register("pandoras_box", CursePandorasBox::new);
     public static final DeferredHolder<Effect, CurseShadow> SHADOW = register("shadow", CurseShadow::new);
 
-    // hidden internal attachments applied by the Slime Ball / Slime Block MODIFIERS (not selectable/castable).
+    // hidden internal ones from the slime modifiers
     public static final DeferredHolder<Effect, CurseInfectious> INFECTIOUS = register("infectious", CurseInfectious::new);
     public static final DeferredHolder<Effect, CurseVeryInfectious> VERY_INFECTIOUS = register("very_infectious", CurseVeryInfectious::new);
 
@@ -103,6 +98,6 @@ public final class Curses {
         return WitchModRegistries.EFFECTS.register(name, factory);
     }
 
-    /** forces this class to load (and thus register its curses) before {@code RegisterEvent} fires. */
+    /** forces this to load before registerevent fires */
     public static void bootstrap() {}
 }

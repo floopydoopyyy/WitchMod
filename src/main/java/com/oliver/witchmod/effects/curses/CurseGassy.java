@@ -48,28 +48,12 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * it happens. Loudly, and with enough force to move you. Every so often you go off and
- * are launched in some direction at a randomised velocity — and the direction is BIASED toward whatever
- * nearby would make it worse.
- *
- * <p><b>The bias is weighted, never a guarantee.</b> Backseat Driver's hazard scan uses strict priority
- * (nastiest type always wins) because an AI deliberately steering into danger should be reliable about it.
- * This one must not be: a fixed {@code RANDOM_DIRECTION_CHANCE} of farts ignore hazards entirely, and even
- * when a hazard is chosen it's a weighted draw across everything found rather than "nearest lava, always".
- * Otherwise standing anywhere near lava would be a death sentence on a timer rather than a running joke.
- *
- * <p>Hazards recognised: lava, fire and soul fire, magma, lit campfires, cacti, sweet berry bushes, wither
- * roses, pointed dripstone, powder snow, lit TNT (an ENTITY, so it needs its own lookup), and ledges — a
- * column with a real drop under it.
- *
- * <p><b>Events force one out of you.</b> Any nearby explosion (via {@code ExplosionEvent.Detonate}, so TNT,
- * creepers, beds, end crystals and the rest all count), a firework going off nearby, or simply taking a hit.
- * Those roll a much higher big-fart chance and carry an extra velocity multiplier, and share one cooldown so
- * a firework show doesn't punt you across the map forty times.
+ * it happens. loudly, and with enough force to launch you. randomly, when hit, or when something explodes nearby. the
+ * launch has a habit of aiming at hazards
  */
 @EventBusSubscriber(modid = WitchMod.MODID)
 public final class CurseGassy extends Effect {
-    /** A faint green tinge through the white. Deliberately far weaker than Unhygienic's stink cloud. */
+    /** a faint green, way weaker than unhygienic's cloud */
     private static final DustParticleOptions GREEN_TINGE =
             new DustParticleOptions(new Vector3f(0.42F, 0.78F, 0.24F), 1.2F);
     private static final int WHITE_PUFF = 14;
@@ -79,10 +63,10 @@ public final class CurseGassy extends Effect {
 
     private static final Map<UUID, Long> NEXT_FART = EffectState.saved("gassy/next_fart", Codec.LONG);
     private static final Map<UUID, Long> EVENT_COOLDOWN = EffectState.saved("gassy/event_cooldown", Codec.LONG);
-    /** firework ids seen near each victim last tick, so a vanished one can be read as a detonation. */
+    /** firework ids near each victim last tick, a vanished one = went off */
     private static final Map<UUID, Set<Integer>> NEARBY_FIREWORKS = EffectState.session("gassy/nearby_fireworks");
 
-    /** how much each hazard pulls the draw toward itself. Relative, not absolute — nothing here is certain. */
+    /** relative weights, nothing's certain */
     private enum Hazard {
         LAVA(10.0),
         LIT_TNT(9.0),
@@ -108,7 +92,6 @@ public final class CurseGassy extends Effect {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 20, () -> Items.PUFFERFISH);
     }
 
-    /** you find out the first time you leave the ground under your own power. */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -145,8 +128,7 @@ public final class CurseGassy extends Effect {
 
         Long due = NEXT_FART.get(target.getUUID());
         if (due == null) {
-            // self-heal: the schedule is transient, so a curse that survived a relog would otherwise go
-            // permanently quiet (the same trap Yap, Gluttony and Delusions all hit).
+            // self heal, the schedule's transient
             schedule(target);
             return;
         }
@@ -157,14 +139,13 @@ public final class CurseGassy extends Effect {
         fart(target, target.getRandom().nextInt(100) < Config.GASSY_BIG_CHANCE.get(), 1.0);
     }
 
-    // --- Triggers --------------------------------------------------------------------------------------
+    // triggers
 
-    /** fire a fart on demand — used by the hiccups (gut trouble) synergy. no cooldown gate. */
+    /** the hiccups synergy uses this, no cooldown */
     public static void externalFart(ServerPlayer target, boolean big) {
         Curses.GASSY.value().fart(target, big, 1.0);
     }
 
-    /** A hit frightens one out of you; an explosion much more so. Called from the hooks below. */
     public static void onExternalTrigger(ServerPlayer target, int chancePercent) {
         long now = target.level().getGameTime();
         Long until = EVENT_COOLDOWN.get(target.getUUID());
@@ -177,15 +158,11 @@ public final class CurseGassy extends Effect {
         EVENT_COOLDOWN.put(target.getUUID(), now + Config.GASSY_EVENT_COOLDOWN.get());
         boolean big = target.getRandom().nextInt(100) < Config.GASSY_EVENT_BIG_CHANCE.get();
         Curses.GASSY.get().fart(target, big, Config.GASSY_EVENT_VELOCITY_MULT.get());
-        // the schedule resets too — you just went, so the next spontaneous one starts its clock over.
+        // you just went, so the clock starts over
         schedule(target);
     }
 
-    /**
-     * fireworks don't produce an {@code Explosion}, so there's no explosion event to listen for. Instead the
-     * ones near the victim are remembered each tick, and any that has vanished by the next tick is treated as
-     * having gone off — a firework that close disappearing for any other reason is vanishingly unlikely.
-     */
+    /** fireworks dont make an explosion so there's no event for them, track their ids instead */
     private static void trackFireworks(ServerPlayer target, long now) {
         double radius = Config.GASSY_EXPLOSION_HEAR_RADIUS.get();
         AABB box = target.getBoundingBox().inflate(radius);
@@ -212,7 +189,7 @@ public final class CurseGassy extends Effect {
         NEXT_FART.put(target.getUUID(), target.level().getGameTime() + delay);
     }
 
-    // --- The main event --------------------------------------------------------------------------------
+    // the main event
 
     private void fart(ServerPlayer target, boolean big, double extraVelocity) {
         ServerLevel level = target.serverLevel();
@@ -227,7 +204,7 @@ public final class CurseGassy extends Effect {
 
         Vec3 launch = pickLaunch(level, target, rnd).scale(power);
         target.setDeltaMovement(target.getDeltaMovement().add(launch));
-        // without this the server never sends the velocity down and the victim doesn't budge on their screen.
+        // or the server never sends the velocity and nothing moves on their screen
         target.hurtMarked = true;
         target.hasImpulse = true;
 
@@ -235,9 +212,6 @@ public final class CurseGassy extends Effect {
                 big ? WitchModSounds.GASSY_FART_LARGE.get() : WitchModSounds.GASSY_FART_SMALL.get(),
                 SoundSource.PLAYERS, big ? 1.2F : 0.9F, 0.9F + rnd.nextFloat() * 0.2F);
 
-        // A white puff of gas with just a hint of green in it. CLOUD carries the body of it; the green is
-        // dustParticleOptions, since vanilla has no tintable smoke — and it's kept sparse on purpose, so it
-        // reads as a tinge rather than as Unhygienic's full stink cloud.
         level.sendParticles(ParticleTypes.CLOUD,
                 target.getX(), target.getY() + 0.4, target.getZ(),
                 big ? WHITE_PUFF_BIG : WHITE_PUFF, 0.18, 0.12, 0.18, 0.02);
@@ -245,21 +219,19 @@ public final class CurseGassy extends Effect {
                 target.getX(), target.getY() + 0.4, target.getZ(),
                 big ? GREEN_TINGE_BIG : GREEN_TINGE_COUNT, 0.2, 0.14, 0.2, 0.01);
 
-        // the propellant, aimed the opposite way to the launch so it reads as thrust. Count 0 makes the
-        // offsets a VELOCITY instead, which is what gives it the directional jet.
+        // thrust the opposite way, count 0 makes the offsets a velocity
         Vec3 exhaust = launch.normalize().scale(-0.35);
         level.sendParticles(ParticleTypes.CLOUD,
                 target.getX() + exhaust.x * 0.5, target.getY() + 0.35 + exhaust.y * 0.5, target.getZ() + exhaust.z * 0.5,
                 0, exhaust.x, exhaust.y, exhaust.z, big ? 0.6 : 0.35);
 
-        // while you already reek (unhygienic), the fart kicks up a proper rank cloud around you.
+        // already reeking (unhygienic), the fart kicks up a proper cloud
         if (com.oliver.witchmod.synergy.Synergies.RANK_GAS.activeFor(target)) {
             stenchBlast(level, target, big);
         }
         markDiscoveredByVictim(target);
     }
 
-    /** the gassy+unhygienic cloud: an oversized stink puff that shoves nearby players and speeds mobs into a run. */
     private static void stenchBlast(ServerLevel level, ServerPlayer target, boolean big) {
         level.sendParticles(GREEN_TINGE, target.getX(), target.getY() + 0.6, target.getZ(),
                 big ? 44 : 26, 1.7, 0.9, 1.7, 0.02);
@@ -279,18 +251,17 @@ public final class CurseGassy extends Effect {
             }
             Vec3 shove = away.normalize().scale(force);
             other.push(shove.x, 0.2, shove.z);
-            other.hurtMarked = true; // or the shove never reaches the client
+            other.hurtMarked = true;  // or the shove never reaches the client
         }
-        // non-undead mobs bolt harder — a brief speed on top of unhygienic's flee goal (undead don't care).
+        // non-undead mobs bolt, undead dont care
         for (Mob mob : level.getEntitiesOfClass(Mob.class, box, m -> m.isAlive() && !m.isInvertedHealAndHarm())) {
             mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 60, 1, false, false));
         }
     }
 
-    /** A unit vector to be launched along: sometimes straight up, sometimes at a hazard, sometimes anywhere. */
     private static Vec3 pickLaunch(ServerLevel level, ServerPlayer target, RandomSource rnd) {
         if (rnd.nextInt(100) < Config.GASSY_STRAIGHT_UP_CHANCE.get()) {
-            // mostly up, with just enough lean that it isn't a clean elevator ride.
+            // mostly up, with enough lean that it's not an elevator
             return new Vec3((rnd.nextDouble() - 0.5) * 0.35, 1.0, (rnd.nextDouble() - 0.5) * 0.35).normalize();
         }
 
@@ -315,11 +286,7 @@ public final class CurseGassy extends Effect {
         return new Vec3(horizontal.x, up, horizontal.z).normalize();
     }
 
-    /**
-     * A weighted draw over everything unpleasant in range. Weight is the hazard's own nastiness divided by
-     * its distance, so near and nasty wins MORE OFTEN — but a far-off cliff can still beat adjacent lava,
-     * which is exactly the unpredictability the spec asks for.
-     */
+    /** weight = the hazard's nastiness over distance */
     @Nullable
     private static Vec3 pickHazard(ServerLevel level, ServerPlayer target, RandomSource rnd) {
         List<Candidate> found = scanHazards(level, target);
@@ -350,12 +317,12 @@ public final class CurseGassy extends Effect {
         BlockPos origin = target.blockPosition();
         List<Candidate> found = new ArrayList<>();
 
-        // lit TNT is an ENTITY, not a block — a block scan alone silently misses the best hazard going.
+        // lit tnt's an entity not a block, a block scan alone misses the best one
         for (PrimedTnt tnt : level.getEntitiesOfClass(PrimedTnt.class, target.getBoundingBox().inflate(radius))) {
             found.add(new Candidate(Hazard.LIT_TNT, tnt.position()));
         }
 
-        // sampled on a coarse grid — this only runs when a fart actually fires, so it can afford to be wide.
+        // coarse grid, it only runs when a fart fires
         for (int dx = -radius; dx <= radius; dx += 2) {
             for (int dz = -radius; dz <= radius; dz += 2) {
                 if (dx == 0 && dz == 0) {
@@ -414,7 +381,6 @@ public final class CurseGassy extends Effect {
         return null;
     }
 
-    /** nothing solid for a good few blocks under this column — worth being launched off. */
     private static boolean isLedge(ServerLevel level, BlockPos column, int fromY, int minDrop) {
         for (int dy = 0; dy < minDrop; dy++) {
             BlockPos pos = column.atY(fromY - dy);
@@ -425,7 +391,6 @@ public final class CurseGassy extends Effect {
         return true;
     }
 
-    /** a hit frightens one out of you; explosion damage uses the much higher explosion chance. */
     @Override
     public void onHurt(ServerPlayer self, LivingIncomingDamageEvent event) {
         onExternalTrigger(self, event.getSource().is(DamageTypeTags.IS_EXPLOSION)
@@ -433,10 +398,7 @@ public final class CurseGassy extends Effect {
                 : Config.GASSY_ON_DAMAGE_CHANCE.get());
     }
 
-    /**
-     * any explosion going off nearby can set one off sympathetically — tnt, creepers, beds, end crystals, since
-     * they all route through this one event. deliberately independent of whether the blast hurt you.
-     */
+    /** any explosion nearby can set one off sympathetically */
     @SubscribeEvent
     static void onExplosionDetonate(ExplosionEvent.Detonate event) {
         if (event.getLevel().isClientSide()) {

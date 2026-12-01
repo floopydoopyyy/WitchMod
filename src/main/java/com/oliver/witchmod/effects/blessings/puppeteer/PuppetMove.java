@@ -1,6 +1,6 @@
 package com.oliver.witchmod.effects.blessings.puppeteer;
 
-/** what each puppet does with right-click. held moves charge while right-click is held, firing on release. */
+/** what each puppet does with right click. held ones charge while held and fire on release */
 public enum PuppetMove {
     RALLY(false), TRIDENT(true), FUSE(true), OINK(false), MOO(false), GRAZE(false), EGG(true), LEAP(false), BOW(true),
     POUNCE(false), FLY(false), FLEE(false), CONVERT(false), BEAM(true), NONE(false), LUNGE(false), INSPIRE(false), BURROW(false), TELEPORT(false), SPIT(false), FIREBALL(false), BLAZE_VOLLEY(true), POTION(true), DASH(true), RAM(true), CROSSBOW(true), MUG(false), SPELL(true),
@@ -17,7 +17,7 @@ public enum PuppetMove {
         return held;
     }
 
-    /** driven by vanilla item use (the skeleton's real bow) rather than the mod's own hold reporting. */
+    /** vanilla item use (the skeleton's real bow) instead of our hold reporting */
     public boolean vanillaUse() {
         return this == BOW || this == CROSSBOW;
     }

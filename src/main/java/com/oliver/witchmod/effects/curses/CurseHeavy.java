@@ -33,40 +33,22 @@ import com.oliver.witchmod.data.EffectState;
 import com.mojang.serialization.Codec;
 
 /**
- * you come down like a dropped anvil. You fall faster, you take more for it, and past a
- * certain height you stop landing and start <i>impacting</i> — a real explosion at the landing site that
- * craters the ground, throws everything nearby and hurts you too.
- *
- * <p><b>The extra fall speed is the GRAVITY attribute, not a downward shove.</b> That keeps acceleration,
- * terminal velocity and the fall-distance bookkeeping entirely vanilla's — you're simply heavier, so the
- * bigger fall damage partly follows on its own before the multiplier is even applied. (Same approach Bad
- * Swimmer uses; note the attribute is hard-capped at 1.0 by the game.)
- *
- * <p><b>The crater scales with the drop, up to a cap.</b> The cap is the important half: without it a fall
- * from build height would level a base. Scaling is measured on fall DISTANCE rather than sampling impact
- * velocity on the exact landing tick — distance is monotonic in speed right up to terminal velocity, so it
- * gives the same felt result far more stably.
- *
- * <p><b>Trap inherited from Super Explosive:</b> the explosion's source ENTITY must be {@code null}.
- * {@code Explosion} gathers victims with {@code Level.getEntities(source, box)}, whose first argument is the
- * entity to <i>exclude</i> — naming the player there would quietly leave them out of their own crater, so
- * they'd take neither damage nor knockback from it. Attribution rides on the damage source instead. World
- * damage is gated on {@code mobGriefing} by using vanilla's own {@link Level.ExplosionInteraction#MOB}.
+ * you come down like a dropped anvil. fall faster, take more for it, and past a certain height you crater: a real
+ * explosion that throws everything about and hurts you too. now part of dense
  */
 public final class CurseHeavy extends Effect {
     private static final ResourceLocation GRAVITY_MODIFIER_ID = EffectUtil.modifierId("curse_heavy_gravity");
     private static final ResourceLocation JUMP_MODIFIER_ID = EffectUtil.modifierId("curse_heavy_jump");
 
-    /** last tick's {@code fallDistance} per victim — the landing edge is where it drops back to zero. */
+    /** last tick's fall distance, the landing is where it drops to zero */
     private static final Map<UUID, Float> LAST_FALL_DISTANCE = EffectState.session("heavy/last_fall_distance");
-    /** game tick after which another crater is allowed — see the chaining note in {@link #watchForLanding}. */
+    /** chain guard, see watchforlanding */
     private static final Map<UUID, Long> NEXT_CRATER = EffectState.saved("heavy/next_crater", Codec.LONG);
 
     public CurseHeavy() {
         super(EffectCategory.CURSE, EffectCostTier.MINOR, 25, () -> Items.IRON_INGOT);
     }
 
-    /** you find out the first time you crack the ground open (Rule 2). */
     @Override
     public boolean discoversOnTrigger() {
         return true;
@@ -89,26 +71,16 @@ public final class CurseHeavy extends Effect {
 
     @Override
     public void onTick(ServerPlayer target, int ticksRemaining) {
-        // self-heal: the modifier is TRANSIENT, so a world reload drops it while the curse itself persists,
-        // and you'd quietly go back to falling normally. onApply never runs again, so it's re-applied here.
+        // self heal, transient modifier
         applyGravity(target);
-        // same self-heal reason: the synced flag drives the client-side water anchor.
+        // the synced flag drives the client's water anchor
         if (target.getData(WitchModAttachments.HEAVY_ACTIVE) < 0) {
             target.setData(WitchModAttachments.HEAVY_ACTIVE, 1);
         }
         watchForLanding(target);
     }
 
-    /**
-     * landing detection, done on the tick rather than from {@code LivingFallEvent}.
-     *
-     * <p><b>This is why cratering works in creative.</b> {@code Player.causeFallDamage} returns immediately
-     * when {@code mayFly()} is true — so in creative the fall event never fires at all and a damage-driven
-     * crater simply never happens. Watching vanilla's own {@code fallDistance} instead is mode-independent:
-     * it accumulates while falling and is zeroed the moment you land. Flying resets it too (Player.travel
-     * calls {@code resetFallDistance}), so a gentle creative descent doesn't crater — you have to actually
-     * stop flying and drop.
-     */
+    /** done on the tick not livingfallevent, the fall event fires before the landing actually happens */
     private static void watchForLanding(ServerPlayer target) {
         float previous = LAST_FALL_DISTANCE.getOrDefault(target.getUUID(), 0.0F);
         float current = target.fallDistance;
@@ -117,17 +89,13 @@ public final class CurseHeavy extends Effect {
         if (previous <= 0.0F || current > 0.0F || !target.onGround()) {
             return;
         }
-        // landed, having fallen `previous` blocks. (Landing in water leaves onGround false, so no crater —
-        // which is the right call anyway.)
-        // discovery is on the FIRST fall, not the first crater: you come down noticeably heavier straight
-        // away, so waiting for a crater would only be telling the victim something they already know.
+        // landed. water leaves onground false, so no crater there
         Curses.DENSE.value().markDiscoveredByVictim(target);
 
         if (previous < Config.HEAVY_CRATER_MIN_FALL.get()) {
             return;
         }
-        // chain guard: a crater blows the ground out from under you, so without this you fall into your own
-        // hole, crater again, and keep excavating yourself downward on one drop.
+        // a crater blows the ground out under you, without this you'd chain fall into your own craters forever
         long now = target.level().getGameTime();
         Long allowed = NEXT_CRATER.get(target.getUUID());
         if (allowed != null && now < allowed) {
@@ -143,9 +111,7 @@ public final class CurseHeavy extends Effect {
             gravity.addOrUpdateTransientModifier(new AttributeModifier(GRAVITY_MODIFIER_ID,
                     Config.HEAVY_FALL_SPEED_MULT.get() - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         }
-        // heavier gravity cuts the jump apex to roughly v^2/(2g) — about 0.6 blocks at 1.8x, which is UNDER
-        // the single block you need to get up a step. That turns the curse from a joke into a nuisance, so
-        // the jump is compensated back to just over a block. It still feels leaden; you just aren't trapped.
+        // heavier gravity cuts the jump to about 0.6 blocks, under a block, so boost jump to compensate
         AttributeInstance jump = target.getAttribute(Attributes.JUMP_STRENGTH);
         if (jump != null && !jump.hasModifier(JUMP_MODIFIER_ID)) {
             jump.addOrUpdateTransientModifier(new AttributeModifier(JUMP_MODIFIER_ID,
@@ -153,10 +119,7 @@ public final class CurseHeavy extends Effect {
         }
     }
 
-    /**
-     * fall-damage hook only — see the hooks below. The crater is deliberately NOT fired from here:
-     * this event never runs in creative, so it lives in {@link #watchForLanding} instead.
-     */
+    /** the crater's deliberately not fired from here */
     public static float fallDamageMultiplier() {
         return Config.HEAVY_FALL_DAMAGE_MULT.get().floatValue();
     }
@@ -166,7 +129,7 @@ public final class CurseHeavy extends Effect {
 
         int min = Config.HEAVY_CRATER_MIN_FALL.get();
         int cap = Math.max(min + 1, Config.HEAVY_CRATER_CAP_FALL.get());
-        // 0 at the minimum drop, 1 once the cap is reached — and clamped, which IS the cap.
+        // 0 at the minimum, 1 at the cap
         float scale = Mth.clamp((fallDistance - min) / (float) (cap - min), 0.0F, 1.0F);
         float power = Mth.lerp(scale,
                 Config.HEAVY_CRATER_POWER_MIN.get().floatValue(),
@@ -175,18 +138,17 @@ public final class CurseHeavy extends Effect {
         impactParticles(level, player, scale);
 
         level.explode(
-                // deliberately NULL — see the class javadoc. The player rides on the damage source instead.
+                // null on purpose, the player rides on the damage source instead
                 null,
                 level.damageSources().explosion(null, player),
                 new ImpactBlast(player),
                 player.getX(), player.getY(), player.getZ(),
                 power,
                 false,
-                Level.ExplosionInteraction.MOB); // MOB = vanilla's own mobGriefing gate
+                Level.ExplosionInteraction.MOB);  // mob = vanilla's mobgriefing gate
 
     }
 
-    /** A spray of whatever they landed on, thrown outward — the crater's dust cloud. */
     private static void impactParticles(ServerLevel level, ServerPlayer player, float scale) {
         BlockPos below = player.blockPosition().below();
         BlockState landedOn = level.getBlockState(below);
@@ -205,11 +167,7 @@ public final class CurseHeavy extends Effect {
                 20 + Math.round(scale * 40.0F), 0.5 + scale, 0.05, 0.5 + scale, 0.12);
     }
 
-    /**
-     * an ordinary explosion, except the faller takes only a share of it and everything gets thrown harder.
-     * Extending {@link EntityBasedExplosionDamageCalculator} keeps vanilla's block-resistance behaviour for
-     * a player-caused blast.
-     */
+    /** an ordinary explosion, except the faller only takes a share and everything's thrown harder */
     private static final class ImpactBlast extends EntityBasedExplosionDamageCalculator {
         private final Entity owner;
 
@@ -222,9 +180,9 @@ public final class CurseHeavy extends Effect {
         public float getEntityDamageAmount(Explosion explosion, Entity entity) {
             float damage = super.getEntityDamageAmount(explosion, entity);
             if (entity != owner) {
-                return damage; // bystanders wear the whole thing
+                return damage;  // bystanders take the whole thing
             }
-            // they're at dead centre and are about to eat amplified fall damage on top of this.
+            // they're about to eat amplified fall damage on top of this
             return damage * (Config.HEAVY_CRATER_SELF_DAMAGE_PERCENT.get() / 100.0F);
         }
 

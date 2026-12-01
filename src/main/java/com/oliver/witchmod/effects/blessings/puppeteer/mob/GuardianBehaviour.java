@@ -41,23 +41,21 @@ import static com.oliver.witchmod.effects.blessings.puppeteer.mob.SilverfishBeha
 import static com.oliver.witchmod.effects.blessings.puppeteer.mob.ZombieBehaviour.*;
 import com.oliver.witchmod.data.EffectState;
 
-/** puppeteer: the guardian puppet. */
+/**
+ * the guardian and elder guardian. fast in water with endless air, flop about on land. hold right click to aim a laser
+ * yourself, it trickles damage then bursts. elders curse people with mining fatigue, call guardians and mark targets
+ */
 @net.neoforged.fml.common.EventBusSubscriber(modid = com.oliver.witchmod.WitchMod.MODID)
 public final class GuardianBehaviour implements PuppetBehaviour {
     public static final GuardianBehaviour INSTANCE = new GuardianBehaviour();
 
     private GuardianBehaviour() {}
 
-    /** guardians whose current beam has already called the other guardians in. */
     private static final Map<UUID, Boolean> BEAM_RALLIED = EffectState.sessionConcurrent("puppeteer/guardian/beam_rallied");
 
     private static final ResourceLocation BEAM_SLOW_ID = EffectUtil.modifierId("puppeteer_beam_slow");
 
-    /**
-     * guardians: quick in water with endless air; out of it they flop and bounce about like a beached guardian
-     * (awkward, but they never dry out). holding still puts the spikes out (thorns). an elder guardian curses every
-     * other player nearby with mining fatigue now and then, jumpscare and all. the laser is {@link #tickBeam}.
-     */
+    /** out of water they flop like a beached fish */
     private static void tickGuardian(ServerPlayer player, PuppetType type) {
         boolean wet = player.isInWater();
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -72,8 +70,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         if (wet) {
             player.setAirSupply(player.getMaxAirSupply());
         } else if (player.onGround() && !player.getAbilities().flying && !channelling(player)) {
-            // vanilla's beached guardian hops every time it touches down, twisting about at random. (not while
-            // channelling the beam: you sit still so you can track your target.)
+            // vanilla's beached hop, twisting at random
             player.setDeltaMovement(player.getDeltaMovement().add((player.getRandom().nextFloat() * 2.0F - 1.0F) * 0.1,
                     Config.PUPPETEER_GUARDIAN_FLOP_POWER.get(), (player.getRandom().nextFloat() * 2.0F - 1.0F) * 0.1));
             player.hurtMarked = true;
@@ -97,7 +94,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** guardians nearby that have nothing better to do drift after their elder (in the water, as near as they can get). */
+    /** idle guardians drift after their elder */
     private static void followElder(ServerPlayer elder) {
         double r = Config.PUPPETEER_ELDER_FOLLOW_RADIUS.get();
         for (net.minecraft.world.entity.monster.Guardian g : elder.serverLevel().getEntitiesOfClass(net.minecraft.world.entity.monster.Guardian.class,
@@ -107,7 +104,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** elder guardian: mining fatigue III (and the ghostly face) on every other survival player in range. */
     public static void elderCurse(ServerPlayer elder) {
         double r = Config.PUPPETEER_ELDER_CURSE_RADIUS.get();
         int ticks = Config.PUPPETEER_ELDER_CURSE_SECONDS.get() * 20;
@@ -117,7 +113,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
             }
             MobEffectInstance had = other.getEffect(MobEffects.DIG_SLOWDOWN);
             if (had != null && had.getAmplifier() >= 2 && had.getDuration() > ticks / 2) {
-                continue; // still cursed — no face every time
+                continue;  // still cursed, no face every time
             }
             other.connection.send(new net.minecraft.network.protocol.game.ClientboundGameEventPacket(
                     net.minecraft.network.protocol.game.ClientboundGameEventPacket.GUARDIAN_ELDER_EFFECT, 1.0F));
@@ -125,12 +121,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * guardians: hold right-click to fire a laser you aim yourself. you're anchored in place while it channels (your
-     * own client holds you — see PuppeteerClient.anchored) so it's easy to track a target. it ticks damage on whatever
-     * it's on (rallying guardians the first time it connects) and, held for the full length, ends in a BURST. let go
-     * early: past the minimum it still bursts (weaker), before it just fizzles. fired out of water, the cooldown doubles.
-     */
+    /** you're anchored while it charges */
     private static void tickBeam(ServerPlayer player, PuppetType type) {
         int beam = player.getData(WitchModAttachments.PUPPET_FUSE);
         if (!HELD.contains(player.getUUID()) || !ready(player)) {
@@ -139,18 +130,18 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         ServerLevel level = player.serverLevel();
         boolean elder = type == PuppetType.ELDER_GUARDIAN;
         if (beam == 0) {
-            // the one sound — vanilla's own beam wind-up. everything else stays vanilla-quiet.
+            // the one sound, vanilla's beam windup. everything else stays vanilla quiet
             level.playSound(null, player.blockPosition(), SoundEvents.GUARDIAN_ATTACK, SoundSource.PLAYERS, 1.0F, 1.0F);
         }
         int was = beam;
-        beam += chargeStep(player); // (dexterous: the beam builds to its burst quicker)
+        beam += chargeStep(player);
         player.setData(WitchModAttachments.PUPPET_FUSE, beam);
         BeamHit hit = beamHit(player, Config.PUPPETEER_GUARDIAN_BEAM_RANGE.get(), Config.PUPPETEER_GUARDIAN_BEAM_WIDTH.get());
         int interval = Math.max(1, Config.PUPPETEER_GUARDIAN_BEAM_TICK_INTERVAL.get());
-        if (hit.entity() != null && beam / interval > was / interval) { // crossed an interval (works at any charge step)
-            // the trickle doesn't shove what it's on — only the burst has any force behind it.
+        if (hit.entity() != null && beam / interval > was / interval) {  // crossed an interval, works at any charge step
+            // the trickle doesnt shove, only the burst does
             NO_KNOCKBACK.add(hit.entity().getUUID());
-            hit.entity().invulnerableTime = 0; // a quick trickle: each tick of it lands, not just one every half second
+            hit.entity().invulnerableTime = 0;  // each tick of the trickle lands, not one every half second
             try {
                 beamDamage(player, hit.entity(), (elder ? Config.PUPPETEER_ELDER_GUARDIAN_BEAM_TICK_DAMAGE.get()
                         : Config.PUPPETEER_GUARDIAN_BEAM_TICK_DAMAGE.get()).floatValue());
@@ -165,10 +156,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * the end of the beam: full damage to what it's on, half to anything right beside it, all thrown back — with a
-     * crack and a flash at the far end, and (client side, see PuppetCamera) a kick to your view.
-     */
     public static void burst(ServerPlayer player, PuppetType type, float strength) {
         ServerLevel level = player.serverLevel();
         boolean elder = type == PuppetType.ELDER_GUARDIAN;
@@ -180,7 +167,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         double kb = (elder ? Config.PUPPETEER_ELDER_GUARDIAN_BURST_KNOCKBACK.get() : Config.PUPPETEER_GUARDIAN_BURST_KNOCKBACK.get())
                 * strength;
         if (hit.entity() != null) {
-            hit.entity().invulnerableTime = 0; // the tick damage just now mustn't eat the burst
+            hit.entity().invulnerableTime = 0;  // the trickle mustnt eat the burst
             beamDamage(player, hit.entity(), damage);
             burstShove(player, hit.entity(), kb);
             beamRally(player, type, hit.entity());
@@ -190,7 +177,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
             beamDamage(player, e, damage * 0.5F);
             burstShove(player, e, kb * 0.5);
         }
-        // the impact: a crack and a flash where the beam ends, bigger for an elder
         level.playSound(null, at.x, at.y, at.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS,
                 (elder ? 1.0F : 0.6F) * Math.max(0.4F, strength), elder ? 1.1F : 1.6F);
         level.playSound(null, at.x, at.y, at.z, SoundEvents.GUARDIAN_HURT, SoundSource.PLAYERS, 1.0F, elder ? 0.5F : 0.8F);
@@ -198,11 +184,10 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         level.sendParticles(ParticleTypes.BUBBLE_POP, at.x, at.y, at.z, (int) (4 * radius), radius * 0.3, radius * 0.3, radius * 0.3, 0.1);
         endBeam(player);
         int cd = Config.PUPPETEER_GUARDIAN_BEAM_COOLDOWN_TICKS.get();
-        cooldown(player, player.isInWater() ? cd : cd * 2); // a guardian out of water is labouring
+        cooldown(player, player.isInWater() ? cd : cd * 2);  // out of water it's labouring
         player.setData(WitchModAttachments.PUPPET_ACTION_COUNT, player.getData(WitchModAttachments.PUPPET_ACTION_COUNT) + 1);
     }
 
-    /** the burst throws {@code e} away from you (knockback resistance applies, as for any hit). */
     private static void burstShove(ServerPlayer player, LivingEntity e, double strength) {
         if (strength > 0.0 && e.isAlive()) {
             e.knockback(strength, player.getX() - e.getX(), player.getZ() - e.getZ());
@@ -214,10 +199,9 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         BEAM_RALLIED.remove(player.getUUID());
     }
 
-    /** whoever an elder's marked (entity uuid → until): a guardian's beam bites them harder. */
     private static final Map<UUID, Long> ELDER_MARKS = EffectState.sessionConcurrent("puppeteer/guardian/elder_marks");
 
-    /** an elder fighting a possession → the way it faced when it began (its thrashing jerks round that, never drifting off). */
+    /** an elder fighting a possession, which way it faced when it started */
     private static final Map<UUID, Float> STRUGGLE_YAW = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static boolean elderMarked(LivingEntity e) {
@@ -225,7 +209,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         return until != null && until >= e.level().getGameTime();
     }
 
-    /** a real guardian's beam on someone an elder's marked: the same bonus as a puppet's. */
     @net.neoforged.bus.api.SubscribeEvent
     public static void onGuardianHit(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if (event.getSource().getEntity() instanceof net.minecraft.world.entity.monster.Guardian g
@@ -234,13 +217,13 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** magic damage, like a real guardian's laser (ignores armour), credited to you. */
+    /** magic damage like a real laser, ignores armour */
     private static void beamDamage(ServerPlayer player, LivingEntity target, float amount) {
         if (amount <= 0.0F) {
             return;
         }
         if (possessed(player) == PuppetType.GUARDIAN && elderMarked(target)) {
-            amount += Config.PUPPETEER_GUARDIAN_MARKED_BONUS.get().floatValue(); // an elder's marked them
+            amount += Config.PUPPETEER_GUARDIAN_MARKED_BONUS.get().floatValue();
         }
         SPECIAL_DAMAGE.add(player.getUUID());
         try {
@@ -250,11 +233,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * the first time a beam connects. a guardian's is a SOFT rally: guardians near you that aren't already after
-     * something go for it (no glow). an elder's is a command: the target glows and every guardian within
-     * puppeteerElderRallyRadius drops what it's doing and goes for it with Speed II.
-     */
+    /** a soft rally the first time a beam connects */
     private static void beamRally(ServerPlayer player, PuppetType type, LivingEntity prey) {
         if (BEAM_RALLIED.put(player.getUUID(), Boolean.TRUE) != null) {
             return;
@@ -279,10 +258,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /**
-     * elder guardian: Call (left-click / attack, its own cooldown). if fewer than puppeteerElderCallTarget guardians
-     * are near, the rest rise out of the water around you. no water near, no call (and no cooldown spent).
-     */
     private static void elderCall(ServerPlayer player) {
         if (player.level().getGameTime() < player.getData(WitchModAttachments.PUPPET_ACTION2_READY)) {
             return;
@@ -291,7 +266,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         double r = Config.PUPPETEER_ELDER_CALL_RADIUS.get();
         int have = level.getEntitiesOfClass(net.minecraft.world.entity.monster.Guardian.class, player.getBoundingBox().inflate(r),
                 g -> g.isAlive() && g.distanceToSqr(player) <= r * r && !(g instanceof net.minecraft.world.entity.monster.ElderGuardian)).size();
-        // none here: two come; a few (up to puppeteerElderCallFew): one or two; more than that: one
+        // none: two come, a few: one or two, more: one
         int few = Config.PUPPETEER_ELDER_CALL_FEW.get();
         int want = have == 0 ? 2 : have <= few ? 1 + level.random.nextInt(2) : 1;
         player.setData(WitchModAttachments.PUPPET_ACTION2_READY, level.getGameTime() + Config.PUPPETEER_ELDER_CALL_COOLDOWN_TICKS.get());
@@ -316,7 +291,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
             spawned++;
         }
         if (spawned == 0) {
-            player.setData(WitchModAttachments.PUPPET_ACTION2_READY, 0L); // nothing could answer: no cooldown spent
+            player.setData(WitchModAttachments.PUPPET_ACTION2_READY, 0L);  // nothing answered, no cooldown spent
             player.displayClientMessage(Component.translatable("witchmod.puppeteer.call_no_water").withStyle(ChatFormatting.GRAY), true);
         }
     }
@@ -332,10 +307,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
                 ? Config.PUPPETEER_ELDER_POSSESS_TICKS.get() : PuppetBehaviour.super.bindingTicks(type);
     }
 
-    /**
-     * an elder fights it: it turns its beam on you, thrashes, groans faster and faster, and at the end its ghostly face
-     * and curse wash over everyone near — a warning.
-     */
+    /** an elder fights it: beam on you, thrashing, groaning faster, then gives in */
     @Override
     public void bindingTick(ServerPlayer player, net.minecraft.world.entity.Mob mob, float progress, long ticks) {
         if (!(mob instanceof net.minecraft.world.entity.monster.ElderGuardian elder) || !Config.PUPPETEER_ELDER_STRUGGLE.get()) {
@@ -344,11 +316,10 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         ServerLevel level = player.serverLevel();
         long total = Math.max(1L, Config.PUPPETEER_ELDER_POSSESS_TICKS.get());
         if (ticks == 1) {
-            ((com.oliver.witchmod.mixin.GuardianAccessor) elder).witchmodSetAttackTarget(player.getId()); // its beam, on you
+            ((com.oliver.witchmod.mixin.GuardianAccessor) elder).witchmodSetAttackTarget(player.getId());
             level.playSound(null, elder.blockPosition(), SoundEvents.ELDER_GUARDIAN_HURT, SoundSource.HOSTILE, 2.0F, 0.6F);
         }
-        // thrashing round where it faced at the start: a guardian with a beam on turns its body to its head, so jerks
-        // added to its own yaw walked it round and round
+        // thrashing round where it faced at the start
         float base = STRUGGLE_YAW.computeIfAbsent(elder.getUUID(), k -> elder.getYRot());
         float jerk = (level.random.nextFloat() - 0.5F) * (8.0F + progress * 24.0F);
         elder.setYRot(base);
@@ -356,10 +327,10 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         elder.setYHeadRot(base + jerk);
         elder.setXRot(0.0F);
         if (ticks >= total - 1) {
-            STRUGGLE_YAW.remove(elder.getUUID()); // (it's yours next tick)
+            STRUGGLE_YAW.remove(elder.getUUID());
         }
         if (player.distanceToSqr(elder.getBoundingBox().getCenter()) < 9.0) {
-            // you're nearly in it: the beam lets go (a beam on something inside it twists the whole model off its axis)
+            // nearly in it: the beam lets go, a beam on something inside it twists the whole model
             ((com.oliver.witchmod.mixin.GuardianAccessor) elder).witchmodSetAttackTarget(0);
         }
         int every = Math.max(4, 22 - (int) (progress * 18.0F));
@@ -368,7 +339,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
         level.sendParticles(ParticleTypes.BUBBLE, elder.getX(), elder.getY() + 1.0, elder.getZ(), 2, 0.8, 0.6, 0.8, 0.05);
         if (ticks == total - 2) {
-            // its curse: the ghostly face and the sound, to everyone near — but not you, already inside it
+            // the curse face to everyone near, but not you, you're already inside it
             for (ServerPlayer other : level.players()) {
                 if (other != player && other.distanceToSqr(elder) <= 50.0 * 50.0) {
                     other.connection.send(new net.minecraft.network.protocol.game.ClientboundGameEventPacket(
@@ -387,7 +358,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** let go mid-beam: a weaker burst if it ran long enough, otherwise it just fizzles out. */
+    /** let go mid-beam: a weaker burst if it ran long enough, else it fizzles */
     @Override
     public void releaseHeld(ServerPlayer player, PuppetType type, int charge) {
         if (charge >= Config.PUPPETEER_GUARDIAN_BEAM_MIN_BURST_TICKS.get()) {
@@ -398,10 +369,8 @@ public final class GuardianBehaviour implements PuppetBehaviour {
                 player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.4F, 1.8F);
             }
         }
-        // (burst counts its own action)
     }
 
-    /** an elder guardian's left-click: the call. */
     @Override
     public void swing(ServerPlayer player, PuppetType type) {
         if (type == PuppetType.ELDER_GUARDIAN) {
@@ -409,7 +378,7 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         }
     }
 
-    /** a guardian holding still has its spikes out: melee attackers get pricked, like the real thing. */
+    /** holding still = spikes out, melee attackers get pricked */
     @Override
     public void hurtBy(ServerPlayer player, PuppetType type, DamageSource source, LivingEntity attacker) {
         if (Puppets.STILL.contains(player.getUUID()) && source.getDirectEntity() == attacker
@@ -433,7 +402,6 @@ public final class GuardianBehaviour implements PuppetBehaviour {
         BEAM_RALLIED.remove(player.getUUID());
     }
 
-    /** an elder guardian's left-click is its call. */
     @Override
     public boolean usesLeftClick(PuppetType type) {
         return type == PuppetType.ELDER_GUARDIAN;
